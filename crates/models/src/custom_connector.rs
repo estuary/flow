@@ -213,6 +213,18 @@ pub fn task_dir(name: &str) -> &str {
     name.rsplit('/').next().unwrap()
 }
 
+/// Remove the `sentinel` property from a custom task's built `config_json`.
+/// The build injects it for the connector, and user code isn't shown it.
+/// A config which doesn't have one keeps its exact rendering.
+pub fn strip_sentinel(config_json: &mut bytes::Bytes, sentinel: &str) {
+    let Ok(serde_json::Value::Object(mut config)) = serde_json::from_slice(config_json) else {
+        return;
+    };
+    if config.remove(sentinel).is_some() {
+        *config_json = serde_json::to_vec(&config).unwrap().into();
+    }
+}
+
 /// Default endpoint configuration of a custom connector: an empty object.
 pub(crate) fn empty_config() -> super::RawValue {
     super::RawValue::from_str("{}").unwrap()
@@ -225,6 +237,31 @@ pub(crate) fn is_empty_config(config: &super::RawValue) -> bool {
 #[cfg(test)]
 mod test {
     use super::Files;
+
+    #[test]
+    fn sentinels_are_stripped() {
+        let strip = |config: &str| {
+            let mut config = bytes::Bytes::from(config.to_string());
+            super::strip_sentinel(&mut config, "_python");
+            String::from_utf8(config.to_vec()).unwrap()
+        };
+        insta::assert_debug_snapshot!([
+            strip(r#"{"token":"t","_python":{"files":{}}}"#),
+            // Without a sentinel, a config keeps its exact rendering.
+            strip(r#"{ "token": "t" }"#),
+            strip(r#"{"_typescript":{}}"#),
+            strip(r#""not an object""#),
+            strip(""),
+        ], @r#"
+        [
+            "{\"token\":\"t\"}",
+            "{ \"token\": \"t\" }",
+            "{\"_typescript\":{}}",
+            "\"not an object\"",
+            "",
+        ]
+        "#);
+    }
 
     #[test]
     fn forms_are_distinguished_by_shape() {

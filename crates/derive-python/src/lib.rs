@@ -5,6 +5,7 @@ use std::io::{BufRead, Write};
 use std::process::Stdio;
 
 mod codegen;
+mod project;
 
 pub fn run() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
@@ -19,6 +20,12 @@ pub fn run() -> anyhow::Result<()> {
             return Ok(()); // Clean EOF.
         };
         let request: proto_flow::derive::Request = serde_json::from_str(&line)?;
+
+        // A project of `files` is served by `project`. Requests of a legacy
+        // `module` are served here.
+        if project::is_project(&request) {
+            return project::run(request, bin);
+        }
 
         match &request.kind {
             Some(derive::request::Kind::Spec(_)) => {

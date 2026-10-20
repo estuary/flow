@@ -19,13 +19,15 @@ pub fn types_py(
 import typing
 import collections.abc
 import pydantic
+import typing as _typing
+import pydantic as _pydantic
 
 
 "#
     )
     .unwrap();
 
-    let mapper = Mapper::new(&collection.write_schema_json, "Document");
+    let mapper = Mapper::new(&collection.write_schema_json, "Document").unwrap();
     writeln!(
         w,
         "# Generated for published documents of derived collection {}",
@@ -42,7 +44,8 @@ import pydantic
             Mapper::new(&collection.write_schema_json, &source_name)
         } else {
             Mapper::new(&collection.read_schema_json, &source_name)
-        };
+        }
+        .unwrap();
 
         writeln!(
             w,

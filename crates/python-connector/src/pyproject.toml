@@ -8,6 +8,7 @@ dependencies = [
 ]
 
 [dependency-groups]
+# Pyright is required: it type-checks the project on each Validate.
 dev = ["pyright>=1.1"]
 
 [tool.uv]
