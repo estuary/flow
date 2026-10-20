@@ -217,11 +217,14 @@ fn collection_mappers(c: &flow::CollectionSpec, anchor_prefix: &str) -> (Mapper,
     // * The write schema, if there is no read schema.
     // * Otherwise the read schema and not the write schema.
     if c.read_schema_json.is_empty() {
-        (Mapper::new(&c.write_schema_json, anchor_prefix), None)
+        (
+            Mapper::new(&c.write_schema_json, anchor_prefix).unwrap(),
+            None,
+        )
     } else {
         (
-            Mapper::new(&c.write_schema_json, ""),
-            Some(Mapper::new(&c.read_schema_json, anchor_prefix)),
+            Mapper::new(&c.write_schema_json, "").unwrap(),
+            Some(Mapper::new(&c.read_schema_json, anchor_prefix).unwrap()),
         )
     }
 }

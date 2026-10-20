@@ -7,9 +7,18 @@ fn main() {
         .json()
         .init();
 
-    // Use anyhow's compact format, as the runtime's log decoder cannot structure a multi-line Debug.
-    if let Err(error) = derive_typescript::run() {
-        tracing::error!(error = format!("{error:#}"), "derivation connector failed");
-        std::process::exit(1);
+    let Err(error) = derive_typescript::run() else {
+        return;
+    };
+    // The final log's message becomes the task's error. A user program which
+    // exits with a code has logged its own error, so ours would mask it.
+    if let Some(code) = error
+        .downcast_ref::<typescript_connector::Exited>()
+        .and_then(|typescript_connector::Exited(status)| status.code())
+    {
+        std::process::exit(code);
     }
+    // Use anyhow's compact format, as the runtime's log decoder cannot structure a multi-line Debug.
+    tracing::error!("{error:#}");
+    std::process::exit(1);
 }

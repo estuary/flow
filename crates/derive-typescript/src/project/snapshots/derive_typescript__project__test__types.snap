@@ -1,0 +1,91 @@
+---
+source: crates/derive-typescript/src/project/mod.rs
+expression: "codegen::types_ts(&derived, &[(\"fromOrders\", &source)], &spec).unwrap()"
+---
+// Generated for published documents of derived collection acmeCo/orders.
+export type Document = {
+    id: string;
+    limit: number;
+};
+
+
+// Generated for read documents of sourced collection acmeCo/source.
+export type SourceFromOrders = {
+    id: string;
+};
+
+
+// Generated for `spec.configSchema`. It's not validated at runtime, and fields
+// having a `default` are optional: their default is the connector's to apply.
+export type EndpointConfig = {
+    apiKey: string;
+    limit?: number;
+};
+
+// Generated for `spec.resourceConfigSchema`. It's not validated at runtime, and fields
+// having a `default` are optional: their default is the connector's to apply.
+export type ResourceConfig = {
+    readOnly?: /* Does this transform never publish documents? */ boolean;
+};
+
+// Protocol messages of the derivation, typed by its configurations.
+import type * as derive from '../derive.ts';
+import type { ConnectorStateUpdate } from '../estuary.ts';
+import type { Flush, Flushed, Opened, Read, Validated } from '../derive.ts';
+export type { ConnectorStateUpdate, Flush, Flushed, Opened, Read, Validated };
+
+export type Open<C = EndpointConfig, R = ResourceConfig, S = unknown> = derive.Open<C, R, S>;
+export type Validate<C = EndpointConfig, R = ResourceConfig> = derive.Validate<C, R>;
+
+// Result of a derivation flush(): the protocol's Flushed, and documents to publish.
+export type FlushResponse<S = unknown> = derive.Flushed<S> & {
+    published?: Document[],
+};
+
+// `C` is the type of the derivation's `config`, `R` of the resource
+// configuration of each transform, and `S` of its connector state. `C` and `R`
+// default to the types generated from the derivation's `spec`. They're not
+// validated at runtime.
+export abstract class IDerivation<C = EndpointConfig, R = ResourceConfig, S = unknown> {
+    // The platform constructs a derivation only through `open`, and its
+    // constructor is the derivation's own.
+
+    // Construct the derivation from its Open message. Its `config` is
+    // `open.collection.derivation.config`, and its state is `open.state`.
+    // The default is `new this()`, for a derivation which needs neither.
+    // Override it to build the derivation's components, which may be
+    // awaited, and pass them to a constructor of your own.
+    // Its parameter is `unknown`-typed so that an override may narrow it.
+    // deno-lint-ignore require-await
+    static async open(_open: Open<unknown, unknown, unknown>): Promise<[IDerivation<unknown, unknown, unknown>, Opened]> {
+        return [new (this as unknown as new () => IDerivation<unknown, unknown, unknown>)(), {}];
+    }
+
+    // validate the derivation as it's published, throwing to fail validation.
+    // No instance exists until the derivation is opened. `validated` holds a
+    // default of each transform, which is read-only if its resource
+    // configuration has a true `readOnly`. Modify it in place. The default
+    // does nothing. Its parameters are `unknown`-typed so that an override
+    // may narrow them.
+    // deno-lint-ignore require-await
+    static async validate(_validate: Validate<unknown, unknown>, _validated: Validated): Promise<void> { }
+
+    // flush completes any deferred work for the current transaction, publishing
+    // all documents derived from prior reads. It may be called more than once per
+    // transaction: returning `more: true` asks the runtime for a further
+    // iteration, forming a scatter/gather round across the derivation's shards.
+    // On each call `flush.statePatches` holds the aggregated `state` updates
+    // returned by all participating shards in the previous iteration (empty on
+    // the first). Return a `FlushResponse` to publish documents, contribute a
+    // `state` update, and/or request another iteration with `more: true`; or a
+    // bare `Document[]` to publish and end participation for this transaction.
+    // deno-lint-ignore require-await
+    async flush(_flush: Flush): Promise<FlushResponse<S> | Document[]> {
+        return {};
+    }
+
+    // reset is called only when running catalog tests, and must reset any internal state.
+    async reset() { }
+
+    abstract fromOrders(read: Read<SourceFromOrders>): Document[];
+}

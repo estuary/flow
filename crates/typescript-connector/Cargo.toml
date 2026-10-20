@@ -18,7 +18,14 @@ lazy_static = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true, optional = true }
 url = { workspace = true }
+
+[features]
+default = ["staged"]
+# Staging and running of projects. `validation`, which is built for WASM,
+# omits it.
+staged = ["dep:tempfile"]
 
 [dev-dependencies]
 sources = { path = "../sources" }
