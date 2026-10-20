@@ -249,10 +249,12 @@ impl Mapper {
 
         classes.push(Class {
             name: type_name.to_owned(),
+            base: None,
             docstring,
             nested,
             fields,
             additional,
+            body: Vec::new(),
         });
 
         AST::Anchor(type_name.to_owned())

@@ -1,7 +1,7 @@
 # python-connector
 
 Shared machinery of connectors which run user-authored Python projects:
-`derive-python`, and (in time) capture-python and materialize-python. It
+`capture-python`, `derive-python`, and (in time) materialize-python. It
 defines what it is to be a Python connector: the shapes of its built
 configuration, the layout of its project, and how a project is staged and run.
 `validation` depends on it to build Python tasks. The user-facing model of a

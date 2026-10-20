@@ -1,12 +1,12 @@
 //! Generated configuration types of a connector's declared spec.
 //!
 //! These are the garden path. User code may instead parse its configuration
-//! into types of its own, in which case the user keeps them equivalent to the
-//! declared schemas: they're not checked.
+//! into types of its own (such as CDK credential classes), in which case the
+//! user keeps them equivalent to the declared schemas: they're not checked.
 //!
 //! `EndpointConfig` is the same for every connector. A `ResourceConfig` is
-//! not (a derivation's is the `lambda` of a transform), so each connector maps
-//! its own from `config_shape`.
+//! not: a derivation's is the `lambda` of a transform, and a capture's is a
+//! CDK resource. Each connector maps its own from `config_shape`.
 
 use crate::pydantic::Mapper;
 use anyhow::Context;
