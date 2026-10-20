@@ -6748,11 +6748,14 @@ dependencies = [
 name = "python-connector"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "doc",
  "insta",
  "json",
  "lazy_static",
+ "models",
  "regex",
+ "serde",
  "serde_json",
  "sources",
  "tables",
@@ -9676,6 +9679,7 @@ dependencies = [
  "models",
  "proto-flow",
  "proto-gazette",
+ "python-connector",
  "regex",
  "rusqlite",
  "serde",

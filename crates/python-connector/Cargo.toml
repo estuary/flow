@@ -11,9 +11,12 @@ license.workspace = true
 [dependencies]
 doc = { path = "../doc" }
 json = { path = "../json" }
+models = { path = "../models" }
 
+anyhow = { workspace = true }
 lazy_static = { workspace = true }
 regex = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 url = { workspace = true }
 
