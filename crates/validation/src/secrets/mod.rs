@@ -32,6 +32,7 @@ impl<'a> Context<'a> {
         let (config, image) = match endpoint {
             models::CaptureEndpoint::Connector(config) => (&config.config, Some(&config.image)),
             models::CaptureEndpoint::Local(config) => (&config.config, None),
+            models::CaptureEndpoint::Python(python) => (&python.config, None),
         };
         Self {
             secrets,

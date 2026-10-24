@@ -22,6 +22,7 @@ use std::collections::BTreeMap;
 /// such as `local` for a locally-built image.
 pub const IMAGE_TAG_FLAG: &str = "custom-image-tag";
 
+pub const CAPTURE_PYTHON_IMAGE: &str = "ghcr.io/estuary/capture-python";
 pub const DERIVE_PYTHON_IMAGE: &str = "ghcr.io/estuary/derive-python";
 pub const DERIVE_TYPESCRIPT_IMAGE: &str = "ghcr.io/estuary/derive-typescript";
 
@@ -37,6 +38,32 @@ pub fn image_tag<'s>(
         _ => "stable",
     };
     super::flag_value(&shards.flags, IMAGE_TAG_FLAG).unwrap_or(default)
+}
+
+/// Resolve a Python capture into its image connector.
+pub fn capture_python_connector(
+    python: &models::CapturePython,
+    shards: &models::ShardTemplate,
+) -> models::ConnectorConfig {
+    let models::CapturePython {
+        files,
+        config,
+        spec,
+    } = python;
+
+    let config = serde_json::to_string(&python_connector::ProjectConfig {
+        project: python_connector::Project {
+            files: files.inline().cloned().unwrap_or_default(),
+            spec: spec.clone(),
+        },
+        config: user_config(config),
+    });
+    image_connector(
+        CAPTURE_PYTHON_IMAGE,
+        models::CatalogType::Capture,
+        models::RawValue::from_string(config.unwrap()).unwrap(),
+        shards,
+    )
 }
 
 /// Resolve a Python derivation into its image connector.
@@ -71,6 +98,7 @@ pub fn derive_python_connector(
     };
     image_connector(
         DERIVE_PYTHON_IMAGE,
+        models::CatalogType::Collection,
         models::RawValue::from_string(config.unwrap()).unwrap(),
         shards,
     )
@@ -84,6 +112,7 @@ pub fn derive_typescript_connector(
 ) -> models::ConnectorConfig {
     image_connector(
         DERIVE_TYPESCRIPT_IMAGE,
+        models::CatalogType::Collection,
         models::RawValue::from_string(serde_json::to_string(typescript).unwrap()).unwrap(),
         shards,
     )
@@ -91,14 +120,12 @@ pub fn derive_typescript_connector(
 
 fn image_connector(
     image: &str,
+    catalog_type: models::CatalogType,
     config: models::RawValue,
     shards: &models::ShardTemplate,
 ) -> models::ConnectorConfig {
     models::ConnectorConfig {
-        image: format!(
-            "{image}:{}",
-            image_tag(shards, models::CatalogType::Collection)
-        ),
+        image: format!("{image}:{}", image_tag(shards, catalog_type)),
         config,
     }
 }
@@ -329,6 +356,26 @@ mod test {
         if let models::custom_connector::Files::Inline(files) = &mut python.files {
             files.insert("derived/helpers.py".to_string(), None);
         }
+        let mut capture: models::CapturePython = serde_json::from_value(serde_json::json!({
+            "files": {"source-acme/__init__.py": ""},
+            "config": {"credentials": {"client_id": "an-id"}},
+            "spec": {
+                "configSchema": {
+                    "type": "object",
+                    "properties": {"credentials": {"type": "object"}},
+                },
+                "oauth2": {
+                    "provider": "acme",
+                    "authUrlTemplate": "https://acme.example/authorize",
+                    "accessTokenUrlTemplate": "https://acme.example/token",
+                },
+            },
+        }))
+        .unwrap();
+        // A listed file which failed to load is `null`.
+        if let models::custom_connector::Files::Inline(files) = &mut capture.files {
+            files.insert("pyproject.toml".to_string(), None);
+        }
 
         let v2 = shards(&[(models::ENABLE_RUNTIME_V2, "true")]);
         let local = shards(&[
@@ -339,6 +386,9 @@ mod test {
         insta::assert_debug_snapshot!([
             derive_python_connector(&python, &v2),
             derive_python_connector(&python, &local),
+            // capture-python has no `dev` image.
+            capture_python_connector(&capture, &shards(&[(models::ENABLE_RUNTIME_V2, "false")])),
+            capture_python_connector(&capture, &local),
         ]);
     }
 
