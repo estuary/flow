@@ -12,6 +12,9 @@ pub type MockConnectorResponse =
 pub struct MockConnectors {
     discover_mocks: Mutex<HashMap<models::Capture, MockConnectorResponse>>,
     discover_requests: Mutex<HashMap<models::Capture, capture::request::Discover>>,
+    materialize_specs: Mutex<HashMap<models::Materialization, materialize::response::Spec>>,
+    materialize_validate_requests:
+        Mutex<HashMap<models::Materialization, materialize::request::Validate>>,
 }
 
 impl MockConnectors {
@@ -50,6 +53,32 @@ impl MockConnectors {
             .cloned()
     }
 
+    /// Sets the Spec with which the given materialization answers Validate,
+    /// in place of the Spec of the `materialize/test` tag fixtures.
+    pub fn mock_materialize_spec(
+        &self,
+        materialization_name: &str,
+        spec: materialize::response::Spec,
+    ) {
+        self.materialize_specs
+            .lock()
+            .unwrap()
+            .insert(models::Materialization::new(materialization_name), spec);
+    }
+
+    /// Returns the most recent Validate request received for the given
+    /// materialization, so that tests can assert on request fields.
+    pub fn last_materialize_validate_request(
+        &self,
+        materialization_name: &str,
+    ) -> Option<materialize::request::Validate> {
+        self.materialize_validate_requests
+            .lock()
+            .unwrap()
+            .get(&models::Materialization::new(materialization_name))
+            .cloned()
+    }
+
     fn connect(
         &self,
         request: connector::Request,
@@ -74,7 +103,7 @@ impl MockConnectors {
                 Some(connector::request::Kind::Materialize(materialize::Request {
                     kind: Some(materialize::request::Kind::Validate(validate)),
                     ..
-                })) => Ok(validate_materialization(*validate)),
+                })) => Ok(self.validate_materialization(*validate)),
                 _ => anyhow::bail!("unexpected connector request: {request:?}"),
             }
         }
@@ -101,6 +130,32 @@ impl MockConnectors {
 
         tracing::debug!(req = ?discover, resp = ?response, "responding with mock connector response");
         response.map_err(|err| anyhow::anyhow!(err))
+    }
+
+    fn validate_materialization(
+        &self,
+        validate: materialize::request::Validate,
+    ) -> (connector::response::Started, connector::response::Kind) {
+        let materialization_name = models::Materialization::new(&validate.name);
+        self.materialize_validate_requests
+            .lock()
+            .unwrap()
+            .insert(materialization_name.clone(), validate.clone());
+
+        let spec = self
+            .materialize_specs
+            .lock()
+            .unwrap()
+            .get(&materialization_name)
+            .cloned()
+            .unwrap_or_else(|| materialize::response::Spec {
+                config_schema_json: "true".into(),
+                resource_config_schema_json: mock_materialize_resource_schema(
+                    &validate.config_json,
+                ),
+                ..Default::default()
+            });
+        validate_materialization(spec, validate)
     }
 }
 
@@ -187,13 +242,9 @@ fn validate_derivation(
 }
 
 fn validate_materialization(
+    spec: materialize::response::Spec,
     validate: materialize::request::Validate,
 ) -> (connector::response::Started, connector::response::Kind) {
-    let spec = materialize::response::Spec {
-        config_schema_json: "true".into(),
-        resource_config_schema_json: mock_materialize_resource_schema(&validate.config_json),
-        ..Default::default()
-    };
     let bindings = validate
         .resolved_bindings()
         .map(|(binding, resolved)| {

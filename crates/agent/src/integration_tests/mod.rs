@@ -16,6 +16,7 @@ mod locking_retries;
 mod null_bytes;
 mod periodic_publications;
 mod python_captures;
+mod python_materializations;
 mod quotas;
 mod republish;
 mod shard_failures;
