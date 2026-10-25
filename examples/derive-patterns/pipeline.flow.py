@@ -10,8 +10,9 @@ yielding results as they complete to avoid unbounded memory growth.
 """
 
 import asyncio
+import typing
 from collections.abc import AsyncIterator
-from patterns.pipeline import IDerivation, Document, Request
+from patterns.pipeline import IDerivation, Document, Request, Response
 
 
 class Derivation(IDerivation):
@@ -48,7 +49,9 @@ class Derivation(IDerivation):
         self.pending_tasks.add(task)
 
 
-    async def flush(self) -> AsyncIterator[Document]:
+    async def flush(
+        self, state_patches: list[typing.Any], flushed: Response.Flushed
+    ) -> AsyncIterator[Document]:
         """Await any remaining tasks and emit their results."""
 
         results: list[tuple[str, int]] = await asyncio.gather(*self.pending_tasks)
