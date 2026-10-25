@@ -1,8 +1,20 @@
 ---
 source: crates/validation/src/custom.rs
-expression: "[derive_python_connector(&python, &v2),\nderive_python_connector(&python, &local),\ncapture_python_connector(&capture,\n&shards(&[(models::ENABLE_RUNTIME_V2, \"false\")])),\ncapture_python_connector(&capture, &local),\nmaterialize_python_connector(&materialize, &v2),\nmaterialize_python_connector(&materialize, &local),]"
+expression: "[derive_typescript_connector(&typescript, &v2),\nderive_typescript_connector(&typescript, &local),\nderive_python_connector(&python, &v2),\nderive_python_connector(&python, &local),\ncapture_python_connector(&capture,\n&shards(&[(models::ENABLE_RUNTIME_V2, \"false\")])),\ncapture_python_connector(&capture, &local),\nmaterialize_python_connector(&materialize, &v2),\nmaterialize_python_connector(&materialize, &local),]"
 ---
 [
+    ConnectorConfig {
+        image: "ghcr.io/estuary/derive-typescript:stable",
+        config: RawValue(
+            {"_typescript":{"files":{"deno.json":"{}","derived/mod.ts":"export class Derivation {}"},"spec":{}},"apiKey":"secret"},
+        ),
+    },
+    ConnectorConfig {
+        image: "ghcr.io/estuary/derive-typescript:local",
+        config: RawValue(
+            {"_typescript":{"files":{"deno.json":"{}","derived/mod.ts":"export class Derivation {}"},"spec":{}},"apiKey":"secret"},
+        ),
+    },
     ConnectorConfig {
         image: "ghcr.io/estuary/derive-python:stable",
         config: RawValue(

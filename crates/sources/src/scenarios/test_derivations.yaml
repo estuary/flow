@@ -176,6 +176,18 @@ test://example/catalog.yaml:
                   readOnly: { type: boolean }
         transforms: []
 
+    d8/typescript-config:
+      schema: a-schema.json
+      key: [/ts-key]
+      derive:
+        using:
+          typescript:
+            module: catalog.ts
+            config: typescript.config.yaml
+            spec:
+              configSchema: typescript.config.schema.yaml
+        transforms: []
+
 test://example/catalog.ts: |
   a typescript module placeholder that's fairly "long", at least long enough to not be inline
 
@@ -211,4 +223,13 @@ test://example/python.config.schema.yaml:
   required: [apiKey]
 
 test://example/python.config.yaml:
+  apiKey: a-fairly-long-api-key-value-which-is-indirected
+
+test://example/typescript.config.schema.yaml:
+  type: object
+  properties:
+    apiKey: { type: string, secret: true }
+  required: [apiKey]
+
+test://example/typescript.config.yaml:
   apiKey: a-fairly-long-api-key-value-which-is-indirected

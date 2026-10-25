@@ -73,12 +73,9 @@ impl<'a> Context<'a> {
             models::DeriveUsing::Local(config) => {
                 (std::borrow::Cow::Borrowed(&config.config), None)
             }
-            models::DeriveUsing::Typescript(config) => (
-                std::borrow::Cow::Owned(
-                    models::RawValue::from_string(serde_json::to_string(config).unwrap()).unwrap(),
-                ),
-                None,
-            ),
+            models::DeriveUsing::Typescript(config) => {
+                (std::borrow::Cow::Borrowed(&config.config), None)
+            }
             models::DeriveUsing::Python(config) => {
                 (std::borrow::Cow::Borrowed(&config.config), None)
             }

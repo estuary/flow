@@ -9503,11 +9503,14 @@ checksum = "562d481066bde0658276a35467c4af00bdc6ee726305698a55b86e61d7ad82bb"
 name = "typescript-connector"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "doc",
  "insta",
  "json",
  "lazy_static",
+ "models",
  "regex",
+ "serde",
  "serde_json",
  "sources",
  "tables",
@@ -9746,6 +9749,7 @@ dependencies = [
  "tables",
  "thiserror 2.0.20",
  "tracing",
+ "typescript-connector",
  "url",
  "xxhash-rust",
 ]

@@ -287,6 +287,31 @@ DraftCatalog {
             },
             is_touch: 0,
         },
+        DraftCollection {
+            collection: d8/typescript-config,
+            scope: test://example/catalog.yaml#/collections/d8~1typescript-config,
+            expect_pub_id: NULL,
+            data_plane_id: "0000000000000000",
+            model: {
+              "schema": "typescript-config.schema.yaml",
+              "key": [
+                "/ts-key"
+              ],
+              "derive": {
+                "using": {
+                  "typescript": {
+                    "module": "typescript-config.ts",
+                    "config": "typescript-config.config.yaml",
+                    "spec": {
+                      "configSchema": "typescript-config.config.schema.yaml"
+                    }
+                  }
+                },
+                "transforms": []
+              }
+            },
+            is_touch: 0,
+        },
     ],
     imports: [
         Import {
@@ -397,13 +422,29 @@ DraftCatalog {
             scope: test://example/catalog.yaml#/collections/d7~1python-config/schema,
             to_resource: test://example/python-config.schema.yaml,
         },
+        Import {
+            scope: test://example/catalog.yaml#/collections/d8~1typescript-config/derive/using/typescript/config,
+            to_resource: test://example/typescript-config.config.yaml,
+        },
+        Import {
+            scope: test://example/catalog.yaml#/collections/d8~1typescript-config/derive/using/typescript/module,
+            to_resource: test://example/typescript-config.ts,
+        },
+        Import {
+            scope: test://example/catalog.yaml#/collections/d8~1typescript-config/derive/using/typescript/spec/configSchema,
+            to_resource: test://example/typescript-config.config.schema.yaml,
+        },
+        Import {
+            scope: test://example/catalog.yaml#/collections/d8~1typescript-config/schema,
+            to_resource: test://example/typescript-config.schema.yaml,
+        },
     ],
     resources: [
         Resource {
             resource: test://example/catalog.yaml,
             content_type: "CATALOG",
             content: ".. binary ..",
-            content_dom: {"collections":{"d1/collection":{"schema":"collection.schema.yaml","key":["/d1-key"],"derive":{"using":{"typescript":{"module":"collection.ts"}},"transforms":[{"name":"some-name","source":{"name":"src/collection","partitions":{"include":{"a_field":["foo",42]},"exclude":{"other_field":[false]}},"notBefore":"2017-03-03T03:02:01Z","notAfter":"2019-03-06T09:30:02Z"},"shuffle":{"key":["/shuffle","/key"]},"priority":32,"readDelay":"1h"}]}},"d2/collection":{"schema":"collection.schema.yaml","key":["/d2-key"],"journals":{"fragments":{"compressionCodec":"ZSTANDARD","flushInterval":"15m"}},"derive":{"using":{"connector":{"image":"some/image:tag","config":{"remote":"https://example/api"}}},"transforms":[{"name":"do-the-thing","source":"src/collection","shuffle":"any","lambda":42,"backfill":2}],"shards":{"disable":true,"minTxnDuration":"15s","maxTxnDuration":"6m","hotStandbys":2,"ringBufferSize":12345,"readChannelSize":6789}},"expectPubId":"0011223344556677"},"d3/collection":{"writeSchema":"collection.write.schema.yaml","readSchema":"collection.read.schema.yaml","key":["/some/key"],"derive":{"using":{"sqlite":{"migrations":["create table foo(bar int);\n","collection.migration.1.sql"]}},"transforms":[{"name":"frob","source":"src/collection","shuffle":{"lambda":"collection.lambda.frob.shuffle.sql"},"lambda":"collection.lambda.frob.sql"}],"shuffleKeyTypes":["string","integer"]}},"d4/local":{"schema":"local.schema.yaml","key":["/key"],"derive":{"using":{"local":{"command":["some-command","--with-args"],"config":{"some-local":"config"}}},"transforms":[]}},"d5/python":{"schema":"python.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"python.py","files":["data/config.yaml","data/regions.json","lib/shared.py"],"config":{"region":"north"},"spec":{"configSchema":"python.config.schema.yaml"}}},"transforms":[{"name":"python-transform","source":"src/collection","shuffle":{"key":["/shuffle"]},"lambda":"python.lambda.python-transform.yaml"}]}},"d6/py-rejected-paths":{"schema":"py-rejected-paths.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"files":{"../escape.py":null,".venv/reserved.py":null,"flow_generated/reserved.py":null,"lib/shared.py":"def shared_helper(doc):\n    return doc[\"py-key\"] + \"-shared\"\n"}}},"transforms":[]}},"d6/py-shared":{"schema":"py-shared.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"py-shared.py","files":["lib/__init__.py","lib/inline.py","lib/shared.py"]}},"transforms":[{"name":"python-transform","source":"src/collection","shuffle":"any"}]}},"d7/python-config":{"schema":"python-config.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"python-config.py","config":"python-config.config.yaml","spec":{"configSchema":"python-config.config.schema.yaml","resourceConfigSchema":"python-config.resource.schema.yaml"}}},"transforms":[]}}}},
+            content_dom: {"collections":{"d1/collection":{"schema":"collection.schema.yaml","key":["/d1-key"],"derive":{"using":{"typescript":{"module":"collection.ts"}},"transforms":[{"name":"some-name","source":{"name":"src/collection","partitions":{"include":{"a_field":["foo",42]},"exclude":{"other_field":[false]}},"notBefore":"2017-03-03T03:02:01Z","notAfter":"2019-03-06T09:30:02Z"},"shuffle":{"key":["/shuffle","/key"]},"priority":32,"readDelay":"1h"}]}},"d2/collection":{"schema":"collection.schema.yaml","key":["/d2-key"],"journals":{"fragments":{"compressionCodec":"ZSTANDARD","flushInterval":"15m"}},"derive":{"using":{"connector":{"image":"some/image:tag","config":{"remote":"https://example/api"}}},"transforms":[{"name":"do-the-thing","source":"src/collection","shuffle":"any","lambda":42,"backfill":2}],"shards":{"disable":true,"minTxnDuration":"15s","maxTxnDuration":"6m","hotStandbys":2,"ringBufferSize":12345,"readChannelSize":6789}},"expectPubId":"0011223344556677"},"d3/collection":{"writeSchema":"collection.write.schema.yaml","readSchema":"collection.read.schema.yaml","key":["/some/key"],"derive":{"using":{"sqlite":{"migrations":["create table foo(bar int);\n","collection.migration.1.sql"]}},"transforms":[{"name":"frob","source":"src/collection","shuffle":{"lambda":"collection.lambda.frob.shuffle.sql"},"lambda":"collection.lambda.frob.sql"}],"shuffleKeyTypes":["string","integer"]}},"d4/local":{"schema":"local.schema.yaml","key":["/key"],"derive":{"using":{"local":{"command":["some-command","--with-args"],"config":{"some-local":"config"}}},"transforms":[]}},"d5/python":{"schema":"python.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"python.py","files":["data/config.yaml","data/regions.json","lib/shared.py"],"config":{"region":"north"},"spec":{"configSchema":"python.config.schema.yaml"}}},"transforms":[{"name":"python-transform","source":"src/collection","shuffle":{"key":["/shuffle"]},"lambda":"python.lambda.python-transform.yaml"}]}},"d6/py-rejected-paths":{"schema":"py-rejected-paths.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"files":{"../escape.py":null,".venv/reserved.py":null,"flow_generated/reserved.py":null,"lib/shared.py":"def shared_helper(doc):\n    return doc[\"py-key\"] + \"-shared\"\n"}}},"transforms":[]}},"d6/py-shared":{"schema":"py-shared.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"py-shared.py","files":["lib/__init__.py","lib/inline.py","lib/shared.py"]}},"transforms":[{"name":"python-transform","source":"src/collection","shuffle":"any"}]}},"d7/python-config":{"schema":"python-config.schema.yaml","key":["/py-key"],"derive":{"using":{"python":{"module":"python-config.py","config":"python-config.config.yaml","spec":{"configSchema":"python-config.config.schema.yaml","resourceConfigSchema":"python-config.resource.schema.yaml"}}},"transforms":[]}},"d8/typescript-config":{"schema":"typescript-config.schema.yaml","key":["/ts-key"],"derive":{"using":{"typescript":{"module":"typescript-config.ts","config":"typescript-config.config.yaml","spec":{"configSchema":"typescript-config.config.schema.yaml"}}},"transforms":[]}}}},
         },
         Resource {
             resource: test://example/collection.lambda.frob.shuffle.sql,
@@ -554,6 +595,30 @@ DraftCatalog {
             content_type: "JSON_SCHEMA",
             content: ".. binary ..",
             content_dom: {"$id":"test://example/a-schema.json","allOf":[true]},
+        },
+        Resource {
+            resource: test://example/typescript-config.config.schema.yaml,
+            content_type: "JSON_SCHEMA",
+            content: ".. binary ..",
+            content_dom: {"$id":"test://example/typescript.config.schema.yaml","properties":{"apiKey":{"secret":true,"type":"string"}},"required":["apiKey"],"type":"object"},
+        },
+        Resource {
+            resource: test://example/typescript-config.config.yaml,
+            content_type: "CONFIG",
+            content: ".. binary ..",
+            content_dom: {"apiKey":"a-fairly-long-api-key-value-which-is-indirected"},
+        },
+        Resource {
+            resource: test://example/typescript-config.schema.yaml,
+            content_type: "JSON_SCHEMA",
+            content: ".. binary ..",
+            content_dom: {"$id":"test://example/a-schema.json","allOf":[true]},
+        },
+        Resource {
+            resource: test://example/typescript-config.ts,
+            content_type: "CONFIG",
+            content: ".. binary ..",
+            content_dom: "a typescript module placeholder that's fairly \"long\", at least long enough to not be inline\n",
         },
     ],
 }

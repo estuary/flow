@@ -542,7 +542,9 @@ async fn walk_derivation(
     );
 
     // A legacy model lists no `files`, and keeps only `flow_generated/`.
-    if let models::DeriveUsing::Python(models::DeriveUsingPython { files, .. }) = &using {
+    if let models::DeriveUsing::Python(models::DeriveUsingPython { files, .. })
+    | models::DeriveUsing::Typescript(models::DeriveUsingTypescript { files, .. }) = &using
+    {
         crate::custom::retain_generated_files(
             collection,
             &project_root,
@@ -949,7 +951,7 @@ fn walk_derive_transform<'a>(
     (model, Some(validate))
 }
 
-/// Validate the `using` of a custom Python derivation.
+/// Validate the `using` of a custom Python or TypeScript derivation.
 /// A model having a legacy `module` is instead checked by
 /// `custom::walk_legacy_fields`, and has no `files`, `config`, or `spec`.
 fn walk_custom_using(
@@ -971,6 +973,16 @@ fn walk_custom_using(
             &python.files,
             &python.config,
             &python.spec,
+        ),
+        models::DeriveUsing::Typescript(typescript) if typescript.module.is_none() => (
+            scope.push_prop("typescript"),
+            typescript_connector::SENTINEL,
+            typescript_connector::MANIFEST,
+            typescript_connector::entry as fn(&str) -> String,
+            typescript_connector::RESERVED,
+            &typescript.files,
+            &typescript.config,
+            &typescript.spec,
         ),
         _ => return,
     };

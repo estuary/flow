@@ -1512,10 +1512,10 @@ test://example/int-halve:
     testing/int-halve:
       derive:
         using:
-          typescript: null
-          python:
+          typescript:
+            module: null
             files: {}
-            config: { _python: {}, sops: {} }
+            config: { _typescript: {}, sops: {} }
         shards:
           flags:
             enable-runtime-v2: "true"
@@ -1526,10 +1526,10 @@ test://example/from-array-key:
       derive:
         using:
           sqlite: null
-          python:
+          typescript:
             files:
-              pyproject.toml: ""
-              from-array-key/__init__.py: "class Derivation: pass\n"
+              deno.json: "{}"
+              from-array-key/mod.ts: "export class Derivation {}"
 "#,
     );
     insta::assert_debug_snapshot!(errors);

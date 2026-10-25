@@ -6,6 +6,7 @@ const SECRETS_YAML: &str = include_str!("secrets.yaml");
 fn secrets_publish_with_custom_configs() {
     let actual = [
         ("python", "pyproject.toml", "rollups/__init__.py"),
+        ("typescript", "deno.json", "rollups/mod.ts"),
     ]
     .map(|(language, manifest, entry)| {
         let outcome = common::run(
@@ -65,6 +66,7 @@ driver:
 fn secrets_reject_plaintext_values_of_custom_configs() {
     let outcomes = [
         ("python", "pyproject.toml", "rollups/__init__.py"),
+        ("typescript", "deno.json", "rollups/mod.ts"),
     ]
     .map(|(language, manifest, entry)| {
         common::run_errors(

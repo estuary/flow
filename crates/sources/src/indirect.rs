@@ -400,6 +400,7 @@ fn indirect_derivation(
     } = derivation;
     let ext = Format::from_scope(scope).extension();
     let mut is_sql = false;
+    let is_python = matches!(using, models::DeriveUsing::Python(_));
 
     match using {
         models::DeriveUsing::Connector(models::ConnectorConfig { config, .. }) => {
@@ -452,38 +453,35 @@ fn indirect_derivation(
                 );
             }
         }
-        models::DeriveUsing::Typescript(models::DeriveUsingTypescript { module, .. }) => {
-            indirect(
-                Scope::new(scope)
-                    .push_prop("derive")
-                    .push_prop("using")
-                    .push_prop("typescript")
-                    .push_prop("module"),
-                module,
-                &format!("{base}.ts"),
-                ContentType::Config,
-                imports,
-                resources,
-                threshold,
-            );
-        }
         models::DeriveUsing::Python(models::DeriveUsingPython {
             files,
             config,
             spec,
             module,
             ..
+        })
+        | models::DeriveUsing::Typescript(models::DeriveUsingTypescript {
+            files,
+            config,
+            spec,
+            module,
+            ..
         }) => {
+            let (language, module_ext) = if is_python {
+                ("python", "py")
+            } else {
+                ("typescript", "ts")
+            };
             let scope = Scope::new(scope);
             let scope = scope.push_prop("derive");
             let scope = scope.push_prop("using");
-            let scope = scope.push_prop("python");
+            let scope = scope.push_prop(language);
 
             if let Some(module) = module {
                 indirect(
                     scope.push_prop("module"),
                     module,
-                    &format!("{base}.py"),
+                    &format!("{base}.{module_ext}"),
                     ContentType::Config,
                     imports,
                     resources,

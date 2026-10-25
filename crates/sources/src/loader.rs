@@ -730,6 +730,7 @@ impl<F: Fetcher> Loader<F> {
 
     async fn load_derivation<'s>(&'s self, scope: Scope<'s>, spec: &models::Derivation) {
         let mut tasks = Vec::new();
+        let is_python = matches!(spec.using, models::DeriveUsing::Python(_));
 
         match &spec.using {
             models::DeriveUsing::Connector(models::ConnectorConfig { config, .. }) => {
@@ -765,22 +766,14 @@ impl<F: Fetcher> Loader<F> {
                     );
                 }
             }
-            models::DeriveUsing::Typescript(models::DeriveUsingTypescript { module, .. }) => {
-                tasks.push(
-                    async move {
-                        self.load_config(
-                            scope
-                                .push_prop("using")
-                                .push_prop("typescript")
-                                .push_prop("module"),
-                            module,
-                        )
-                        .await
-                    }
-                    .boxed(),
-                );
-            }
             models::DeriveUsing::Python(models::DeriveUsingPython {
+                files,
+                config,
+                spec,
+                module,
+                ..
+            })
+            | models::DeriveUsing::Typescript(models::DeriveUsingTypescript {
                 files,
                 config,
                 spec,
@@ -790,7 +783,8 @@ impl<F: Fetcher> Loader<F> {
                 tasks.push(
                     async move {
                         let scope = scope.push_prop("using");
-                        let scope = scope.push_prop("python");
+                        let scope =
+                            scope.push_prop(if is_python { "python" } else { "typescript" });
                         futures::join!(
                             async {
                                 if let Some(module) = module {

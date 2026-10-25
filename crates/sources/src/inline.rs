@@ -156,6 +156,7 @@ fn inline_derivation(
         redact_salt: _,
         secrets: _,
     } = derivation;
+    let is_python = matches!(using, models::DeriveUsing::Python(_));
 
     match using {
         models::DeriveUsing::Connector(models::ConnectorConfig { config, .. }) => {
@@ -195,19 +196,14 @@ fn inline_derivation(
                 );
             }
         }
-        models::DeriveUsing::Typescript(models::DeriveUsingTypescript { module, .. }) => {
-            inline_config(
-                Scope::new(scope)
-                    .push_prop("derive")
-                    .push_prop("using")
-                    .push_prop("typescript")
-                    .push_prop("module"),
-                module,
-                imports,
-                resources,
-            );
-        }
         models::DeriveUsing::Python(models::DeriveUsingPython {
+            files,
+            config,
+            spec,
+            module,
+            ..
+        })
+        | models::DeriveUsing::Typescript(models::DeriveUsingTypescript {
             files,
             config,
             spec,
@@ -217,7 +213,7 @@ fn inline_derivation(
             let scope = Scope::new(scope);
             let scope = scope.push_prop("derive");
             let scope = scope.push_prop("using");
-            let scope = scope.push_prop("python");
+            let scope = scope.push_prop(if is_python { "python" } else { "typescript" });
 
             if let Some(module) = module {
                 inline_config(scope.push_prop("module"), module, imports, resources);

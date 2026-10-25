@@ -131,16 +131,36 @@ pub fn derive_python_connector(
     )
 }
 
-/// Resolve a TypeScript derivation into its image connector, whose
-/// configuration is its model.
+/// Resolve a TypeScript derivation into its image connector.
 pub fn derive_typescript_connector(
     typescript: &models::DeriveUsingTypescript,
     shards: &models::ShardTemplate,
 ) -> models::ConnectorConfig {
+    let models::DeriveUsingTypescript {
+        files,
+        config,
+        spec,
+        module,
+        environment: _,
+    } = typescript;
+
+    // As `derive_python_connector`.
+    let config = match module {
+        Some(module) => serde_json::to_string(&typescript_connector::ModuleConfig {
+            module: module_content(module),
+        }),
+        None => serde_json::to_string(&typescript_connector::ProjectConfig {
+            project: typescript_connector::Project {
+                files: files.inline().cloned().unwrap_or_default(),
+                spec: spec.clone(),
+            },
+            config: user_config(config),
+        }),
+    };
     image_connector(
         DERIVE_TYPESCRIPT_IMAGE,
         models::CatalogType::Collection,
-        models::RawValue::from_string(serde_json::to_string(typescript).unwrap()).unwrap(),
+        models::RawValue::from_string(config.unwrap()).unwrap(),
         shards,
     )
 }
@@ -287,6 +307,7 @@ pub fn walk_files(
 /// Require that a derivation model having a legacy `module` is wholly legacy,
 /// and that only such a model has `dependencies`.
 pub fn walk_legacy_fields(scope: Scope, using: &models::DeriveUsing, errors: &mut tables::Errors) {
+    let no_dependencies = BTreeMap::new();
     let (scope, module, files, config, spec, dependencies) = match using {
         models::DeriveUsing::Python(python) => (
             scope.push_prop("python"),
@@ -295,6 +316,14 @@ pub fn walk_legacy_fields(scope: Scope, using: &models::DeriveUsing, errors: &mu
             &python.config,
             &python.spec,
             &python.dependencies,
+        ),
+        models::DeriveUsing::Typescript(typescript) => (
+            scope.push_prop("typescript"),
+            &typescript.module,
+            &typescript.files,
+            &typescript.config,
+            &typescript.spec,
+            &no_dependencies,
         ),
         _ => return,
     };
@@ -374,6 +403,11 @@ mod test {
 
     #[test]
     fn image_tags_and_built_configs() {
+        let typescript: models::DeriveUsingTypescript = serde_json::from_value(serde_json::json!({
+            "files": {"deno.json": "{}", "derived/mod.ts": "export class Derivation {}"},
+            "config": {"apiKey": "secret"},
+        }))
+        .unwrap();
         let mut python: models::DeriveUsingPython = serde_json::from_value(serde_json::json!({
             "files": {"pyproject.toml": "[project]\n", "derived/__init__.py": "class Derivation: pass\n"},
             "config": {"region": "north"},
@@ -423,6 +457,8 @@ mod test {
         ]);
 
         insta::assert_debug_snapshot!([
+            derive_typescript_connector(&typescript, &v2),
+            derive_typescript_connector(&typescript, &local),
             derive_python_connector(&python, &v2),
             derive_python_connector(&python, &local),
             // capture-python has no `dev` image.

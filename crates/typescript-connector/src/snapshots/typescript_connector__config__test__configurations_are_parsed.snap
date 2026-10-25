@@ -1,0 +1,55 @@
+---
+source: crates/typescript-connector/src/config.rs
+expression: "(current.project.missing(), current.project.has_lock(),\nserde_json::to_string(&current).unwrap(), &current,\nmodule(br#\"{\"module\": \"MODULE\"}\"#),\nmodule(br#\"{\"module\": \"MODULE\", \"other\": true}\"#),\nproject(br#\"{\"_typescript\": {\"files\": {}, \"spec\": {\"unknown\": true}}}\"#),\nproject(br#\"{\"apiKey\": \"hunter2\"}\"#),)"
+---
+(
+    [
+        "deno.lock",
+        "orders/missing.ts",
+    ],
+    false,
+    "{\"_typescript\":{\"files\":{\"deno.json\":\"{}\",\"deno.lock\":null,\"orders/missing.ts\":null,\"orders/mod.ts\":\"export class Derivation {}\"},\"spec\":{\"configSchema\":{\"type\": \"object\"}}},\"apiKey\":\"hunter2\",\"module\":\"a user property\"}",
+    ProjectConfig {
+        project: Project {
+            files: {
+                "deno.json": Some(
+                    "{}",
+                ),
+                "deno.lock": None,
+                "orders/missing.ts": None,
+                "orders/mod.ts": Some(
+                    "export class Derivation {}",
+                ),
+            },
+            spec: Spec {
+                config_schema: Some(
+                    Schema(
+                        RawValue(
+                            {"type": "object"},
+                        ),
+                    ),
+                ),
+                resource_config_schema: None,
+                oauth2: None,
+            },
+        },
+        config: {
+            "apiKey": String("hunter2"),
+            "module": String("a user property"),
+        },
+    },
+    Ok(
+        ModuleConfig {
+            module: "MODULE",
+        },
+    ),
+    Err(
+        "unknown field `other`, expected `module` at line 1 column 28",
+    ),
+    Err(
+        "unknown field `unknown`, expected one of `configSchema`, `resourceConfigSchema`, `oauth2` at line 1 column 48",
+    ),
+    Err(
+        "missing field `_typescript` at line 1 column 21",
+    ),
+)

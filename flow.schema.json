@@ -787,9 +787,20 @@
     "DeriveUsingTypescript": {
       "type": "object",
       "properties": {
+        "config": {
+          "title": "Configuration of this derivation.",
+          "description": "An object described by `spec.configSchema`, which your `Derivation`\nclass receives. Supply sensitive values through the `secrets` stanza.\nIt can't be encrypted with `sops`, or have a `_typescript` property.",
+          "$ref": "#/$defs/Value"
+        },
+        "files": {
+          "title": "Files of this derivation's TypeScript project.",
+          "description": "The derivation's code lives in a directory named for the last component\nof the collection's name: `acmeCo/orders` has directory `orders/`.\nIts `orders/mod.ts` exports a `Derivation` class, which extends the\ngenerated `IDerivation`. The project's `deno.json` maps `flow/` to\n`./flow_generated/typescript/`, from which your code imports its\ngenerated types. If you list a `deno.lock`, it pins dependencies exactly.\nCreate or update it with `deno install --entrypoint orders/mod.ts`.\nOtherwise, they're resolved anew each time the derivation starts.",
+          "$ref": "#/$defs/CustomConnectorFiles"
+        },
         "module": {
-          "title": "TypeScript module implementing this derivation.",
-          "description": "Module is either a relative URL of a TypeScript module file,\nor is an inline representation of a Typescript module.\nThe module must have a exported Derivation variable which\nis an instance implementing the corresponding Derivation\ninterface.",
+          "title": "Deprecated: list the derivation's module in `files`.",
+          "description": "A relative URL of a TypeScript module, or its inline content.\nIt's used as the derivation's `mod.ts`, beside a default `deno.json`.\nIt can't be combined with `files`, `config`, or `spec`.",
+          "deprecated": true,
           "oneOf": [
             {
               "description": "A URL identifying a resource, which may be a relative local path\nwith respect to the current resource (i.e, ../path/to/flow.yaml),\nor may be an external absolute URL (i.e., http://example/flow.yaml).",
@@ -804,12 +815,14 @@
               "contentMediaType": "text/x.typescript"
             }
           ]
+        },
+        "spec": {
+          "title": "Connector specification of this derivation.",
+          "description": "Its `configSchema` describes the derivation's `config`, and its\n`resourceConfigSchema` describes the `lambda` of each transform.",
+          "$ref": "#/$defs/CustomConnectorSpec"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "module"
-      ]
+      "additionalProperties": false
     },
     "Field": {
       "description": "Field names a projection of a document location. They may include '/',\nbut cannot begin or end with one.\nMany Fields are automatically inferred by Flow from a collection JSON Schema,\nand are the JSON Pointer of the document location with the leading '/' removed.\nUser-provided Fields which act as a logical partitions are restricted to\nUnicode letters, numbers, '-', '_', or '.'",

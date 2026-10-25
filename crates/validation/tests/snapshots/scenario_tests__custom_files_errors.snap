@@ -4,19 +4,19 @@ expression: errors
 ---
 [
     Error {
-        scope: test://example/from-array-key#/collections/testing~1from-array-key/derive/using/python/files,
+        scope: test://example/from-array-key#/collections/testing~1from-array-key/derive/using/typescript/files,
         error: derivation testing/from-array-key uses `files`, which requires the V2 task runtime: set `enable-runtime-v2: "true"` under its `shards.flags`,
     },
     Error {
-        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/python/files,
-        error: list `pyproject.toml` and `int-halve/__init__.py` in `files`: they're this task's manifest and entry point,
+        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/typescript/files,
+        error: list `deno.json` and `int-halve/mod.ts` in `files`: they're this task's manifest and entry point,
     },
     Error {
-        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/python/config,
-        error: `config` cannot have the property `_python`, which is reserved by the connector,
+        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/typescript/config,
+        error: `config` cannot have the property `_typescript`, which is reserved by the connector,
     },
     Error {
-        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/python/config,
+        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/typescript/config,
         error: `config` cannot be sealed with `sops`: use a plaintext configuration with a `secrets` stanza instead,
     },
     Error {

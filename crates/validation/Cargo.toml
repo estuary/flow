@@ -18,6 +18,7 @@ models = { path = "../models" }
 proto-flow = { path = "../proto-flow" }
 python-connector = { path = "../python-connector", default-features = false }
 tables = { path = "../tables" }
+typescript-connector = { path = "../typescript-connector", default-features = false }
 
 anyhow = { workspace = true }
 bytes = { workspace = true }
