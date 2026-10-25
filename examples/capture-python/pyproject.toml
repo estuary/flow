@@ -3,10 +3,10 @@ name = "source-hello"
 version = "0.1.0"
 requires-python = ">=3.14,<4"
 dependencies = [
-    # TODO(before merge): this pins commit ecee9b6e of the unmerged
-    # `johnny/cdk-lint-backlog` branch of estuary/connectors. Repin it to a
+    # TODO(before merge): this pins commit be08d1a6 of the unmerged
+    # `johnny/capture-python-cdk` branch of estuary/connectors. Repin it to a
     # commit of `main` once that branch merges.
-    "estuary-cdk @ https://github.com/estuary/connectors/archive/ecee9b6e74b930ee0acf167a3b51d821cbff2e85.tar.gz#subdirectory=estuary-cdk",
+    "estuary-cdk @ https://github.com/estuary/connectors/archive/be08d1a67e5d54db7ba0b42838715a039d44996f.tar.gz#subdirectory=estuary-cdk",
     "pydantic>=2",
 ]
 

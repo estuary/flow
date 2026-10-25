@@ -5433,6 +5433,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "materialize-python"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "insta",
+ "itertools 0.13.0",
+ "json",
+ "models",
+ "proto-flow",
+ "python-connector",
+ "serde_json",
+ "tables",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "maybe-async"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

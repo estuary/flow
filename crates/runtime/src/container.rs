@@ -317,6 +317,9 @@ fn validate_connector_image(image: &str, plane: crate::Plane) -> anyhow::Result<
         if image.starts_with("ghcr.io/estuary/capture-python:") {
             anyhow::bail!("Python captures may only run in private data-planes");
         }
+        if image.starts_with("ghcr.io/estuary/materialize-python:") {
+            anyhow::bail!("Python materializations may only run in private data-planes");
+        }
     }
     Ok(())
 }
@@ -925,13 +928,14 @@ mod test {
     fn test_validate_connector_image_public_plane() {
         let validate = |img| super::validate_connector_image(img, crate::Plane::Public);
 
-        // Allowed: estuary connectors (except derive-python)
+        // Allowed: estuary connectors (except Python connectors)
         assert!(validate("ghcr.io/estuary/source-http-ingest:dev").is_ok());
         assert!(validate("ghcr.io/estuary/materialize-postgres:v1").is_ok());
 
-        // Blocked: derive-python and capture-python
+        // Blocked: Python derivations, captures, and materializations
         assert!(validate("ghcr.io/estuary/derive-python:latest").is_err());
         assert!(validate("ghcr.io/estuary/capture-python:stable").is_err());
+        assert!(validate("ghcr.io/estuary/materialize-python:stable").is_err());
 
         // Blocked: non-estuary images
         assert!(validate("alpine").is_err());

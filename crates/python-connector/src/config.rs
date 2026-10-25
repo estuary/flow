@@ -29,9 +29,9 @@ pub const RESERVED: &[&str] = &[".venv", "flow_generated"];
 /// Dependency specifier of the Estuary CDK which Python connectors build
 /// against. Starter and legacy projects list it in `dependencies`.
 // TODO(before merge): this pins a commit of the unmerged
-// `johnny/cdk-lint-backlog` branch of estuary/connectors. Repin it to a
+// `johnny/capture-python-cdk` branch of estuary/connectors. Repin it to a
 // commit of `main` once that branch merges.
-pub const CDK_DEPENDENCY: &str = "estuary-cdk @ https://github.com/estuary/connectors/archive/ecee9b6e74b930ee0acf167a3b51d821cbff2e85.tar.gz#subdirectory=estuary-cdk";
+pub const CDK_DEPENDENCY: &str = "estuary-cdk @ https://github.com/estuary/connectors/archive/be08d1a67e5d54db7ba0b42838715a039d44996f.tar.gz#subdirectory=estuary-cdk";
 
 /// Entry file of a task, within its directory `dir`.
 pub fn entry(dir: &str) -> String {
