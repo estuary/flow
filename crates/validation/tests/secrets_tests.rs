@@ -409,7 +409,7 @@ test://example/catalog.yaml:
 }
 
 /// The image rule reaches only explicit connector images. An endpoint with no
-/// image of its own -- Local, Dekaf, or a custom derivation -- stays
+/// image of its own -- Local, Dekaf, or a custom connector -- stays
 /// sibling-only, even for a secret named exactly as the rule would have it.
 #[test]
 fn secrets_image_rule_excludes_imageless_endpoints() {
@@ -453,6 +453,16 @@ test://example/catalog.yaml:
           config: { token: null }
       secrets:
         vendorCo/oauth/connectors/ghcr.io/estuary/dekaf-kafka/oauth-client: /token
+    acmeCo/dest-python:
+      endpoint:
+        python:
+          files: { pyproject.toml: "", dest-python/__init__.py: "" }
+      secrets:
+        # Named for the image a Python materialization actually runs.
+        vendorCo/oauth/connectors/ghcr.io/estuary/materialize-python/oauth-client: /credentials
+      bindings: []
+      shards:
+        flags: { enable-runtime-v2: "true" }
 
 test://example/rollups.py: python module placeholder
 "#,

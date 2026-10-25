@@ -682,6 +682,7 @@ pub(super) fn has_task_shards(state: &ControllerState) -> bool {
                 !conn.image.starts_with(models::DEKAF_IMAGE_NAME_PREFIX)
             }
             models::MaterializationEndpoint::Local(_) => true,
+            models::MaterializationEndpoint::Python(_) => true,
             models::MaterializationEndpoint::Dekaf(_) => false,
         },
         _ => false,

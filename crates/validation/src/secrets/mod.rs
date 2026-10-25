@@ -50,6 +50,7 @@ impl<'a> Context<'a> {
                 (&config.config, Some(&config.image))
             }
             models::MaterializationEndpoint::Local(config) => (&config.config, None),
+            models::MaterializationEndpoint::Python(python) => (&python.config, None),
             // Dekaf runs in-process under an image name no image answers to.
             models::MaterializationEndpoint::Dekaf(config) => (&config.config, None),
         };

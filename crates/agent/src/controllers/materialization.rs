@@ -49,6 +49,9 @@ pub async fn update<C: ControlPlane>(
                 MaterializationEndpoint::Local(local) => {
                     local.config = updated_config;
                 }
+                MaterializationEndpoint::Python(python) => {
+                    python.config = updated_config;
+                }
                 MaterializationEndpoint::Dekaf(_) => {
                     anyhow::bail!("dekaf endpoints cannot apply a config update event");
                 }

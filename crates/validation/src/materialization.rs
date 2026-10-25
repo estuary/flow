@@ -76,6 +76,38 @@ pub async fn walk_all_materializations(
         .collect()
 }
 
+/// Map a materialization's endpoint into the connector Spec request used by
+/// validation and by local flowctl commands.
+pub fn materialization_spec_request(
+    endpoint: &models::MaterializationEndpoint,
+    shards: &models::ShardTemplate,
+) -> materialize::request::Spec {
+    let (connector_type, config_json) = match endpoint {
+        models::MaterializationEndpoint::Connector(config) => (
+            flow::materialization_spec::ConnectorType::Image as i32,
+            serde_json::to_string(config).unwrap().into(),
+        ),
+        models::MaterializationEndpoint::Local(config) => (
+            flow::materialization_spec::ConnectorType::Local as i32,
+            serde_json::to_string(config).unwrap().into(),
+        ),
+        models::MaterializationEndpoint::Dekaf(config) => (
+            flow::materialization_spec::ConnectorType::Dekaf as i32,
+            serde_json::to_string(config).unwrap().into(),
+        ),
+        models::MaterializationEndpoint::Python(config) => (
+            flow::materialization_spec::ConnectorType::Image as i32,
+            serde_json::to_string(&crate::custom::materialize_python_connector(config, shards))
+                .unwrap()
+                .into(),
+        ),
+    };
+    materialize::request::Spec {
+        connector_type,
+        config_json,
+    }
+}
+
 async fn walk_materialization(
     pub_id: models::Id,
     build_id: models::Id,
@@ -153,20 +185,43 @@ async fn walk_materialization(
     }
 
     // Unwrap `endpoint` into a connector type and configuration.
-    let (connector_type, config_json): (i32, bytes::Bytes) = match &endpoint {
-        models::MaterializationEndpoint::Connector(config) => (
-            flow::materialization_spec::ConnectorType::Image as i32,
-            serde_json::to_string(config).unwrap().into(),
-        ),
-        models::MaterializationEndpoint::Local(config) => (
-            flow::materialization_spec::ConnectorType::Local as i32,
-            serde_json::to_string(config).unwrap().into(),
-        ),
-        models::MaterializationEndpoint::Dekaf(config) => (
-            flow::materialization_spec::ConnectorType::Dekaf as i32,
-            serde_json::to_string(config).unwrap().into(),
-        ),
-    };
+    let materialize::request::Spec {
+        connector_type,
+        config_json,
+    } = materialization_spec_request(&endpoint, &shards);
+
+    if let models::MaterializationEndpoint::Python(python) = &endpoint {
+        let scope = scope.push_prop("endpoint");
+        let scope = scope.push_prop("python");
+
+        // The V1 runtime sends no JSON keys of Loads and Stores, which user code reads.
+        if !shards.uses_runtime_v2(models::CatalogType::Materialization) {
+            Error::RequireRuntimeV2 {
+                entity: "materialization",
+                name: materialization.to_string(),
+                capability: "python",
+                flag: models::ENABLE_RUNTIME_V2,
+            }
+            .push(scope, errors);
+        }
+        crate::custom::walk_files(
+            scope.push_prop("files"),
+            python_connector::MANIFEST,
+            python_connector::entry,
+            python_connector::RESERVED,
+            materialization,
+            &python.files,
+            errors,
+        );
+        crate::custom::walk_config(
+            scope.push_prop("config"),
+            &python.config,
+            python_connector::SENTINEL,
+            errors,
+        );
+        crate::custom::walk_spec(scope.push_prop("spec"), &python.spec, errors);
+    }
+
     let secrets_spec = assemble::secrets(&secrets);
     let secrets_ctx = crate::secrets::Context::of_materialization(&secrets, &endpoint);
 
