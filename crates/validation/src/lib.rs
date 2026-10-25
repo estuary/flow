@@ -19,6 +19,7 @@ mod storage_mapping;
 mod test_step;
 
 pub use capture::capture_spec_request;
+pub use custom::CAPTURE_PYTHON_IMAGE;
 pub use derivation::derive_spec_request;
 pub use errors::Error;
 
