@@ -1,0 +1,48 @@
+---
+source: crates/validation/src/materialization.rs
+expression: results
+---
+[
+    (
+        "no stores",
+        (
+            Backfill,
+            "",
+        ),
+    ),
+    (
+        "trial primary",
+        (
+            DisableBinding,
+            "\n\nThis binding was disabled because its source collection uses Estuary trial storage as its primary store. Automatically backfilling could rebuild the destination from incomplete history.",
+        ),
+    ),
+    (
+        "durable primary",
+        (
+            Backfill,
+            "",
+        ),
+    ),
+    (
+        "different prefix",
+        (
+            Backfill,
+            "",
+        ),
+    ),
+    (
+        "task backfill",
+        (
+            Backfill,
+            "",
+        ),
+    ),
+    (
+        "binding backfill",
+        (
+            Backfill,
+            "",
+        ),
+    ),
+]
