@@ -22,7 +22,7 @@ import (
 // and the shard assignment currently hosting the connector.
 type proxyClient struct {
 	buf    []byte                      // Unread remainder of last response.
-	picked pc.ListResponse_Shard       // Picked primary shard assignment and route.
+	picked *pc.ListResponse_Shard      // Picked primary shard assignment and route.
 	rpc    pf.NetworkProxy_ProxyClient // Running RPC.
 	rxCh   chan struct{}               // Token for a capability to read from `rpc`.
 	labels []string                    // Metric labels.
@@ -87,7 +87,7 @@ func dialShard(
 
 	var claims = pb.Claims{
 		Capability: pf.Capability_NETWORK_PROXY,
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("id:prefix", resolved.shardIDPrefix),
 		},
 	}

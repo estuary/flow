@@ -13,26 +13,28 @@ type BuildCheckpointArgs struct {
 }
 
 // BuildCheckpoint builds a Checkpoint message instance from the arguments.
-func BuildCheckpoint(args BuildCheckpointArgs) Checkpoint {
-	var cp = Checkpoint{
-		Sources:    make(map[pb.Journal]Checkpoint_Source, len(args.ReadThrough)),
+func BuildCheckpoint(args BuildCheckpointArgs) *Checkpoint {
+	var cp = &Checkpoint{
+		Sources:    make(map[pb.Journal]*Checkpoint_Source, len(args.ReadThrough)),
 		AckIntents: make(map[pb.Journal][]byte, len(args.AckIntents)),
 	}
 	for j, o := range args.ReadThrough {
-		cp.Sources[j] = Checkpoint_Source{ReadThrough: o}
+		cp.Sources[j] = &Checkpoint_Source{ReadThrough: o}
 	}
 	for _, p := range args.ProducerStates {
 		var source = cp.Sources[p.Journal]
+		if source == nil {
+			source = new(Checkpoint_Source)
+			cp.Sources[p.Journal] = source
+		}
 		source.Producers = append(source.Producers,
-			Checkpoint_Source_ProducerEntry{
+			&Checkpoint_Source_ProducerEntry{
 				Id: append([]byte(nil), p.Producer[:]...),
-				State: Checkpoint_ProducerState{
+				State: &Checkpoint_ProducerState{
 					LastAck: p.LastAck,
 					Begin:   p.Begin,
 				},
 			})
-		// Update because |source| is by-value.
-		cp.Sources[p.Journal] = source
 	}
 	for _, ack := range args.AckIntents {
 		cp.AckIntents[ack.Journal] = ack.Intent
@@ -41,7 +43,7 @@ func BuildCheckpoint(args BuildCheckpointArgs) Checkpoint {
 }
 
 // FlattenProducerStates returns a []ProducerState drawn from the Checkpoint.
-func FlattenProducerStates(cp Checkpoint) []message.ProducerState {
+func FlattenProducerStates(cp *Checkpoint) []message.ProducerState {
 	var out []message.ProducerState
 
 	for j, s := range cp.Sources {
@@ -54,8 +56,8 @@ func FlattenProducerStates(cp Checkpoint) []message.ProducerState {
 					Journal:  j,
 					Producer: producer,
 				},
-				LastAck: p.State.LastAck,
-				Begin:   p.State.Begin,
+				LastAck: p.State.GetLastAck(),
+				Begin:   p.State.GetBegin(),
 			})
 		}
 	}
@@ -63,7 +65,7 @@ func FlattenProducerStates(cp Checkpoint) []message.ProducerState {
 }
 
 // FlattenReadThrough returns Offsets drawn from the Checkpoint.
-func FlattenReadThrough(cp Checkpoint) pb.Offsets {
+func FlattenReadThrough(cp *Checkpoint) pb.Offsets {
 	var out = make(pb.Offsets, len(cp.Sources))
 	for j, s := range cp.Sources {
 		out[j] = s.ReadThrough

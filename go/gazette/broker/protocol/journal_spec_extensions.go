@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/estuary/flow/go/gazette/labels"
+	"github.com/gogo/protobuf/proto"
 )
 
 // Journal uniquely identifies a journal brokered by Gazette.
@@ -105,7 +106,7 @@ func (m *JournalSpec) Validate() error {
 		return NewValidationError(`Labels cannot include label "name"`)
 	} else if len(m.LabelSet.ValuesOf("prefix")) != 0 {
 		return NewValidationError(`Labels cannot include label "prefix"`)
-	} else if err = validateJournalLabelConstraints(m.LabelSet); err != nil {
+	} else if err = validateJournalLabelConstraints(&m.LabelSet); err != nil {
 		return ExtendContext(err, "Labels")
 	} else if err = m.Fragment.Validate(); err != nil {
 		return ExtendContext(err, "Fragment")
@@ -121,7 +122,9 @@ func (m *JournalSpec) Validate() error {
 
 // Validate returns an error if the JournalSpec_Fragment is not well-formed.
 func (m *JournalSpec_Fragment) Validate() error {
-	if m.Length < minFragmentLen || m.Length > maxFragmentLen {
+	if m == nil {
+		return NewValidationError("expected non-nil")
+	} else if m.Length < minFragmentLen || m.Length > maxFragmentLen {
 		return NewValidationError("invalid Length (%d; expected %d <= length <= %d)",
 			m.Length, minFragmentLen, maxFragmentLen)
 	} else if err := m.CompressionCodec.Validate(); err != nil {
@@ -200,22 +203,6 @@ func (x *JournalSpec_Suspend_Level) UnmarshalYAML(unmarshal func(interface{}) er
 	} else {
 		*x = JournalSpec_Suspend_Level(tag)
 		return nil
-	}
-}
-
-func (m *JournalSpec_Suspend) GetLevel() JournalSpec_Suspend_Level {
-	if m == nil {
-		return JournalSpec_Suspend_NONE
-	} else {
-		return m.Level
-	}
-}
-
-func (m *JournalSpec_Suspend) GetOffset() int64 {
-	if m == nil {
-		return 0
-	} else {
-		return m.Offset
 	}
 }
 
@@ -315,132 +302,161 @@ func (m *JournalSpec) DesiredReplication() int {
 	return int(r)
 }
 
+// cloneForSetOp returns a clone of |a| having a non-nil Fragment,
+// and the Fragment of |b| or an empty one if nil.
+func cloneForSetOp(a, b *JournalSpec) (*JournalSpec, *JournalSpec_Fragment) {
+	a = proto.Clone(a).(*JournalSpec)
+	if a.Fragment == nil {
+		a.Fragment = new(JournalSpec_Fragment)
+	}
+	if b.Fragment == nil {
+		return a, new(JournalSpec_Fragment)
+	}
+	return a, b.Fragment
+}
+
+func nilIfZeroFragment(f *JournalSpec_Fragment) *JournalSpec_Fragment {
+	if proto.Equal(f, new(JournalSpec_Fragment)) {
+		return nil
+	}
+	return f
+}
+
 // UnionJournalSpecs returns a JournalSpec combining all non-zero-valued fields
 // across |a| and |b|. Where both |a| and |b| provide a non-zero value for
 // a field, the value of |a| is retained.
-func UnionJournalSpecs(a, b JournalSpec) JournalSpec {
-	if a.Replication == 0 {
-		a.Replication = b.Replication
-	}
-	a.LabelSet = UnionLabelSets(a.LabelSet, b.LabelSet, LabelSet{})
+func UnionJournalSpecs(a, b *JournalSpec) *JournalSpec {
+	var out, bf = cloneForSetOp(a, b)
 
-	if a.Fragment.Length == 0 {
-		a.Fragment.Length = b.Fragment.Length
+	if out.Replication == 0 {
+		out.Replication = b.Replication
 	}
-	if a.Fragment.CompressionCodec == CompressionCodec_INVALID {
-		a.Fragment.CompressionCodec = b.Fragment.CompressionCodec
+	out.LabelSet = *UnionLabelSets(&out.LabelSet, &b.LabelSet, new(LabelSet))
+
+	if out.Fragment.Length == 0 {
+		out.Fragment.Length = bf.Length
 	}
-	if a.Fragment.Stores == nil {
-		a.Fragment.Stores = b.Fragment.Stores
+	if out.Fragment.CompressionCodec == CompressionCodec_INVALID {
+		out.Fragment.CompressionCodec = bf.CompressionCodec
 	}
-	if a.Fragment.RefreshInterval == 0 {
-		a.Fragment.RefreshInterval = b.Fragment.RefreshInterval
+	if out.Fragment.Stores == nil {
+		out.Fragment.Stores = bf.Stores
 	}
-	if a.Fragment.Retention == 0 {
-		a.Fragment.Retention = b.Fragment.Retention
+	if out.Fragment.RefreshInterval == 0 {
+		out.Fragment.RefreshInterval = bf.RefreshInterval
 	}
-	if a.Fragment.FlushInterval == 0 {
-		a.Fragment.FlushInterval = b.Fragment.FlushInterval
+	if out.Fragment.Retention == 0 {
+		out.Fragment.Retention = bf.Retention
 	}
-	if a.Fragment.PathPostfixTemplate == "" {
-		a.Fragment.PathPostfixTemplate = b.Fragment.PathPostfixTemplate
+	if out.Fragment.FlushInterval == 0 {
+		out.Fragment.FlushInterval = bf.FlushInterval
 	}
-	if a.Flags == JournalSpec_NOT_SPECIFIED {
-		a.Flags = b.Flags
+	if out.Fragment.PathPostfixTemplate == "" {
+		out.Fragment.PathPostfixTemplate = bf.PathPostfixTemplate
 	}
-	if a.MaxAppendRate == 0 {
-		a.MaxAppendRate = b.MaxAppendRate
+	if out.Flags == JournalSpec_NOT_SPECIFIED {
+		out.Flags = b.Flags
 	}
-	return a
+	if out.MaxAppendRate == 0 {
+		out.MaxAppendRate = b.MaxAppendRate
+	}
+	out.Fragment = nilIfZeroFragment(out.Fragment)
+	return out
 }
 
 // IntersectJournalSpecs returns a JournalSpec having a non-zero-valued field
 // for each field value which is shared between |a| and |b|.
-func IntersectJournalSpecs(a, b JournalSpec) JournalSpec {
-	if a.Replication != b.Replication {
-		a.Replication = 0
-	}
-	a.LabelSet = IntersectLabelSets(a.LabelSet, b.LabelSet, LabelSet{})
+func IntersectJournalSpecs(a, b *JournalSpec) *JournalSpec {
+	var out, bf = cloneForSetOp(a, b)
 
-	if a.Fragment.Length != b.Fragment.Length {
-		a.Fragment.Length = 0
+	if out.Replication != b.Replication {
+		out.Replication = 0
 	}
-	if a.Fragment.CompressionCodec != b.Fragment.CompressionCodec {
-		a.Fragment.CompressionCodec = CompressionCodec_INVALID
-	}
-	if !fragmentStoresEq(a.Fragment.Stores, b.Fragment.Stores) {
-		a.Fragment.Stores = nil
-	}
-	if a.Fragment.RefreshInterval != b.Fragment.RefreshInterval {
-		a.Fragment.RefreshInterval = 0
-	}
-	if a.Fragment.Retention != b.Fragment.Retention {
-		a.Fragment.Retention = 0
-	}
-	if a.Fragment.FlushInterval != b.Fragment.FlushInterval {
-		a.Fragment.FlushInterval = 0
-	}
-	if a.Fragment.PathPostfixTemplate != b.Fragment.PathPostfixTemplate {
-		a.Fragment.PathPostfixTemplate = ""
-	}
-	if a.Flags != b.Flags {
-		a.Flags = JournalSpec_NOT_SPECIFIED
-	}
-	if a.MaxAppendRate != b.MaxAppendRate {
-		a.MaxAppendRate = 0
-	}
-	a.Suspend = nil
+	out.LabelSet = *IntersectLabelSets(&out.LabelSet, &b.LabelSet, new(LabelSet))
 
-	return a
+	if out.Fragment.Length != bf.Length {
+		out.Fragment.Length = 0
+	}
+	if out.Fragment.CompressionCodec != bf.CompressionCodec {
+		out.Fragment.CompressionCodec = CompressionCodec_INVALID
+	}
+	if !fragmentStoresEq(out.Fragment.Stores, bf.Stores) {
+		out.Fragment.Stores = nil
+	}
+	if out.Fragment.RefreshInterval != bf.RefreshInterval {
+		out.Fragment.RefreshInterval = 0
+	}
+	if out.Fragment.Retention != bf.Retention {
+		out.Fragment.Retention = 0
+	}
+	if out.Fragment.FlushInterval != bf.FlushInterval {
+		out.Fragment.FlushInterval = 0
+	}
+	if out.Fragment.PathPostfixTemplate != bf.PathPostfixTemplate {
+		out.Fragment.PathPostfixTemplate = ""
+	}
+	if out.Flags != b.Flags {
+		out.Flags = JournalSpec_NOT_SPECIFIED
+	}
+	if out.MaxAppendRate != b.MaxAppendRate {
+		out.MaxAppendRate = 0
+	}
+	out.Suspend = nil
+
+	out.Fragment = nilIfZeroFragment(out.Fragment)
+	return out
 }
 
 // SubtractJournalSpecs returns a JournalSpec derived from |a| but having a
 // zero-valued field for each field which is matched by |b|.
-func SubtractJournalSpecs(a, b JournalSpec) JournalSpec {
-	if a.Replication == b.Replication {
-		a.Replication = 0
-	}
-	a.LabelSet = SubtractLabelSet(a.LabelSet, b.LabelSet, LabelSet{})
+func SubtractJournalSpecs(a, b *JournalSpec) *JournalSpec {
+	var out, bf = cloneForSetOp(a, b)
 
-	if a.Fragment.Length == b.Fragment.Length {
-		a.Fragment.Length = 0
+	if out.Replication == b.Replication {
+		out.Replication = 0
 	}
-	if a.Fragment.CompressionCodec == b.Fragment.CompressionCodec {
-		a.Fragment.CompressionCodec = CompressionCodec_INVALID
+	out.LabelSet = *SubtractLabelSet(&out.LabelSet, &b.LabelSet, new(LabelSet))
+
+	if out.Fragment.Length == bf.Length {
+		out.Fragment.Length = 0
 	}
-	if fragmentStoresEq(a.Fragment.Stores, b.Fragment.Stores) {
-		a.Fragment.Stores = nil
+	if out.Fragment.CompressionCodec == bf.CompressionCodec {
+		out.Fragment.CompressionCodec = CompressionCodec_INVALID
 	}
-	if a.Fragment.RefreshInterval == b.Fragment.RefreshInterval {
-		a.Fragment.RefreshInterval = 0
+	if fragmentStoresEq(out.Fragment.Stores, bf.Stores) {
+		out.Fragment.Stores = nil
 	}
-	if a.Fragment.Retention == b.Fragment.Retention {
-		a.Fragment.Retention = 0
+	if out.Fragment.RefreshInterval == bf.RefreshInterval {
+		out.Fragment.RefreshInterval = 0
 	}
-	if a.Fragment.FlushInterval == b.Fragment.FlushInterval {
-		a.Fragment.FlushInterval = 0
+	if out.Fragment.Retention == bf.Retention {
+		out.Fragment.Retention = 0
 	}
-	if a.Fragment.PathPostfixTemplate == b.Fragment.PathPostfixTemplate {
-		a.Fragment.PathPostfixTemplate = ""
+	if out.Fragment.FlushInterval == bf.FlushInterval {
+		out.Fragment.FlushInterval = 0
 	}
-	if a.Flags == b.Flags {
-		a.Flags = JournalSpec_NOT_SPECIFIED
+	if out.Fragment.PathPostfixTemplate == bf.PathPostfixTemplate {
+		out.Fragment.PathPostfixTemplate = ""
 	}
-	if a.MaxAppendRate == b.MaxAppendRate {
-		a.MaxAppendRate = 0
+	if out.Flags == b.Flags {
+		out.Flags = JournalSpec_NOT_SPECIFIED
 	}
-	return a
+	if out.MaxAppendRate == b.MaxAppendRate {
+		out.MaxAppendRate = 0
+	}
+	out.Fragment = nilIfZeroFragment(out.Fragment)
+	return out
 }
 
 // LabelSetExt adds additional metadata labels to the LabelSet of the JournalSpec,
 // returning the result. The result is built by truncating `buf` and then appending
 // the merged LabelSet.
-func (m *JournalSpec) LabelSetExt(buf LabelSet) LabelSet {
-	return UnionLabelSets(LabelSet{
-		Labels: []Label{
+func (m *JournalSpec) LabelSetExt(buf *LabelSet) *LabelSet {
+	return UnionLabelSets(&LabelSet{
+		Labels: []*Label{
 			{Name: "name", Value: m.Name.String()},
 		},
-	}, m.LabelSet, buf)
+	}, &m.LabelSet, buf)
 }
 
 // validateJournalLabelConstraints asserts expected invariants of MessageType,
@@ -448,7 +464,7 @@ func (m *JournalSpec) LabelSetExt(buf LabelSet) LabelSet {
 //   - ContentType must parse as a RFC 1521 MIME / media-type.
 //   - If MessageType is present, so is ContentType.
 //   - If MessageSubType is present, so is MessageType.
-func validateJournalLabelConstraints(ls LabelSet) error {
+func validateJournalLabelConstraints(ls *LabelSet) error {
 	if err := ValidateSingleValueLabels(ls); err != nil {
 		return err
 	}

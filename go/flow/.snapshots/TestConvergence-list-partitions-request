@@ -1,1 +1,1 @@
-(protocol.ListRequest) selector:<include:<labels:<name:"estuary.dev/collection" value:"example/collection" > > exclude:<> > 
+(protocol.ListRequest) selector:<include:<labels:<name:"estuary.dev/collection" value:"example/collection" > > > 

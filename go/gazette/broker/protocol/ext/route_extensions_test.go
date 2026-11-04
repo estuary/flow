@@ -26,7 +26,7 @@ func (s *RouteSuite) TestInitialization(c *gc.C) {
 
 	c.Check(rt, gc.DeepEquals, pb.Route{
 		Primary: 3,
-		Members: []pb.ProcessSpec_ID{
+		Members: []*pb.ProcessSpec_ID{
 			{Zone: "zone-a", Suffix: "member-1"},
 			{Zone: "zone-a", Suffix: "member-3"},
 			{Zone: "zone-b", Suffix: "member-2"},
@@ -39,7 +39,7 @@ func (s *RouteSuite) TestInitialization(c *gc.C) {
 
 	c.Check(rt, gc.DeepEquals, pb.Route{
 		Primary: -1,
-		Members: []pb.ProcessSpec_ID{
+		Members: []*pb.ProcessSpec_ID{
 			{Zone: "zone-a", Suffix: "member-1"},
 			{Zone: "zone-a", Suffix: "member-3"},
 			{Zone: "zone-b", Suffix: "member-2"},
@@ -60,7 +60,7 @@ func (s *RouteSuite) TestEndpointAttachmentAndCopy(c *gc.C) {
 		},
 	}
 	var rt = pb.Route{
-		Members: []pb.ProcessSpec_ID{
+		Members: []*pb.ProcessSpec_ID{
 			{Zone: "zone-a", Suffix: "member-1"},
 			{Zone: "zone-a", Suffix: "member-3"},
 			{Zone: "zone-b", Suffix: "member-2"},

@@ -19,7 +19,7 @@ import (
 // ListShardsRequest builds a ListRequest of the Task's shards.
 func ListShardsRequest(task pf.Task) pc.ListRequest {
 	return pc.ListRequest{
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet(
 				labels.TaskName, task.TaskName(),
 				labels.TaskType, taskType(task).String(),
@@ -31,7 +31,7 @@ func ListShardsRequest(task pf.Task) pc.ListRequest {
 // ListRecoveryLogsRequest builds a ListRequest of the Tasks's recovery logs.
 func ListRecoveryLogsRequest(task pf.Task) pb.ListRequest {
 	return pb.ListRequest{
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet(
 				glabels.ContentType, glabels.ContentType_RecoveryLog,
 				labels.TaskName, task.TaskName(),
@@ -44,17 +44,17 @@ func ListRecoveryLogsRequest(task pf.Task) pb.ListRequest {
 // ListPartitionsRequest builds a ListRequest of the collection's partitions.
 func ListPartitionsRequest(collection *pf.CollectionSpec) pb.ListRequest {
 	return pb.ListRequest{
-		Selector: pf.LabelSelector{
+		Selector: &pf.LabelSelector{
 			Include: pb.MustLabelSet(labels.Collection, collection.Name.String()),
 		},
 	}
 }
 
 // MapPartitionsToCurrentSplits passes through current labels of existing partitions.
-func MapPartitionsToCurrentSplits(partitions []pb.ListResponse_Journal) []pf.LabelSet {
-	var out []pf.LabelSet
+func MapPartitionsToCurrentSplits(partitions []*pb.ListResponse_Journal) []*pf.LabelSet {
+	var out []*pf.LabelSet
 	for _, p := range partitions {
-		out = append(out, p.Spec.LabelSet)
+		out = append(out, &pf.LabelSet{Labels: append([]*pf.Label(nil), p.Spec.Labels...)})
 	}
 	return out
 }
@@ -62,12 +62,12 @@ func MapPartitionsToCurrentSplits(partitions []pb.ListResponse_Journal) []pf.Lab
 // MapShardsToCurrentOrInitialSplits passes through current labels of existing shards.
 // If no shards exist, then initial label splits are returned which evenly subdivide
 // the key range into |initialSplits| chunks.
-func MapShardsToCurrentOrInitialSplits(shards []pc.ListResponse_Shard, initialSplits int) []pf.LabelSet {
-	var out []pf.LabelSet
+func MapShardsToCurrentOrInitialSplits(shards []*pc.ListResponse_Shard, initialSplits int) []*pf.LabelSet {
+	var out []*pf.LabelSet
 
 	if len(shards) != 0 {
 		for _, s := range shards {
-			out = append(out, s.Spec.LabelSet)
+			out = append(out, &pf.LabelSet{Labels: append([]*pf.Label(nil), s.Spec.Labels...)})
 		}
 		return out
 	}
@@ -79,7 +79,7 @@ func MapShardsToCurrentOrInitialSplits(shards []pc.ListResponse_Shard, initialSp
 				KeyEnd:      uint32(((1 << 32) * (p + 1) / initialSplits) - 1),
 				RClockBegin: 0,
 				RClockEnd:   math.MaxUint32,
-			}, pf.LabelSet{}),
+			}, &pf.LabelSet{}),
 		)
 	}
 
@@ -89,7 +89,7 @@ func MapShardsToCurrentOrInitialSplits(shards []pc.ListResponse_Shard, initialSp
 // MapShardToSplit maps a single shard contained in the |shards| response to a
 // desired split state, where the shard is evenly subdivided on either key or
 // r-clock (depending on the value of |splitOnKey|).
-func MapShardToSplit(task pf.Task, shards []pc.ListResponse_Shard, splitOnKey bool) ([]pf.LabelSet, error) {
+func MapShardToSplit(task pf.Task, shards []*pc.ListResponse_Shard, splitOnKey bool) ([]*pf.LabelSet, error) {
 	if len(shards) != 1 {
 		return nil, fmt.Errorf("expected exactly one shard in the response")
 	}
@@ -105,7 +105,7 @@ func MapShardToSplit(task pf.Task, shards []pc.ListResponse_Shard, splitOnKey bo
 
 	// Pick a split point of the parent range, which will divide the future
 	// LHS & RHS children.
-	var parentRange, err = labels.ParseRangeSpec(parent.LabelSet)
+	var parentRange, err = labels.ParseRangeSpec(&parent.LabelSet)
 	if err != nil {
 		return nil, fmt.Errorf("parsing range spec: %w", err)
 	}
@@ -120,8 +120,8 @@ func MapShardToSplit(task pf.Task, shards []pc.ListResponse_Shard, splitOnKey bo
 	}
 
 	// Deep-copy parent labels for the desired LHS / RHS updates.
-	var lhs = pf.LabelSet{Labels: append([]pf.Label(nil), parent.Labels...)}
-	var rhs = pf.LabelSet{Labels: append([]pf.Label(nil), parent.Labels...)}
+	var lhs = &pf.LabelSet{Labels: append([]*pf.Label(nil), parent.Labels...)}
+	var rhs = &pf.LabelSet{Labels: append([]*pf.Label(nil), parent.Labels...)}
 
 	rhs = labels.EncodeRange(rhsRange, rhs)
 
@@ -140,13 +140,13 @@ func MapShardToSplit(task pf.Task, shards []pc.ListResponse_Shard, splitOnKey bo
 	lhs.SetValue(labels.SplitTarget, rhsId)
 	rhs.SetValue(labels.SplitSource, parent.Id.String())
 
-	return []pf.LabelSet{lhs, rhs}, nil
+	return []*pf.LabelSet{lhs, rhs}, nil
 }
 
 // MapPartitionToSplit maps a single partition journal contained in |journals|
 // to a desired split state, where the partition is evenly subdivided into
 // |splits| sub-partitions. |splits| must be a power-of-two.
-func MapPartitionToSplit(collection *pf.CollectionSpec, journals []pb.ListResponse_Journal, splits uint) ([]pf.LabelSet, error) {
+func MapPartitionToSplit(collection *pf.CollectionSpec, journals []*pb.ListResponse_Journal, splits uint) ([]*pf.LabelSet, error) {
 	if len(journals) != 1 {
 		return nil, fmt.Errorf("expected exactly one journal in the response")
 	} else if splits < 2 || splits > 256 || bits.OnesCount(splits) != 1 {
@@ -158,11 +158,11 @@ func MapPartitionToSplit(collection *pf.CollectionSpec, journals []pb.ListRespon
 		return nil, fmt.Errorf("splits for suspended journals are not implemented")
 	}
 
-	begin, err := labels.ParseHexU32Label(labels.KeyBegin, parent.LabelSet)
+	begin, err := labels.ParseHexU32Label(labels.KeyBegin, &parent.LabelSet)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", labels.KeyBegin, err)
 	}
-	end, err := labels.ParseHexU32Label(labels.KeyEnd, parent.LabelSet)
+	end, err := labels.ParseHexU32Label(labels.KeyEnd, &parent.LabelSet)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", labels.KeyEnd, err)
 	}
@@ -172,9 +172,9 @@ func MapPartitionToSplit(collection *pf.CollectionSpec, journals []pb.ListRespon
 	}
 	var range_ = 1 + uint(end) - uint(begin)
 
-	var out []pf.LabelSet
+	var out []*pf.LabelSet
 	for p := uint(0); p != splits; p++ {
-		var set = pf.LabelSet{Labels: append([]pf.Label(nil), parent.Labels...)}
+		var set = &pf.LabelSet{Labels: append([]*pf.Label(nil), parent.Labels...)}
 
 		set = labels.EncodeHexU32Label(
 			labels.KeyBegin,
@@ -196,13 +196,13 @@ func MapPartitionToSplit(collection *pf.CollectionSpec, journals []pb.ListRespon
 // which bring the current state into consistency with the desired state.
 func CollectionChanges(
 	collection *pf.CollectionSpec,
-	curPartitions []pb.ListResponse_Journal,
-	desiredSplits []pf.LabelSet,
-	into []pb.ApplyRequest_Change,
-) ([]pb.ApplyRequest_Change, error) {
+	curPartitions []*pb.ListResponse_Journal,
+	desiredSplits []*pf.LabelSet,
+	into []*pb.ApplyRequest_Change,
+) ([]*pb.ApplyRequest_Change, error) {
 	var idx = make(map[pf.Journal]*pb.ListResponse_Journal, len(curPartitions))
 	for i := range curPartitions {
-		idx[curPartitions[i].Spec.Name] = &curPartitions[i]
+		idx[curPartitions[i].Spec.Name] = curPartitions[i]
 	}
 
 	for _, d := range desiredSplits {
@@ -217,14 +217,14 @@ func CollectionChanges(
 		} else if ok {
 			idx[next.Name] = nil
 
-			if !next.Equal(&cur.Spec) {
-				into = append(into, pb.ApplyRequest_Change{
+			if !next.Equal(cur.Spec) {
+				into = append(into, &pb.ApplyRequest_Change{
 					Upsert:            next,
 					ExpectModRevision: cur.ModRevision,
 				})
 			}
 		} else {
-			into = append(into, pb.ApplyRequest_Change{
+			into = append(into, &pb.ApplyRequest_Change{
 				Upsert:            next,
 				ExpectModRevision: 0, // Expected to not exist.
 			})
@@ -237,7 +237,7 @@ func CollectionChanges(
 			continue // Already in |updates|.
 		}
 
-		into = append(into, pb.ApplyRequest_Change{
+		into = append(into, &pb.ApplyRequest_Change{
 			Delete:            cur.Spec.Name,
 			ExpectModRevision: cur.ModRevision,
 		})
@@ -251,21 +251,21 @@ func CollectionChanges(
 // which bring the current state into consistency with the desired state.
 func TaskChanges(
 	task pf.Task,
-	curShards []pc.ListResponse_Shard,
-	curRecoveryLogs []pb.ListResponse_Journal,
-	desiredSplits []pf.LabelSet,
-	intoShards []pc.ApplyRequest_Change,
-	intoJournals []pb.ApplyRequest_Change,
-) ([]pc.ApplyRequest_Change, []pb.ApplyRequest_Change, error) {
+	curShards []*pc.ListResponse_Shard,
+	curRecoveryLogs []*pb.ListResponse_Journal,
+	desiredSplits []*pf.LabelSet,
+	intoShards []*pc.ApplyRequest_Change,
+	intoJournals []*pb.ApplyRequest_Change,
+) ([]*pc.ApplyRequest_Change, []*pb.ApplyRequest_Change, error) {
 
 	var shardIdx = make(map[pc.ShardID]*pc.ListResponse_Shard, len(curShards))
 	var logIdx = make(map[pb.Journal]*pb.ListResponse_Journal, len(curRecoveryLogs))
 
 	for i := range curShards {
-		shardIdx[curShards[i].Spec.Id] = &curShards[i]
+		shardIdx[curShards[i].Spec.Id] = curShards[i]
 	}
 	for i := range curRecoveryLogs {
-		logIdx[curRecoveryLogs[i].Spec.Name] = &curRecoveryLogs[i]
+		logIdx[curRecoveryLogs[i].Spec.Name] = curRecoveryLogs[i]
 	}
 
 	for _, d := range desiredSplits {
@@ -281,14 +281,14 @@ func TaskChanges(
 		} else if ok {
 			shardIdx[nextShard.Id] = nil
 
-			if !nextShard.Equal(&curShard.Spec) {
-				intoShards = append(intoShards, pc.ApplyRequest_Change{
+			if !nextShard.Equal(curShard.Spec) {
+				intoShards = append(intoShards, &pc.ApplyRequest_Change{
 					Upsert:            nextShard,
 					ExpectModRevision: curShard.ModRevision,
 				})
 			}
 		} else {
-			intoShards = append(intoShards, pc.ApplyRequest_Change{
+			intoShards = append(intoShards, &pc.ApplyRequest_Change{
 				Upsert:            nextShard,
 				ExpectModRevision: 0, // Expected to not exist.
 			})
@@ -300,14 +300,14 @@ func TaskChanges(
 		} else if ok {
 			logIdx[nextLog.Name] = nil
 
-			if !nextLog.Equal(&curLog.Spec) {
-				intoJournals = append(intoJournals, pb.ApplyRequest_Change{
+			if !nextLog.Equal(curLog.Spec) {
+				intoJournals = append(intoJournals, &pb.ApplyRequest_Change{
 					Upsert:            nextLog,
 					ExpectModRevision: curLog.ModRevision,
 				})
 			}
 		} else {
-			intoJournals = append(intoJournals, pb.ApplyRequest_Change{
+			intoJournals = append(intoJournals, &pb.ApplyRequest_Change{
 				Upsert:            nextLog,
 				ExpectModRevision: 0, // Expected to not exist.
 			})
@@ -320,7 +320,7 @@ func TaskChanges(
 			continue // Already in |shardOut.Updates|.
 		}
 
-		intoShards = append(intoShards, pc.ApplyRequest_Change{
+		intoShards = append(intoShards, &pc.ApplyRequest_Change{
 			Delete:            cur.Spec.Id,
 			ExpectModRevision: cur.ModRevision,
 		})
@@ -332,7 +332,7 @@ func TaskChanges(
 			continue // Already in |logOut.Updates|.
 		}
 
-		intoJournals = append(intoJournals, pb.ApplyRequest_Change{
+		intoJournals = append(intoJournals, &pb.ApplyRequest_Change{
 			Delete:            cur.Spec.Name,
 			ExpectModRevision: cur.ModRevision,
 		})
@@ -351,10 +351,10 @@ func ActivationChanges(
 	collections []*pf.CollectionSpec,
 	tasks []pf.Task,
 	initialTaskSplits int,
-) ([]pc.ApplyRequest_Change, []pb.ApplyRequest_Change, error) {
+) ([]*pc.ApplyRequest_Change, []*pb.ApplyRequest_Change, error) {
 
-	var shards []pc.ApplyRequest_Change
-	var journals []pb.ApplyRequest_Change
+	var shards []*pc.ApplyRequest_Change
+	var journals []*pb.ApplyRequest_Change
 
 	// TODO(johnny): We could parallelize this by scattering / gathering list requests.
 
@@ -406,10 +406,10 @@ func DeletionChanges(
 	sc pc.ShardClient,
 	collections []*pf.CollectionSpec,
 	tasks []pf.Task,
-) ([]pc.ApplyRequest_Change, []pb.ApplyRequest_Change, error) {
+) ([]*pc.ApplyRequest_Change, []*pb.ApplyRequest_Change, error) {
 
-	var shards []pc.ApplyRequest_Change
-	var journals []pb.ApplyRequest_Change
+	var shards []*pc.ApplyRequest_Change
+	var journals []*pb.ApplyRequest_Change
 
 	// TODO(johnny): We could parallelize this by scattering / gathering list requests.
 
@@ -420,7 +420,7 @@ func DeletionChanges(
 		}
 
 		for _, cur := range resp.Journals {
-			journals = append(journals, pb.ApplyRequest_Change{
+			journals = append(journals, &pb.ApplyRequest_Change{
 				Delete:            cur.Spec.Name,
 				ExpectModRevision: cur.ModRevision,
 			})
@@ -441,13 +441,13 @@ func DeletionChanges(
 		}
 
 		for _, cur := range shardsResp.Shards {
-			shards = append(shards, pc.ApplyRequest_Change{
+			shards = append(shards, &pc.ApplyRequest_Change{
 				Delete:            cur.Spec.Id,
 				ExpectModRevision: cur.ModRevision,
 			})
 		}
 		for _, cur := range logsResp.Journals {
-			journals = append(journals, pb.ApplyRequest_Change{
+			journals = append(journals, &pb.ApplyRequest_Change{
 				Delete:            cur.Spec.Name,
 				ExpectModRevision: cur.ModRevision,
 			})

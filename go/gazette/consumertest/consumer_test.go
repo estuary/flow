@@ -28,14 +28,14 @@ func (s *ConsumerSuite) TestConsumeWithHandoff(c *gc.C) {
 	var broker = brokertest.NewBroker(c, etcd, "local", "broker")
 
 	brokertest.CreateJournals(c, broker,
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:        "a/journal",
 			Replication: 1,
-			LabelSet:    pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+			LabelSet:    *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 		}),
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:     "recovery/logs/a-shard",
-			LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
 		}),
 	)
 
@@ -55,7 +55,7 @@ func (s *ConsumerSuite) TestConsumeWithHandoff(c *gc.C) {
 
 	CreateShards(c, cmr1, &pc.ShardSpec{
 		Id:                "a-shard",
-		Sources:           []pc.ShardSpec_Source{{Journal: "a/journal;with/meta"}},
+		Sources:           []*pc.ShardSpec_Source{{Journal: "a/journal;with/meta"}},
 		RecoveryLogPrefix: "recovery/logs",
 		HintPrefix:        "/hints",
 		HintBackups:       1,
@@ -70,7 +70,7 @@ func (s *ConsumerSuite) TestConsumeWithHandoff(c *gc.C) {
 	c.Check(wc.Close(), gc.IsNil)
 
 	// Wait for the consumer shard to catch up to written journal content.
-	WaitForShards(c, cmr1, pb.LabelSelector{Include: pb.MustLabelSet("id", "a-shard")})
+	WaitForShards(c, cmr1, &pb.LabelSelector{Include: pb.MustLabelSet("id", "a-shard")})
 
 	// Expect the shard store reflects consumed messages.
 	var res, err = cmr1.Service.Resolver.Resolve(consumer.ResolveArgs{Context: ctx, ShardID: "a-shard"})
@@ -101,7 +101,7 @@ func (s *ConsumerSuite) TestConsumeWithHandoff(c *gc.C) {
 	c.Check(enc.Encode(testMsg{Key: "the", Value: "replaced value"}), gc.IsNil)
 	c.Check(enc.Encode(testMsg{Key: "added", Value: "key"}), gc.IsNil)
 	c.Check(wc.Close(), gc.IsNil)
-	WaitForShards(c, cmr2, pb.LabelSelector{})
+	WaitForShards(c, cmr2, &pb.LabelSelector{})
 
 	// Expect the shard store reflects all consumed messages.
 	res, err = cmr2.Service.Resolver.Resolve(consumer.ResolveArgs{Context: ctx, ShardID: "a-shard"})
@@ -125,14 +125,14 @@ func (s *ConsumerSuite) TestConsumeWithHotStandby(c *gc.C) {
 	var broker = brokertest.NewBroker(c, etcd, "local", "broker")
 
 	brokertest.CreateJournals(c, broker,
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:        "a/journal",
 			Replication: 1,
-			LabelSet:    pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+			LabelSet:    *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 		}),
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:     "recovery/logs/a-shard",
-			LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
 		}),
 	)
 
@@ -152,7 +152,7 @@ func (s *ConsumerSuite) TestConsumeWithHotStandby(c *gc.C) {
 
 	CreateShards(c, cmr1, &pc.ShardSpec{
 		Id:                "a-shard",
-		Sources:           []pc.ShardSpec_Source{{Journal: "a/journal"}},
+		Sources:           []*pc.ShardSpec_Source{{Journal: "a/journal"}},
 		RecoveryLogPrefix: "recovery/logs",
 		HintPrefix:        "/hints",
 		HintBackups:       1,
@@ -178,7 +178,7 @@ func (s *ConsumerSuite) TestConsumeWithHotStandby(c *gc.C) {
 	c.Check(enc.Encode(testMsg{Key: "brown", Value: "fox"}), gc.IsNil)
 	c.Check(wc.Close(), gc.IsNil)
 
-	WaitForShards(c, cmr1, pb.LabelSelector{})
+	WaitForShards(c, cmr1, &pb.LabelSelector{})
 
 	// Crash |cmr1|.
 	cmr1.Tasks.Cancel()

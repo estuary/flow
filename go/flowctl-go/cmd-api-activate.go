@@ -186,25 +186,25 @@ func newJournalClient(ctx context.Context, broker mbp.ClientConfig) (pb.RoutedJo
 	var jc = broker.MustRoutedJournalClient(ctx)
 
 	var resp, err = client.ListAllJournals(ctx, jc, pb.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.MustLabelSet("name", "this/collection/does/not/exist")},
+		Selector: &pb.LabelSelector{Include: pb.MustLabelSet("name", "this/collection/does/not/exist")},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("pinging journal client: %w", err)
 	}
-	return jc, &resp.Header.Etcd, nil
+	return jc, resp.Header.Etcd, nil
 }
 
 func newShardClient(ctx context.Context, consumer mbp.ClientConfig) (pc.ShardClient, *pb.Header_Etcd, error) {
 	var sc = consumer.MustShardClient(ctx)
 
 	resp, err := sc.List(ctx, &pc.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.MustLabelSet("id", "this/shard/does/not/exist")},
+		Selector: &pb.LabelSelector{Include: pb.MustLabelSet("id", "this/shard/does/not/exist")},
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("pinging shard client: %w", err)
 	}
 
-	return sc, &resp.Header.Etcd, nil
+	return sc, resp.Header.Etcd, nil
 }
 
 func getBuildsRoot(ctx context.Context, consumer mbp.ClientConfig) (*url.URL, error) {
@@ -322,8 +322,8 @@ func applyAllChanges(
 	ctx context.Context,
 	sc pc.ShardClient,
 	jc pb.JournalClient,
-	shards []pc.ApplyRequest_Change,
-	journals []pb.ApplyRequest_Change,
+	shards []*pc.ApplyRequest_Change,
+	journals []*pb.ApplyRequest_Change,
 	dryRun bool,
 ) error {
 
@@ -340,7 +340,7 @@ func applyAllChanges(
 		return journals[i].Delete != ""
 	})
 
-	var logJournalChange = func(c pb.ApplyRequest_Change) {
+	var logJournalChange = func(c *pb.ApplyRequest_Change) {
 		if c.Delete != "" {
 			log.WithFields(log.Fields{"name": c.Delete, "rev": c.ExpectModRevision}).Info("delete journal")
 		} else if c.ExpectModRevision != 0 {

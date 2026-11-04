@@ -92,7 +92,7 @@ func (pl *WatchedList) watch() {
 
 		if err == nil {
 			pl.resp.Store(resp)
-			pl.req.WatchResume = &resp.Header
+			pl.req.WatchResume = resp.Header
 			attempt = 0
 		} else {
 			stream = nil // Must restart.
@@ -137,7 +137,7 @@ func ListAllJournals(ctx context.Context, client pb.JournalClient, req pb.ListRe
 	} else {
 		if dr, ok := client.(pb.DispatchRouter); ok {
 			for _, j := range resp.Journals {
-				dr.UpdateRoute(j.Spec.Name.String(), &j.Route)
+				dr.UpdateRoute(j.Spec.Name.String(), j.Route)
 			}
 		}
 		return resp, nil
@@ -183,8 +183,8 @@ func ReadListResponse(stream pb.Journal_ListClient, req pb.ListRequest) (*pb.Lis
 // GetJournal retrieves the JournalSpec of the named Journal, or returns an error.
 func GetJournal(ctx context.Context, jc pb.JournalClient, journal pb.Journal) (*pb.JournalSpec, error) {
 	var lr, err = ListAllJournals(ctx, jc, pb.ListRequest{
-		Selector: pb.LabelSelector{
-			Include: pb.LabelSet{Labels: []pb.Label{{Name: "name", Value: journal.StripMeta().String()}}},
+		Selector: &pb.LabelSelector{
+			Include: &pb.LabelSet{Labels: []*pb.Label{{Name: "name", Value: journal.StripMeta().String()}}},
 		},
 	})
 	if err == nil && len(lr.Journals) == 0 {
@@ -193,7 +193,7 @@ func GetJournal(ctx context.Context, jc pb.JournalClient, journal pb.Journal) (*
 	if err != nil {
 		return nil, err
 	}
-	return &lr.Journals[0].Spec, nil
+	return lr.Journals[0].Spec, nil
 }
 
 // ApplyJournals applies journal changes detailed in the ApplyRequest via the broker Apply RPC.

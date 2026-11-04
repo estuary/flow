@@ -35,7 +35,7 @@ func TestReadBuilding(t *testing.T) {
 	defer drainNow()
 
 	var (
-		ranges    = labels.MustParseRangeSpec(allShards[1].LabelSet)
+		ranges    = labels.MustParseRangeSpec(&allShards[1].LabelSet)
 		rb, rbErr = NewReadBuilder(
 			ctx,
 			broker.Client(),
@@ -78,7 +78,7 @@ func TestReadBuilding(t *testing.T) {
 	require.Empty(t, drain)
 	require.Equal(t, &read{
 		publisher: localPublisher,
-		spec: pb.JournalSpec{
+		spec: &pb.JournalSpec{
 			Name:        aJournal,
 			Replication: 1,
 			LabelSet:    allJournals[0].LabelSet,
@@ -116,7 +116,7 @@ func TestReadBuilding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &read{
 		publisher: rb.publisher,
-		spec: pb.JournalSpec{
+		spec: &pb.JournalSpec{
 			Name:        aJournal,
 			Replication: 1,
 			LabelSet:    allJournals[0].LabelSet,
@@ -212,7 +212,7 @@ func TestReadBuilding(t *testing.T) {
 func TestReadIteration(t *testing.T) {
 	var r = &read{
 		publisher: localPublisher,
-		spec: pb.JournalSpec{
+		spec: &pb.JournalSpec{
 			Name: "a/journal",
 		},
 		resp: pr.IndexedShuffleResponse{
@@ -421,7 +421,7 @@ func TestWalkingReads(t *testing.T) {
 		}
 
 		var err = walkReads(shards[index].Id, shards, shuffles,
-			func(_ pf.RangeSpec, spec pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
+			func(_ pf.RangeSpec, spec *pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
 				t.Log("expect", expect[0])
 				t.Log("actual", spec.Name, coordinator, filtered, suspended)
 				require.Equal(t, expect[0].journal, spec.Name.String())
@@ -439,17 +439,17 @@ func TestWalkingReads(t *testing.T) {
 	// portion of the key range is not covered by any shard.
 	// This results in an error when walking with shuffle "bar-one" which uses the source key.
 	err = walkReads(shards[0].Id, shards[0:2], shuffles[:1],
-		func(_ pf.RangeSpec, _ pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) {})
+		func(_ pf.RangeSpec, _ *pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) {})
 	require.EqualError(t, err,
 		"none of 2 shards overlap the key-range of journal foo/bar=1/baz=abc/part=00, aaaaaaaa-ffffffff")
 	// But is not an error with shuffle "baz-def", which *doesn't* use the source key.
 	err = walkReads(shards[0].Id, shards[0:2], shuffles[1:2],
-		func(_ pf.RangeSpec, _ pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) {})
+		func(_ pf.RangeSpec, _ *pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) {})
 	require.NoError(t, err)
 
 	// Case: shard doesn't exist. walkReads is a no-op.
 	err = walkReads("shard/deleted", shards, shuffles,
-		func(_ pf.RangeSpec, _ pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) { panic("not called") })
+		func(_ pf.RangeSpec, _ *pb.JournalSpec, _ int, _ pc.ShardID, _, _ bool) { panic("not called") })
 	require.NoError(t, err)
 }
 
@@ -512,7 +512,7 @@ func TestShuffleMemberOrdering(t *testing.T) {
 
 	// Add an extra shard which is not strictly greater than it's left-hand sibling.
 	var withSplit = append(shards, &pc.ShardSpec{
-		Id: "shard/3", LabelSet: pb.MustLabelSet(
+		Id: "shard/3", LabelSet: *pb.MustLabelSet(
 			labels.KeyBegin, "cccccccc",
 			labels.KeyEnd, "ffffffff",
 			// RClock range overlaps with left sibling.
@@ -533,7 +533,7 @@ func TestShuffleMemberOrdering(t *testing.T) {
 
 	// Add an extra shard which doesn't have a valid RangeSpec.
 	_, err = newShuffleMembers(append(shards, &pc.ShardSpec{
-		Id: "shard/3", LabelSet: pb.MustLabelSet(
+		Id: "shard/3", LabelSet: *pb.MustLabelSet(
 			labels.KeyBegin, "whoops",
 		)},
 	))
@@ -563,14 +563,14 @@ func buildReadTestJournalsAndTransforms() ([]*pb.JournalSpec, []*pc.ShardSpec, *
 		journals = append(journals, &pb.JournalSpec{
 			Name:        pb.Journal(name),
 			Replication: 1,
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				labels.Collection, "foo",
 				labels.FieldPrefix+"bar", j.bar,
 				labels.FieldPrefix+"baz", j.baz,
 				labels.KeyBegin, j.begin,
 				labels.KeyEnd, j.end,
 			),
-			Fragment: pb.JournalSpec_Fragment{
+			Fragment: &pb.JournalSpec_Fragment{
 				Length:           1 << 10,
 				CompressionCodec: pb.CompressionCodec_NONE,
 				RefreshInterval:  time.Minute,
@@ -585,17 +585,17 @@ func buildReadTestJournalsAndTransforms() ([]*pb.JournalSpec, []*pc.ShardSpec, *
 	}
 
 	var shards = []*pc.ShardSpec{
-		{Id: "shard/0", LabelSet: pb.MustLabelSet(
+		{Id: "shard/0", LabelSet: *pb.MustLabelSet(
 			labels.KeyBegin, "00000000",
 			labels.KeyEnd, "55555554",
 			labels.RClockBegin, "00000000",
 			labels.RClockEnd, "ffffffff")},
-		{Id: "shard/1", LabelSet: pb.MustLabelSet(
+		{Id: "shard/1", LabelSet: *pb.MustLabelSet(
 			labels.KeyBegin, "55555555",
 			labels.KeyEnd, "aaaaaaa9",
 			labels.RClockBegin, "00000000",
 			labels.RClockEnd, "ffffffff")},
-		{Id: "shard/2", LabelSet: pb.MustLabelSet(
+		{Id: "shard/2", LabelSet: *pb.MustLabelSet(
 			labels.KeyBegin, "aaaaaaaa",
 			labels.KeyEnd, "ffffffff",
 			labels.RClockBegin, "00000000",

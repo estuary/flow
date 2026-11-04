@@ -19,7 +19,7 @@ import (
 // |readCh| and, when notified by |hintsCh|, occasionally stores recorded FSMHints.
 // If |readCh| closes, runTransactions completes and fully commits a current
 // transaction and then returns.
-func runTransactions(s *shard, cp pc.Checkpoint, readCh <-chan EnvelopeOrError, hintsCh <-chan time.Time) error {
+func runTransactions(s *shard, cp *pc.Checkpoint, readCh <-chan EnvelopeOrError, hintsCh <-chan time.Time) error {
 	var (
 		realTimer = time.NewTimer(0)
 		txnTimer  = txnTimer{
@@ -97,7 +97,7 @@ type transaction struct {
 	readCh         <-chan EnvelopeOrError // Message source. Nil'd upon reaching |maxDur|.
 	consumedCount  int                    // Number of acknowledged Messages consumed.
 	consumedBytes  int64                  // Number of acknowledged Message bytes consumed.
-	checkpoint     pc.Checkpoint          // Checkpoint upon the commit of this transaction.
+	checkpoint     *pc.Checkpoint         // Checkpoint upon the commit of this transaction.
 	commitBarrier  OpFuture               // Barrier at which this transaction commits.
 	acks           OpFutures              // ACKs of published messages, queued on |commitBarrier|.
 
@@ -291,8 +291,11 @@ func txnRead(s *shard, txn, prev *transaction, env EnvelopeOrError, ok bool) err
 			// change the persisted checkpoint (that's already been serialized).
 			// It serves only to report progress for Stat RPCs.
 			var s = prev.checkpoint.Sources[env.Journal.Name]
+			if s == nil {
+				s = new(pc.Checkpoint_Source)
+				prev.checkpoint.Sources[env.Journal.Name] = s
+			}
 			s.ReadThrough = env.End
-			prev.checkpoint.Sources[env.Journal.Name] = s
 		} else {
 			// We're currently idle, and must update progress to reflect that
 			// |env| was read. If we didn't do this, then a Stat RPC
@@ -433,7 +436,7 @@ func txnBarrierResolved(s *shard, txn, prev *transaction) error {
 	return nil
 }
 
-func txnStartCommit(s *shard, txn *transaction) (pc.Checkpoint, error) {
+func txnStartCommit(s *shard, txn *transaction) (*pc.Checkpoint, error) {
 	if txn.prepareBeganAt = txn.timer.Now(); txn.stalledAt.IsZero() {
 		txn.stalledAt = txn.prepareBeganAt // We spent no time stalled.
 	}
@@ -441,13 +444,13 @@ func txnStartCommit(s *shard, txn *transaction) (pc.Checkpoint, error) {
 	trace.Log(s.ctx, "App.FinalizeTxn", s.resolved.fqn)
 	var err = s.svc.App.FinalizeTxn(s, s.store, s.publisher)
 	if err != nil {
-		return pc.Checkpoint{}, fmt.Errorf("app.FinalizeTxn: %w", err)
+		return nil, fmt.Errorf("app.FinalizeTxn: %w", err)
 	}
 
 	var offsets, states = s.sequencer.Checkpoint(messageSequencerPruneHorizon)
 	var bca = pc.BuildCheckpointArgs{ReadThrough: offsets, ProducerStates: states}
 	if bca.AckIntents, err = s.publisher.BuildAckIntents(); err != nil {
-		return pc.Checkpoint{}, fmt.Errorf("publisher.BuildAckIntents: %w", err)
+		return nil, fmt.Errorf("publisher.BuildAckIntents: %w", err)
 	}
 	txn.checkpoint = pc.BuildCheckpoint(bca)
 
@@ -468,7 +471,7 @@ func txnStartCommit(s *shard, txn *transaction) (pc.Checkpoint, error) {
 	select {
 	case <-barrier.Done():
 		if barrier.Err() != nil {
-			return pc.Checkpoint{}, fmt.Errorf("store.StartCommit: %w", barrier.Err())
+			return nil, fmt.Errorf("store.StartCommit: %w", barrier.Err())
 		}
 	default:
 	}
@@ -479,7 +482,7 @@ func txnStartCommit(s *shard, txn *transaction) (pc.Checkpoint, error) {
 	return txn.checkpoint, nil
 }
 
-func txnAcknowledge(s *shard, txn *transaction, cp pc.Checkpoint) error {
+func txnAcknowledge(s *shard, txn *transaction, cp *pc.Checkpoint) error {
 	// The transaction is committed when |commitBarrier| resolves. At that
 	// point any reader of the log must see our checkpoint.
 	var waitFor = OpFutures{txn.commitBarrier: {}}

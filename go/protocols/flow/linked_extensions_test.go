@@ -20,7 +20,7 @@ func linkedTestCollection(name string) CollectionSpec {
 		PartitionTemplate: &pb.JournalSpec{
 			Name:        pb.Journal(name + "/0000000000000000"),
 			Replication: 1,
-			Fragment: pb.JournalSpec_Fragment{
+			Fragment: &pb.JournalSpec_Fragment{
 				Length:           1 << 24,
 				CompressionCodec: pb.CompressionCodec_GZIP,
 				RefreshInterval:  5 * 60 * 1000000000,
@@ -42,7 +42,7 @@ func linkedTestRecoveryTemplate() *pb.JournalSpec {
 	return &pb.JournalSpec{
 		Name:        "recovery/capture/acmeCo/task/0000000000000000/00000000-00000000",
 		Replication: 1,
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Length:           1 << 28,
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 			RefreshInterval:  5 * 60 * 1000000000,

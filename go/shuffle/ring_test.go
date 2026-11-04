@@ -25,9 +25,9 @@ func TestReadingDocuments(t *testing.T) {
 	defer cancel()
 
 	var bk = brokertest.NewBroker(t, etcd, "local", "broker")
-	brokertest.CreateJournals(t, bk, brokertest.Journal(pb.JournalSpec{
+	brokertest.CreateJournals(t, bk, brokertest.Journal(&pb.JournalSpec{
 		Name:     "a/journal",
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	}))
 
 	// Write a bunch of Document fixtures.

@@ -12,6 +12,7 @@ import (
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/broker/stores"
 	"github.com/estuary/flow/go/gazette/etcdtest"
+	"github.com/gogo/protobuf/proto"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 )
@@ -20,8 +21,8 @@ func TestFSMResolve(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
 	// Case: A resolution status error is returned.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "does/not/exist"})
@@ -40,7 +41,7 @@ func TestFSMResolve(t *testing.T) {
 	require.EqualError(t, fsm.err, "resolve: context canceled")
 
 	// Case: Resolution success, but we don't own the pipeline.
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 3}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 3}, broker.id)
 	fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
 	fsm.onResolve()
 	require.Equal(t, stateAcquirePipeline, fsm.state)
@@ -52,7 +53,7 @@ func TestFSMResolve(t *testing.T) {
 	require.Equal(t, stateStartPipeline, fsm.state)
 
 	// Case: We're not journal primary, but own the pipeline.
-	setTestJournal(broker, pb.JournalSpec{Name: "other/journal", Replication: 3}, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "other/journal", Replication: 3}, peer.id)
 	fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "other/journal"})
 	fsm.plnReturnCh = make(chan *pipeline, 1)
 	fsm.onResolve()
@@ -68,8 +69,8 @@ func TestFSMAcquirePipeline(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Case: success.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -105,9 +106,9 @@ func TestFSMStartAndSync(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
 
 	// Case: Build a new pipeline from scratch, hitting:
 	// - PROPOSAL_MISMATCH error
@@ -122,6 +123,7 @@ func TestFSMStartAndSync(t *testing.T) {
 		Header:            boxHeaderProcessID(fsm.resolved.Header, peer.id),
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 		},
 		Registers:   boxLabels(),
@@ -138,7 +140,7 @@ func TestFSMStartAndSync(t *testing.T) {
 
 	// Expect we will next roll the current pipeline to the proposed offset & registers.
 	require.Equal(t, int64(892), fsm.rollToOffset)
-	require.Equal(t, *boxLabels("reg", ""), fsm.registers)
+	require.Equal(t, boxLabels("reg", ""), fsm.registers)
 	require.Equal(t, int64(0), fsm.readThroughRev)
 	require.Equal(t, stateSendPipelineSync, fsm.state)
 	require.NoError(t, fsm.err)
@@ -150,6 +152,7 @@ func TestFSMStartAndSync(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            892,
 			End:              892,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 		},
 		Registers:   boxLabels("reg", ""),
@@ -157,14 +160,13 @@ func TestFSMStartAndSync(t *testing.T) {
 	}, <-peer.ReplReqCh)
 
 	// Respond with a WRONG_ROUTE fixture.
-	var wrongRouteHeader = fsm.pln.Header
+	var wrongRouteHeader = proto.Clone(fsm.pln.Header).(*pb.Header)
 	wrongRouteHeader.Etcd.Revision++
-	wrongRouteHeader.Route = wrongRouteHeader.Route.Copy()
 	wrongRouteHeader.Route.Members[1].Suffix = "other"
 
 	peer.ReplRespCh <- pb.ReplicateResponse{
 		Status: pb.Status_WRONG_ROUTE,
-		Header: &wrongRouteHeader,
+		Header: wrongRouteHeader,
 	}
 	fsm.onRecvPipelineSync()
 
@@ -263,9 +265,9 @@ func TestFSMUpdateAssignments(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
 
 	// Case: error while updating assignments.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -304,8 +306,8 @@ func TestFSMSuspendAndResume(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Case: Journal is eligible for partial suspension.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{
@@ -315,7 +317,7 @@ func TestFSMSuspendAndResume(t *testing.T) {
 	})
 	fsm.onResolve()
 	fsm.resolved.replica.index.ReplaceRemote(fragment.CoverSet{
-		{Fragment: pb.Fragment{Journal: "a/journal", Begin: 0, End: 1024}},
+		{Fragment: &pb.Fragment{Journal: "a/journal", Begin: 0, End: 1024}},
 	})
 	require.True(t, fsm.runTo(stateStreamContent))
 
@@ -418,13 +420,13 @@ func TestFSMDesiredReplicas(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "remote/journal", Replication: 2}, peer.id, broker.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "too/many", Replication: 1}, peer.id, broker.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "too/few", Replication: 3}, peer.id, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "remote/journal", Replication: 2}, peer.id, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "too/many", Replication: 1}, peer.id, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "too/few", Replication: 3}, peer.id, broker.id)
 
 	// Case: local primary with correct number of replicas.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -459,8 +461,8 @@ func TestFSMValidatePreconditions(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Case: We're canceled while awaiting the first remote fragment refresh.
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -543,7 +545,7 @@ func TestFSMValidatePreconditions(t *testing.T) {
 	fsm.onResolve()
 	fsm.onAcquirePipeline()
 	fsm.resolved.replica.index.ReplaceRemote(fragment.CoverSet{
-		{Fragment: pb.Fragment{End: 123}},
+		{Fragment: &pb.Fragment{End: 123}},
 	})
 	fsm.pln.spool.End = 123
 	require.True(t, fsm.runTo(stateStreamContent))
@@ -585,7 +587,7 @@ func TestFSMValidatePreconditions(t *testing.T) {
 	fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
 	fsm.onResolve()
 	fsm.resolved.replica.index.ReplaceRemote(fragment.CoverSet{
-		{Fragment: pb.Fragment{End: 456}},
+		{Fragment: &pb.Fragment{End: 456}},
 	})
 	require.True(t, fsm.runTo(stateValidatePreconditions))
 	fsm.onValidatePreconditions()
@@ -623,11 +625,11 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peerA = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
-	var peerB = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "B", Suffix: "peer"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peerA = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
+	var peerB = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "B", Suffix: "peer"})
 
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 3},
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 3},
 		broker.id, peerA.id, peerB.id)
 	broker.initialFragmentLoad()
 
@@ -661,6 +663,7 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 				Header:            boxHeaderProcessID(fsm.resolved.Header, p.id),
 				Proposal: &pb.Fragment{
 					Journal:          "a/journal",
+					Sum:              &pb.SHA1Sum{},
 					CompressionCodec: pb.CompressionCodec_SNAPPY,
 				},
 				Registers:   boxLabels(),
@@ -683,6 +686,7 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 				Journal:          "a/journal",
 				Begin:            2048,
 				End:              2048,
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: pb.CompressionCodec_SNAPPY,
 			},
 			Registers:   boxLabels("before", ""),
@@ -707,6 +711,7 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 			Begin:            2048,
 			End:              2048,
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_GZIP,
 		},
 		Registers:   boxLabels("before", ""),
@@ -743,8 +748,8 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 	require.Equal(t, stateFinished, fsm.state)
 	require.NoError(t, fsm.err)
 	require.Equal(t, expect.Proposal, fsm.clientFragment)
-	require.Equal(t, *expect.Proposal, fsm.pln.spool.Fragment.Fragment)
-	require.Equal(t, *boxLabels("after", ""), fsm.registers)
+	require.Equal(t, expect.Proposal, fsm.pln.spool.Fragment.Fragment)
+	require.Equal(t, boxLabels("after", ""), fsm.registers)
 	require.Nil(t, fsm.plnReturnCh)
 
 	// Case: A request with register modifications which writes no bytes is an error.
@@ -764,6 +769,7 @@ func TestFSMStreamAndReadAcknowledgements(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            2054,
 			End:              2054,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_GZIP,
 		},
 		Registers:   boxLabels("after", ""), // Union/subtract applied.
@@ -946,8 +952,8 @@ func TestFSMRunBasicCases(t *testing.T) {
 	var ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	var makeRecv = func(chunks []appendChunk) func() (req *pb.AppendRequest, err error) {
@@ -1019,9 +1025,9 @@ func TestFSMPipelineRace(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
 	broker.initialFragmentLoad()
 
 	// Start two raced requests.
@@ -1053,6 +1059,7 @@ func TestFSMPipelineRace(t *testing.T) {
 			Header:            boxHeaderProcessID(fsm1.resolved.Header, peer.id),
 			Proposal: &pb.Fragment{
 				Journal:          "a/journal",
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: pb.CompressionCodec_SNAPPY,
 			},
 			Registers:   boxLabels(),
@@ -1081,6 +1088,7 @@ func TestFSMPipelineRace(t *testing.T) {
 				Journal:          "a/journal",
 				Begin:            5,
 				End:              5,
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: pb.CompressionCodec_SNAPPY,
 			},
 			Registers:   boxLabels(),
@@ -1124,15 +1132,15 @@ func TestFSMOffsetResetFlow(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
 	broker.initialFragmentLoad()
 
 	// Add a remote Fragment fixture which ends at offset 1024.
 	var res, _ = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{})
 	res.replica.index.ReplaceRemote(fragment.CoverSet{fragment.Fragment{
-		Fragment: pb.Fragment{Journal: "a/journal", Begin: 0, End: 1024}}})
+		Fragment: &pb.Fragment{Journal: "a/journal", Begin: 0, End: 1024}}})
 
 	// Expect pipeline is started and synchronized exactly once.
 	go func() {
@@ -1141,6 +1149,7 @@ func TestFSMOffsetResetFlow(t *testing.T) {
 			Header:            boxHeaderProcessID(res.Header, peer.id),
 			Proposal: &pb.Fragment{
 				Journal:          "a/journal",
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: pb.CompressionCodec_SNAPPY,
 			},
 			Registers:   boxLabels(),
@@ -1167,6 +1176,7 @@ func TestFSMOffsetResetFlow(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            1024,
 			End:              1024,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 		},
 		Registers:   boxLabels(),

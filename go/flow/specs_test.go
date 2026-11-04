@@ -40,7 +40,7 @@ func TestBuildingSpecs(t *testing.T) {
 	}))
 
 	// Build a data partition.
-	var set pf.LabelSet
+	var set = new(pf.LabelSet)
 	set = flowLabels.EncodePartitionLabels(collection.PartitionFields, tuple.Tuple{true, "the str"}, set)
 	set = flowLabels.EncodeHexU32Label(flowLabels.KeyBegin, 11223344, set)
 	set = flowLabels.EncodeHexU32Label(flowLabels.KeyEnd, 66778899, set)
@@ -49,7 +49,7 @@ func TestBuildingSpecs(t *testing.T) {
 	require.NoError(t, err)
 
 	// Build a derivation shard.
-	set = pf.LabelSet{} // Clear.
+	set = new(pf.LabelSet) // Clear.
 	set = flowLabels.EncodeRange(pf.RangeSpec{
 		KeyBegin:    11223344,
 		KeyEnd:      55667788,
@@ -84,15 +84,15 @@ func TestBuildingSpecs(t *testing.T) {
 	// Expect we can re-build specifications from their existing states,
 	// and that we recover identical specs when we do so.
 
-	partition2, err := BuildPartitionSpec(collection.PartitionTemplate, partition.LabelSet)
+	partition2, err := BuildPartitionSpec(collection.PartitionTemplate, &partition.LabelSet)
 	require.NoError(t, err)
 	require.Equal(t, partition, partition2)
 
-	shard2, err := BuildShardSpec(derivation.Derivation.ShardTemplate, shard.LabelSet)
+	shard2, err := BuildShardSpec(derivation.Derivation.ShardTemplate, &shard.LabelSet)
 	require.NoError(t, err)
 	require.Equal(t, shard, shard2)
 
-	shard2, err = BuildShardSpec(derivation.Derivation.ShardTemplate, shardSplitSource.LabelSet)
+	shard2, err = BuildShardSpec(derivation.Derivation.ShardTemplate, &shardSplitSource.LabelSet)
 	require.NoError(t, err)
 	require.Equal(t, shardSplitSource, shard2)
 

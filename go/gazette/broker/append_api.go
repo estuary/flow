@@ -48,7 +48,7 @@ func (svc *Service) Append(claims pb.Claims, stream pb.Journal_AppendServer) (er
 
 	switch fsm.state {
 	case stateProxy:
-		req.Header = &fsm.resolved.Header // Attach resolved Header to |req|, which we'll forward.
+		req.Header = fsm.resolved.Header // Attach resolved Header to |req|, which we'll forward.
 		return proxyAppend(stream, *req, svc.jc)
 	case stateFinished:
 		writeHeadGauge.WithLabelValues(fsm.clientFragment.Journal.String()).
@@ -58,7 +58,7 @@ func (svc *Service) Append(claims pb.Claims, stream pb.Journal_AppendServer) (er
 			Status:        pb.Status_OK,
 			Header:        fsm.resolved.Header,
 			Commit:        fsm.clientFragment,
-			Registers:     &fsm.registers,
+			Registers:     fsm.registers,
 			TotalChunks:   fsm.clientTotalChunks,
 			DelayedChunks: fsm.clientDelayedChunks,
 		})
@@ -69,7 +69,7 @@ func (svc *Service) Append(claims pb.Claims, stream pb.Journal_AppendServer) (er
 				Header: fsm.resolved.Header,
 			}
 			if fsm.resolved.status == pb.Status_REGISTER_MISMATCH {
-				resp.Registers = &fsm.registers
+				resp.Registers = fsm.registers
 			}
 			if fsm.resolved.status == pb.Status_FRAGMENT_STORE_UNHEALTHY {
 				resp.StoreHealthError = fsm.err.Error()
@@ -93,7 +93,7 @@ func proxyAppend(stream grpc.ServerStream, req pb.AppendRequest, jc pb.JournalCl
 	// pb.AuthJournalClient will self-sign claims to proxy this journal on the client's behalf.
 	var ctx = pb.WithClaims(stream.Context(), pb.Claims{
 		Capability: pb.Capability_APPEND,
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("name", req.Journal.String()),
 		},
 	})

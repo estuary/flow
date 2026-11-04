@@ -1,8 +1,12 @@
 package protocol
 
 // Validate returns an error if the Header is not well-formed.
-func (m Header) Validate() error {
-	if m.ProcessId != (ProcessSpec_ID{}) {
+func (m *Header) Validate() error {
+	if m == nil {
+		return NewValidationError("expected non-nil")
+	}
+	// ProcessId is optional, and a zero-valued ProcessId is equivalent to nil.
+	if id := m.ProcessId; id != nil && (id.Zone != "" || id.Suffix != "") {
 		if err := m.ProcessId.Validate(); err != nil {
 			return ExtendContext(err, "ProcessId")
 		}
@@ -16,8 +20,10 @@ func (m Header) Validate() error {
 }
 
 // Validate returns an error if the Header_Etcd is not well-formed.
-func (m Header_Etcd) Validate() error {
-	if m.ClusterId == 0 {
+func (m *Header_Etcd) Validate() error {
+	if m == nil {
+		return NewValidationError("expected non-nil")
+	} else if m.ClusterId == 0 {
 		return NewValidationError("invalid ClusterId (expected != 0)")
 	} else if m.MemberId == 0 {
 		return NewValidationError("invalid MemberId (expected != 0)")

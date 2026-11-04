@@ -39,7 +39,7 @@ func TestStreamLifecycle(t *testing.T) {
 
 	txResponse, err := WriteOpened(srvRPC, &Response_Opened{
 		RuntimeCheckpoint: &pc.Checkpoint{
-			Sources: map[pb.Journal]pc.Checkpoint_Source{"a/journal": {ReadThrough: 111}},
+			Sources: map[pb.Journal]*pc.Checkpoint_Source{"a/journal": {ReadThrough: 111}},
 		},
 	})
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestStreamLifecycle(t *testing.T) {
 	require.NoError(t, WriteStore(cliRPC, &txRequest,
 		1, tuple.Tuple{"three"}.Pack(), []byte("[3]"), tuple.Tuple{true}.Pack(), []byte("[33]"), []byte(`doc-3`), true))
 	require.NoError(t, WriteStartCommit(cliRPC, &txRequest, &pc.Checkpoint{
-		Sources: map[pb.Journal]pc.Checkpoint_Source{"a/journal": {ReadThrough: 222}},
+		Sources: map[pb.Journal]*pc.Checkpoint_Source{"a/journal": {ReadThrough: 222}},
 	}))
 
 	// Driver reads stores.

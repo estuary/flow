@@ -1,16 +1,23 @@
 package protocol
 
 // Copy returns a deep copy of the Route.
-func (m Route) Copy() Route {
-	return Route{
-		Members:   append([]ProcessSpec_ID(nil), m.Members...),
+func (m *Route) Copy() *Route {
+	var out = &Route{
+		Members:   make([]*ProcessSpec_ID, len(m.Members)),
 		Primary:   m.Primary,
 		Endpoints: append([]Endpoint(nil), m.Endpoints...),
 	}
+	for i, id := range m.Members {
+		out.Members[i] = &ProcessSpec_ID{Zone: id.Zone, Suffix: id.Suffix}
+	}
+	return out
 }
 
 // Validate returns an error if the Route is not well-formed.
-func (m Route) Validate() error {
+func (m *Route) Validate() error {
+	if m == nil {
+		return NewValidationError("expected non-nil")
+	}
 	for i, b := range m.Members {
 		if err := b.Validate(); err != nil {
 			return ExtendContext(err, "Members[%d]", i)
@@ -43,8 +50,8 @@ func (m Route) Validate() error {
 
 // Equivalent returns true if the Routes have equivalent broker Names, Zones,
 // and current Primary. It does not compare broker Endpoints.
-func (m Route) Equivalent(other *Route) bool {
-	if other == nil {
+func (m *Route) Equivalent(other *Route) bool {
+	if m == nil || other == nil {
 		return false
 	} else if m.Primary != other.Primary {
 		return false
@@ -52,7 +59,7 @@ func (m Route) Equivalent(other *Route) bool {
 		return false
 	}
 	for i := range m.Members {
-		if m.Members[i] != other.Members[i] {
+		if m.Members[i].Zone != other.Members[i].Zone || m.Members[i].Suffix != other.Members[i].Suffix {
 			return false
 		}
 	}
@@ -60,7 +67,7 @@ func (m Route) Equivalent(other *Route) bool {
 }
 
 // MarshalString returns the marshaled encoding of the Route as a string.
-func (m Route) MarshalString() string {
+func (m *Route) MarshalString() string {
 	var d, err = m.Marshal()
 	if err != nil {
 		panic(err.Error()) // Cannot happen, as we use no custom marshalling.

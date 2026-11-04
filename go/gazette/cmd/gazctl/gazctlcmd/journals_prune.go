@@ -98,7 +98,7 @@ func logJournalsPruneMetrics(metrics journalsPruneMetrics, journal pb.Journal, m
 
 // fetchAgedFragments returns fragments of the journal that are older than the
 // configured retention.
-func fetchAgedFragments(spec pb.JournalSpec, now time.Time, metrics *journalsPruneMetrics) []pb.Fragment {
+func fetchAgedFragments(spec *pb.JournalSpec, now time.Time, metrics *journalsPruneMetrics) []*pb.Fragment {
 	var ctx = context.Background()
 	var jc = JournalsCfg.Broker.MustRoutedJournalClient(ctx)
 	resp, err := client.ListAllFragments(ctx, jc, pb.FragmentsRequest{Journal: spec.Name})
@@ -106,7 +106,7 @@ func fetchAgedFragments(spec pb.JournalSpec, now time.Time, metrics *journalsPru
 
 	var retention = spec.Fragment.Retention
 
-	var aged = make([]pb.Fragment, 0)
+	var aged = make([]*pb.Fragment, 0)
 	for _, f := range resp.Fragments {
 		var spec = f.Spec
 		metrics.fragmentsTotal++

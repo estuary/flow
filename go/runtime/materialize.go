@@ -48,7 +48,7 @@ func newMaterializeApp(host *FlowConsumer, shard consumer.Shard, recorder *recov
 	}, nil
 }
 
-func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _err error) {
+func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ *pf.Checkpoint, _err error) {
 	defer func() {
 		if _err != nil {
 			m.term.cancel()
@@ -56,7 +56,7 @@ func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoin
 	}()
 
 	if err := m.initTerm(shard); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Fail the shard if its runtime-v2 flag has been turned on. NewStore is
@@ -65,7 +65,7 @@ func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoin
 	// surface a functional error so the controller restarts the shard,
 	// at which point NewStore re-evaluates the flag and selects V2.
 	if useRuntimeV2(shard.Spec().LabelSet) {
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"runtime-v2 feature flag is set but this shard is running the V1 materialize runtime; failing to force a restart")
 	}
 
@@ -85,7 +85,7 @@ func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoin
 		Internal: pr.ToInternal(requestExt),
 	})
 	if _, err := doRecv[pm.Response](m.client); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Send Open / receive Opened.
@@ -101,7 +101,7 @@ func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoin
 
 	var opened, err = doRecv[pm.Response](m.client)
 	if err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 	var openedExt = pr.FromInternal[pr.MaterializeResponseExt](opened.Internal)
 	m.container.Store(openedExt.Container)
@@ -115,7 +115,7 @@ func (m *materializeApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoin
 	// We must block until the very first Acknowledged is read (or errors).
 	// If we didn't do this, then Request.Flush could potentially be sent before
 	// the first Acknowledged is read, which is a protocol violation.
-	return *opened.Opened.RuntimeCheckpoint, m.acknowledged.Err()
+	return opened.Opened.RuntimeCheckpoint, m.acknowledged.Err()
 }
 
 // ConsumeMessage implements Application.ConsumeMessage.
@@ -170,7 +170,7 @@ func (m *materializeApp) FinalizeTxn(shard consumer.Shard, pub *message.Publishe
 	return nil
 }
 
-func (m *materializeApp) StartCommit(shard consumer.Shard, cp pf.Checkpoint, waitFor consumer.OpFutures) consumer.OpFuture {
+func (m *materializeApp) StartCommit(shard consumer.Shard, cp *pf.Checkpoint, waitFor consumer.OpFutures) consumer.OpFuture {
 	ops.PublishLog(m.opsPublisher, ops.Log_debug,
 		"StartCommit",
 		"capture", m.term.labels.TaskName,
@@ -183,7 +183,7 @@ func (m *materializeApp) StartCommit(shard consumer.Shard, cp pf.Checkpoint, wai
 
 	// Tell materialize runtime we're starting to commit.
 	if err := doSend[pm.Response](m.client, &pm.Request{
-		StartCommit: &pm.Request_StartCommit{RuntimeCheckpoint: &cp},
+		StartCommit: &pm.Request_StartCommit{RuntimeCheckpoint: cp},
 	}); err != nil {
 		return client.FinishedOperation(err)
 	}

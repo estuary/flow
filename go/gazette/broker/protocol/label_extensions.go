@@ -10,10 +10,10 @@ import (
 )
 
 // Validate returns an error if the Label is not well-formed.
-func (m Label) Validate() error {
+func (m *Label) Validate() error {
 	return m.validate(false)
 }
-func (m Label) validate(allowPrefix bool) error {
+func (m *Label) validate(allowPrefix bool) error {
 	if err := ValidateToken(m.Name, TokenSymbols, minLabelLen, maxLabelLen); err != nil {
 		return ExtendContext(err, "Name")
 	} else if err = ValidateToken(m.Value, pathSymbols, 0, maxLabelValueLen); err != nil {
@@ -26,25 +26,26 @@ func (m Label) validate(allowPrefix bool) error {
 
 // MustLabelSet is a convenience for constructing LabelSets from a sequence of
 // Name, Value arguments. The result LabelSet must Validate or MustLabelSet panics.
-func MustLabelSet(nv ...string) (set LabelSet) {
+func MustLabelSet(nv ...string) *LabelSet {
 	if len(nv)%2 != 0 {
 		panic("expected an even number of Name/Value arguments")
 	}
+	var set = new(LabelSet)
 	for i := 0; i != len(nv); i += 2 {
 		set.AddValue(nv[i], nv[i+1])
 	}
 	if err := set.validate(true); err != nil {
 		panic(err.Error())
 	}
-	return
+	return set
 }
 
 // Validate returns an error if the LabelSet is not well-formed.
-func (m LabelSet) Validate() error {
+func (m *LabelSet) Validate() error {
 	return m.validate(false)
 }
-func (m LabelSet) validate(allowPrefix bool) error {
-	for i := range m.Labels {
+func (m *LabelSet) validate(allowPrefix bool) error {
+	for i := range m.GetLabels() {
 		if err := m.Labels[i].validate(allowPrefix); err != nil {
 			return ExtendContext(err, "Labels[%d]", i)
 		} else if i == 0 {
@@ -73,27 +74,31 @@ func (m LabelSet) validate(allowPrefix bool) error {
 // this LabelSet is emptied.
 func (m *LabelSet) Assign(other *LabelSet) {
 	if m.Labels = m.Labels[:0]; other != nil {
-		m.Labels = append(m.Labels, other.Labels...)
+		for _, l := range other.Labels {
+			m.Labels = append(m.Labels, &Label{Name: l.Name, Value: l.Value, Prefix: l.Prefix})
+		}
 	}
 }
 
 // ValuesOf returns the values of Label |name|, or nil if it doesn't exist in the LabelSet.
-func (m LabelSet) ValuesOf(name string) (values []string) {
-	var ind = sort.Search(len(m.Labels), func(i int) bool { return m.Labels[i].Name >= name })
+func (m *LabelSet) ValuesOf(name string) (values []string) {
+	var labels = m.GetLabels()
+	var ind = sort.Search(len(labels), func(i int) bool { return labels[i].Name >= name })
 
-	for ind != len(m.Labels) && m.Labels[ind].Name == name {
-		values = append(values, m.Labels[ind].Value)
+	for ind != len(labels) && labels[ind].Name == name {
+		values = append(values, labels[ind].Value)
 		ind++
 	}
 	return
 }
 
 // ValueOf returns the first value of Label |name|, or "" if it doesn't exist in the LabelSet.
-func (m LabelSet) ValueOf(name string) string {
-	var ind = sort.Search(len(m.Labels), func(i int) bool { return m.Labels[i].Name >= name })
+func (m *LabelSet) ValueOf(name string) string {
+	var labels = m.GetLabels()
+	var ind = sort.Search(len(labels), func(i int) bool { return labels[i].Name >= name })
 
-	if ind != len(m.Labels) && m.Labels[ind].Name == name {
-		return m.Labels[ind].Value
+	if ind != len(labels) && labels[ind].Name == name {
+		return labels[ind].Value
 	}
 	return ""
 }
@@ -112,12 +117,12 @@ func (m *LabelSet) SetValue(name, value string) {
 		end++
 	}
 	if begin == end {
-		m.Labels = append(m.Labels, Label{})
+		m.Labels = append(m.Labels, nil)
 		copy(m.Labels[begin+1:], m.Labels[begin:]) // Insert at |begin|.
 		end = begin + 1
 	}
 
-	m.Labels[begin] = Label{Name: name, Value: value, Prefix: prefix}
+	m.Labels[begin] = &Label{Name: name, Value: value, Prefix: prefix}
 	m.Labels = append(m.Labels[:begin+1], m.Labels[end:]...) // Cut |begin+1, end).
 }
 
@@ -135,14 +140,13 @@ func (m *LabelSet) AddValue(name, value string) {
 			return m.Labels[i].Value >= value
 		}
 	})
-	var label = Label{Name: name, Value: value, Prefix: prefix}
-
-	if ind != len(m.Labels) && m.Labels[ind] == label {
+	if ind != len(m.Labels) &&
+		m.Labels[ind].Name == name && m.Labels[ind].Value == value && m.Labels[ind].Prefix == prefix {
 		// No-op.
 	} else {
-		m.Labels = append(m.Labels, Label{})
+		m.Labels = append(m.Labels, nil)
 		copy(m.Labels[ind+1:], m.Labels[ind:])
-		m.Labels[ind] = label
+		m.Labels[ind] = &Label{Name: name, Value: value, Prefix: prefix}
 	}
 }
 
@@ -159,8 +163,8 @@ func (m *LabelSet) Remove(name string) {
 
 // ValidateSingleValueLabels compares the LabelSet to labels.SingleValueLabels,
 // and returns an error if any labels have multiple values.
-func ValidateSingleValueLabels(m LabelSet) error {
-	for i := range m.Labels {
+func ValidateSingleValueLabels(m *LabelSet) error {
+	for i := range m.GetLabels() {
 		if i == 0 || m.Labels[i-1].Name != m.Labels[i].Name {
 			continue
 		}
@@ -175,20 +179,20 @@ func ValidateSingleValueLabels(m LabelSet) error {
 // UnionLabelSets returns the LabelSet having all labels present in either |lhs|
 // or |rhs|. Where both |lhs| and |rhs| have values for a label, those of |lhs|
 // are preferred.
-func UnionLabelSets(lhs, rhs, out LabelSet) LabelSet {
+func UnionLabelSets(lhs, rhs, out *LabelSet) *LabelSet {
 	out.Labels = out.Labels[:0]
 
 	var it = labelJoin{
-		setL: lhs.Labels,
-		setR: rhs.Labels,
-		lenL: len(lhs.Labels),
-		lenR: len(rhs.Labels),
+		setL: lhs.GetLabels(),
+		setR: rhs.GetLabels(),
+		lenL: len(lhs.GetLabels()),
+		lenR: len(rhs.GetLabels()),
 	}
 	for cur, ok := it.next(); ok; cur, ok = it.next() {
 		if cur.lBeg != cur.lEnd { // Prefer |lhs| label values.
-			out.Labels = append(out.Labels, lhs.Labels[cur.lBeg:cur.lEnd]...)
+			out.Labels = append(out.Labels, it.setL[cur.lBeg:cur.lEnd]...)
 		} else {
-			out.Labels = append(out.Labels, rhs.Labels[cur.rBeg:cur.rEnd]...)
+			out.Labels = append(out.Labels, it.setR[cur.rBeg:cur.rEnd]...)
 		}
 	}
 	return out
@@ -196,18 +200,18 @@ func UnionLabelSets(lhs, rhs, out LabelSet) LabelSet {
 
 // IntersectLabelSets returns the LabelSet having all labels present in both
 // |lhs| and |rhs| with matched values.
-func IntersectLabelSets(lhs, rhs, out LabelSet) LabelSet {
+func IntersectLabelSets(lhs, rhs, out *LabelSet) *LabelSet {
 	out.Labels = out.Labels[:0]
 
 	var it = labelJoin{
-		setL: lhs.Labels,
-		setR: rhs.Labels,
-		lenL: len(lhs.Labels),
-		lenR: len(rhs.Labels),
+		setL: lhs.GetLabels(),
+		setR: rhs.GetLabels(),
+		lenL: len(lhs.GetLabels()),
+		lenR: len(rhs.GetLabels()),
 	}
 	for cur, ok := it.next(); ok; cur, ok = it.next() {
 		if labelValuesEqual(it, cur) {
-			out.Labels = append(out.Labels, lhs.Labels[cur.lBeg:cur.lEnd]...)
+			out.Labels = append(out.Labels, it.setL[cur.lBeg:cur.lEnd]...)
 		}
 	}
 	return out
@@ -215,55 +219,55 @@ func IntersectLabelSets(lhs, rhs, out LabelSet) LabelSet {
 
 // SubtractLabelSets returns the LabelSet having labels in |lhs| which are not
 // present in |rhs| with matched values.
-func SubtractLabelSet(lhs, rhs, out LabelSet) LabelSet {
+func SubtractLabelSet(lhs, rhs, out *LabelSet) *LabelSet {
 	out.Labels = out.Labels[:0]
 
 	var it = labelJoin{
-		setL: lhs.Labels,
-		setR: rhs.Labels,
-		lenL: len(lhs.Labels),
-		lenR: len(rhs.Labels),
+		setL: lhs.GetLabels(),
+		setR: rhs.GetLabels(),
+		lenL: len(lhs.GetLabels()),
+		lenR: len(rhs.GetLabels()),
 	}
 	for cur, ok := it.next(); ok; cur, ok = it.next() {
 		if !labelValuesEqual(it, cur) {
-			out.Labels = append(out.Labels, lhs.Labels[cur.lBeg:cur.lEnd]...)
+			out.Labels = append(out.Labels, it.setL[cur.lBeg:cur.lEnd]...)
 		}
 	}
 	return out
 }
 
 // Validate returns an error if the LabelSelector is not well-formed.
-func (m LabelSelector) Validate() error {
-	if err := m.Include.validate(true); err != nil {
+func (m *LabelSelector) Validate() error {
+	if err := m.GetInclude().validate(true); err != nil {
 		return ExtendContext(err, "Include")
-	} else if err := m.Exclude.validate(true); err != nil {
+	} else if err := m.GetExclude().validate(true); err != nil {
 		return ExtendContext(err, "Exclude")
 	}
 	return nil
 }
 
 // Matches returns whether the LabelSet is matched by the LabelSelector.
-func (m LabelSelector) Matches(s LabelSet) bool {
-	if matchSelector(m.Exclude.Labels, s.Labels, false) {
+func (m *LabelSelector) Matches(s *LabelSet) bool {
+	if matchSelector(m.GetExclude().GetLabels(), s.GetLabels(), false) {
 		return false // At least one excluded label is matched.
-	} else if !matchSelector(m.Include.Labels, s.Labels, true) {
+	} else if !matchSelector(m.GetInclude().GetLabels(), s.GetLabels(), true) {
 		return false // Not every included label is matched.
 	}
 	return true
 }
 
 // String returns a canonical string representation of the LabelSelector.
-func (s LabelSelector) String() string {
+func (s *LabelSelector) String() string {
 	var w = bytes.NewBuffer(nil)
 
-	var f = func(input []Label, exc bool) {
-		var l []Label
+	var f = func(input []*Label, exc bool) {
+		var l []*Label
 
 		// Attach literal ":prefix" suffixes to names so that prefixes are
 		// distinguished during the subsequent self-join over `l`.
 		for _, ll := range input {
 			if ll.Prefix {
-				ll.Name = ll.Name + ":prefix"
+				ll = &Label{Name: ll.Name + ":prefix", Value: ll.Value, Prefix: true}
 			}
 			l = append(l, ll)
 		}
@@ -306,16 +310,16 @@ func (s LabelSelector) String() string {
 			}
 		}
 	}
-	f(s.Include.Labels, false)
-	if w.Len() != 0 && len(s.Exclude.Labels) != 0 {
+	f(s.GetInclude().GetLabels(), false)
+	if w.Len() != 0 && len(s.GetExclude().GetLabels()) != 0 {
 		w.WriteByte(',')
 	}
-	f(s.Exclude.Labels, true)
+	f(s.GetExclude().GetLabels(), true)
 
 	return w.String()
 }
 
-func matchSelector(sel, set []Label, reqAll bool) bool {
+func matchSelector(sel, set []*Label, reqAll bool) bool {
 	var it = labelJoin{
 		setL: sel,
 		setR: set,
@@ -352,7 +356,7 @@ func matchSelector(sel, set []Label, reqAll bool) bool {
 
 // labelJoin performs a full outer join of two sorted []Label sets.
 type labelJoin struct {
-	setL, setR []Label
+	setL, setR []*Label
 	lenL, lenR int
 	labelJoinCursor
 }
@@ -432,39 +436,49 @@ func labelValuesEqual(it labelJoin, cur labelJoinCursor) bool {
 // ParseLabelSelector is invariant to _reasonable_ spacing: eg, "not in" and
 // "notin" may be used interchangeably, as may "==" and "=", with or without
 // single spacing on either side.
-func ParseLabelSelector(s string) (LabelSelector, error) {
-	var out LabelSelector
+//
+// Include and Exclude of the returned LabelSelector are nil if empty,
+// which matches their decoding from an encoded LabelSelector.
+func ParseLabelSelector(s string) (*LabelSelector, error) {
+	var include, exclude LabelSet
 
 	for len(s) != 0 {
 		var m []string
 		if m = reSelectorEqual.FindStringSubmatch(s); m != nil {
-			out.Include.AddValue(m[1], m[2])
+			include.AddValue(m[1], m[2])
 		} else if m = reSelectorNotEqual.FindStringSubmatch(s); m != nil {
-			out.Exclude.AddValue(m[1], m[2])
+			exclude.AddValue(m[1], m[2])
 		} else if m = reSelectorSetIn.FindStringSubmatch(s); m != nil {
-			if err := parseSetParts(&out.Include, m[1], m[2]); err != nil {
-				return LabelSelector{}, ExtendContext(err, "parsing %q", s)
+			if err := parseSetParts(&include, m[1], m[2]); err != nil {
+				return nil, ExtendContext(err, "parsing %q", s)
 			}
 		} else if m = reSelectorSetNotIn.FindStringSubmatch(s); m != nil {
-			if err := parseSetParts(&out.Exclude, m[1], m[2]); err != nil {
-				return LabelSelector{}, ExtendContext(err, "parsing %q", s)
+			if err := parseSetParts(&exclude, m[1], m[2]); err != nil {
+				return nil, ExtendContext(err, "parsing %q", s)
 			}
 		} else if m = reSelectorSetExists.FindStringSubmatch(s); m != nil {
-			out.Include.AddValue(m[1], "")
+			include.AddValue(m[1], "")
 		} else if m = reSelectorSetNotExists.FindStringSubmatch(s); m != nil {
-			out.Exclude.AddValue(m[1], "")
+			exclude.AddValue(m[1], "")
 		} else {
-			return LabelSelector{}, NewValidationError("could not match %q to a label selector expression", s)
+			return nil, NewValidationError("could not match %q to a label selector expression", s)
 		}
 		s = s[len(m[0]):]
 	}
 
+	var out = new(LabelSelector)
+	if len(include.Labels) != 0 {
+		out.Include = &LabelSet{Labels: include.Labels}
+	}
+	if len(exclude.Labels) != 0 {
+		out.Exclude = &LabelSet{Labels: exclude.Labels}
+	}
 	return out, out.Validate()
 }
 
 // MustLabelSelector is a convenience for constructing a parsed LabelSelector.
 // The LabelSelector must parse and Validate or MustLabelSelector panics.
-func MustLabelSelector(selector string) LabelSelector {
+func MustLabelSelector(selector string) *LabelSelector {
 	if out, err := ParseLabelSelector(selector); err != nil {
 		panic(err.Error())
 	} else {

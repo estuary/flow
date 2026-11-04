@@ -50,7 +50,7 @@ func (cmd *cmdShardsRecover) Execute([]string) error {
 
 	var shardClient = ShardsCfg.Consumer.MustShardClient(ctx)
 	var shardResp, err = shardClient.List(pb.WithDispatchDefault(ctx), &pc.ListRequest{
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("id", cmd.ID),
 		},
 	}, grpc.WaitForReady(true))

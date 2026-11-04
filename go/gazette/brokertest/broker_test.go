@@ -24,7 +24,7 @@ func TestSimpleReadAndWrite(t *testing.T) {
 	var ctx = pb.WithDispatchDefault(context.Background())
 	var bk = NewBroker(t, etcd, "local", "broker")
 
-	CreateJournals(t, bk, Journal(pb.JournalSpec{Name: "foo/bar"}))
+	CreateJournals(t, bk, Journal(&pb.JournalSpec{Name: "foo/bar"}))
 
 	var conn, rjc = newDialedClient(t, bk)
 	defer conn.Close()
@@ -65,7 +65,7 @@ func TestReplicatedReadAndWrite(t *testing.T) {
 	var bkA = NewBrokerWithKeys(t, etcd, "A", "broker-one", "b25l, dHdv")
 	var bkB = NewBrokerWithKeys(t, etcd, "B", "broker-two", "dHdv, b25l")
 
-	CreateJournals(t, bkA, Journal(pb.JournalSpec{Name: "foo/bar", Replication: 2}))
+	CreateJournals(t, bkA, Journal(&pb.JournalSpec{Name: "foo/bar", Replication: 2}))
 
 	var connA, rjcA = newDialedClient(t, bkA)
 	defer connA.Close()
@@ -113,13 +113,13 @@ func TestReassignment(t *testing.T) {
 	var bkA = NewBrokerWithKeys(t, etcd, "zone", "broker-A", "c2VjcmV0")
 	var bkB = NewBrokerWithKeys(t, etcd, "zone", "broker-B", "c2VjcmV0")
 
-	CreateJournals(t, bkA, Journal(pb.JournalSpec{Name: "foo/bar", Replication: 2}))
+	CreateJournals(t, bkA, Journal(&pb.JournalSpec{Name: "foo/bar", Replication: 2}))
 
 	// Precondition: journal is assigned to A & B.
 	var rt pb.Route
 	require.NoError(t, bkA.WaitForConsistency(ctx, "foo/bar", &rt))
 	require.Equal(t, rt, pb.Route{
-		Members: []pb.ProcessSpec_ID{
+		Members: []*pb.ProcessSpec_ID{
 			{Zone: "zone", Suffix: "broker-A"},
 			{Zone: "zone", Suffix: "broker-B"},
 		},
@@ -135,7 +135,7 @@ func TestReassignment(t *testing.T) {
 	// Expect journal was re-assigned to C, with B promoted to primary.
 	require.NoError(t, bkB.WaitForConsistency(ctx, "foo/bar", &rt))
 	require.Equal(t, rt, pb.Route{
-		Members: []pb.ProcessSpec_ID{
+		Members: []*pb.ProcessSpec_ID{
 			{Zone: "zone", Suffix: "broker-B"},
 			{Zone: "zone", Suffix: "broker-C"},
 		},
@@ -160,7 +160,7 @@ func TestGracefulStopTimeout(t *testing.T) {
 	var bkB = NewBrokerWithKeys(t, etcd, "zone", "broker-B", "c2VjcmV0")
 
 	// Journal is owned by either |bkA| or |bkB| (they race).
-	CreateJournals(t, bkA, Journal(pb.JournalSpec{Name: "foo/bar", Replication: 1}))
+	CreateJournals(t, bkA, Journal(&pb.JournalSpec{Name: "foo/bar", Replication: 1}))
 
 	var connA, rjcA = newDialedClient(t, bkA)
 	defer connA.Close()
@@ -232,7 +232,7 @@ func TestWatchedListing(t *testing.T) {
 	require.Empty(t, list.List().Journals)
 
 	// Listing reacts to a created journal.
-	CreateJournals(t, bk, Journal(pb.JournalSpec{Name: "foo/bar"}))
+	CreateJournals(t, bk, Journal(&pb.JournalSpec{Name: "foo/bar"}))
 	require.NoError(t, <-list.UpdateCh())
 	require.Len(t, list.List().Journals, 1)
 
@@ -243,13 +243,13 @@ func TestWatchedListing(t *testing.T) {
 
 func updateReplication(t require.TestingT, ctx context.Context, bk pb.JournalClient, journal pb.Journal, r int32) {
 	var lResp, err = client.ListAllJournals(ctx, bk, pb.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.MustLabelSet("name", journal.String())},
+		Selector: &pb.LabelSelector{Include: pb.MustLabelSet("name", journal.String())},
 	})
 	require.NoError(t, err)
 	require.Len(t, lResp.Journals, 1)
 
 	var req = &pb.ApplyRequest{
-		Changes: []pb.ApplyRequest_Change{
+		Changes: []*pb.ApplyRequest_Change{
 			{
 				ExpectModRevision: lResp.Journals[0].ModRevision,
 			},
@@ -262,7 +262,7 @@ func updateReplication(t require.TestingT, ctx context.Context, bk pb.JournalCli
 	} else {
 		var spec = lResp.Journals[0].Spec
 		spec.Replication = r
-		req.Changes[0].Upsert = &spec
+		req.Changes[0].Upsert = spec
 	}
 
 	aResp, err := bk.Apply(ctx, req)

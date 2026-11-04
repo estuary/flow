@@ -270,7 +270,8 @@ func (s *Store) Transaction(ctx context.Context, txOpts *sql.TxOptions) (_ *sql.
 }
 
 // RestoreCheckpoint SELECTS the most recent Checkpoint of this Store.
-func (s *Store) RestoreCheckpoint(_ consumer.Shard) (cp pc.Checkpoint, _ error) {
+func (s *Store) RestoreCheckpoint(_ consumer.Shard) (cp *pc.Checkpoint, _ error) {
+	cp = new(pc.Checkpoint)
 	var b []byte
 	var txn, err = s.Transaction(context.Background(), nil)
 
@@ -286,7 +287,7 @@ func (s *Store) RestoreCheckpoint(_ consumer.Shard) (cp pc.Checkpoint, _ error) 
 // StartCommit commits the current transaction to the local SQLite database, and returns
 // a recorder barrier which resolves once all mutations of the database have been persisted
 // to the recovery log.
-func (s *Store) StartCommit(_ consumer.Shard, cp pc.Checkpoint, waitFor client.OpFutures) client.OpFuture {
+func (s *Store) StartCommit(_ consumer.Shard, cp *pc.Checkpoint, waitFor client.OpFutures) client.OpFuture {
 	_ = s.recorder.Barrier(waitFor)
 
 	// Marshal checkpoint, add it to the transaction, and locally commit the transaction.

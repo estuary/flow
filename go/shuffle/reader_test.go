@@ -38,7 +38,7 @@ func TestStuffedMessageChannel(t *testing.T) {
 		drainCh: make(chan struct{}),
 		members: func() []*pc.ShardSpec {
 			return []*pc.ShardSpec{
-				{Id: "shard", LabelSet: pb.MustLabelSet(
+				{Id: "shard", LabelSet: *pb.MustLabelSet(
 					labels.KeyBegin, labels.KeyBeginMin,
 					labels.KeyEnd, labels.KeyEndMax,
 					labels.RClockBegin, labels.RClockBeginMin,
@@ -47,7 +47,7 @@ func TestStuffedMessageChannel(t *testing.T) {
 		},
 		service: &consumer.Service{},
 	}
-	var g = newGovernor(rb, pc.Checkpoint{}, flow.NewTimepoint(time.Now()))
+	var g = newGovernor(rb, &pc.Checkpoint{}, flow.NewTimepoint(time.Now()))
 
 	// Use a non-buffered channel (blocks on send), and a pre-cancelled context.
 	var intoCh = make(chan consumer.EnvelopeOrError)
@@ -104,9 +104,9 @@ func TestConsumerIntegration(t *testing.T) {
 	// Start broker, with journal fixtures.
 	var journalSpecs []*pb.JournalSpec
 	for _, name := range sourcePartitions {
-		journalSpecs = append(journalSpecs, brokertest.Journal(pb.JournalSpec{
+		journalSpecs = append(journalSpecs, brokertest.Journal(&pb.JournalSpec{
 			Name: name.StripMeta(),
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				gazLabels.ContentType, gazLabels.ContentType_JSONLines,
 				labels.Collection, "a/collection",
 				labels.KeyBegin, labels.KeyBeginMin,
@@ -115,9 +115,9 @@ func TestConsumerIntegration(t *testing.T) {
 		}))
 	}
 	for _, id := range shards {
-		journalSpecs = append(journalSpecs, brokertest.Journal(pb.JournalSpec{
+		journalSpecs = append(journalSpecs, brokertest.Journal(&pb.JournalSpec{
 			Name:     pb.Journal(fmt.Sprintf("recovery/logs/%s", id)),
-			LabelSet: pb.MustLabelSet(gazLabels.ContentType, gazLabels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(gazLabels.ContentType, gazLabels.ContentType_RecoveryLog),
 		}))
 	}
 
@@ -181,17 +181,17 @@ func TestConsumerIntegration(t *testing.T) {
 	for i, id := range shards {
 		shardSpecs[i] = &pc.ShardSpec{
 			Id:                id,
-			Sources:           []pc.ShardSpec_Source{},
+			Sources:           []*pc.ShardSpec_Source{},
 			RecoveryLogPrefix: "recovery/logs",
 			HintPrefix:        "/hints",
 			HintBackups:       1,
 			MaxTxnDuration:    time.Second,
-			LabelSet: labels.EncodeRange(pf.RangeSpec{
+			LabelSet: *labels.EncodeRange(pf.RangeSpec{
 				KeyBegin:    uint32((math.MaxUint32 / len(shards)) * i),
 				KeyEnd:      uint32((math.MaxUint32/len(shards))*(i+1) - 1),
 				RClockBegin: 0,
 				RClockEnd:   math.MaxUint32,
-			}, pb.LabelSet{}),
+			}, &pb.LabelSet{}),
 			DisableWaitForAck: true, // Don't block waiting for an ACK that we'll deliberately delay.
 		}
 	}
@@ -316,7 +316,7 @@ func (a testApp) NewStore(shard consumer.Shard, recorder *recoverylog.Recorder) 
 	}, err
 }
 
-func (a testApp) StartReadingMessages(shard consumer.Shard, store consumer.Store, cp pc.Checkpoint, ch chan<- consumer.EnvelopeOrError) {
+func (a testApp) StartReadingMessages(shard consumer.Shard, store consumer.Store, cp *pc.Checkpoint, ch chan<- consumer.EnvelopeOrError) {
 	var testStore = store.(*testStore)
 	var tp = flow.NewTimepoint(time.Now())
 	StartReadingMessages(shard.Context(), testStore.readBuilder, cp, tp, ch)

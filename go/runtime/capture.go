@@ -65,14 +65,14 @@ func newCaptureApp(host *FlowConsumer, shard consumer.Shard, recorder *recoveryl
 
 // RestoreCheckpoint initializes a catalog task term and restores the last
 // persisted checkpoint, if any, by delegating to its JsonStore.
-func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _err error) {
+func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ *pf.Checkpoint, _err error) {
 	defer func() {
 		if _err != nil {
 			c.term.cancel()
 		}
 	}()
 	if err := c.initTerm(shard); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Fail the shard if it no longer selects V1 -- because its explicit
@@ -82,7 +82,7 @@ func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _
 	// functional error so the controller restarts the shard, at which point
 	// NewStore re-evaluates the flag and selects V2.
 	if useRuntimeV2(shard.Spec().LabelSet) {
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"this shard now selects the V2 runtime but is running the V1 capture runtime; failing to force a restart")
 	}
 
@@ -107,10 +107,10 @@ func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _
 		select {
 		case err := <-watch.UpdateCh():
 			if err != nil {
-				return pf.Checkpoint{}, fmt.Errorf("initializing journal watch: %w", err)
+				return nil, fmt.Errorf("initializing journal watch: %w", err)
 			}
 		case <-c.term.ctx.Done():
-			return pf.Checkpoint{}, c.term.ctx.Err()
+			return nil, c.term.ctx.Err()
 		}
 	}
 
@@ -130,7 +130,7 @@ func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _
 		Internal: pr.ToInternal(requestExt),
 	})
 	if _, err := doRecv[pc.Response](c.client); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Send Open / receive Opened.
@@ -146,19 +146,19 @@ func (c *captureApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _
 
 	var opened, err = doRecv[pc.Response](c.client)
 	if err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 	var openedExt = pr.FromInternal[pr.CaptureResponseExt](opened.Internal)
 	c.container.Store(openedExt.Container)
 
-	return *openedExt.Opened.RuntimeCheckpoint, nil
+	return openedExt.Opened.RuntimeCheckpoint, nil
 }
 
 // StartReadingMessages starts a concurrent read of the pull RPC,
 // which notifies into the consumer channel as data becomes available.
 func (c *captureApp) StartReadingMessages(
 	shard consumer.Shard,
-	cp pf.Checkpoint,
+	cp *pf.Checkpoint,
 	_ *flow.Timepoint,
 	ch chan<- consumer.EnvelopeOrError,
 ) {
@@ -362,7 +362,7 @@ func (c *captureApp) ConsumeMessage(shard consumer.Shard, env message.Envelope, 
 	return nil
 }
 
-func (c *captureApp) StartCommit(shard consumer.Shard, cp pf.Checkpoint, waitFor consumer.OpFutures) consumer.OpFuture {
+func (c *captureApp) StartCommit(shard consumer.Shard, cp *pf.Checkpoint, waitFor consumer.OpFutures) consumer.OpFuture {
 	if c.isRestart {
 		c.isRestart = false
 		return pf.FinishedOperation(nil)
@@ -381,7 +381,7 @@ func (c *captureApp) StartCommit(shard consumer.Shard, cp pf.Checkpoint, waitFor
 	// Tell capture runtime we're starting to commit.
 	if err := doSend[pc.Response](c.client, &pc.Request{
 		Internal: pr.ToInternal(&pr.CaptureRequestExt{
-			StartCommit: &pr.CaptureRequestExt_StartCommit{RuntimeCheckpoint: &cp},
+			StartCommit: &pr.CaptureRequestExt_StartCommit{RuntimeCheckpoint: cp},
 		}),
 	}); err != nil {
 		return client.FinishedOperation(err)

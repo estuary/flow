@@ -184,7 +184,7 @@ func (s *NodeSuite) TestSpecHoisting(c *gc.C) {
 					Name:        "node/aaa",
 					Replication: 2,
 					Flags:       pb.JournalSpec_O_RDONLY,
-					LabelSet:    pb.MustLabelSet("name-1", "val-1"),
+					LabelSet:    *pb.MustLabelSet("name-1", "val-1"),
 				},
 				Delete: &boxedTrue,
 			},
@@ -193,7 +193,7 @@ func (s *NodeSuite) TestSpecHoisting(c *gc.C) {
 					Name:        "node/bbb",
 					Replication: 2,
 					Flags:       pb.JournalSpec_O_RDONLY,
-					LabelSet:    pb.MustLabelSet("name-1", "val-1", "name-2", "val-2"),
+					LabelSet:    *pb.MustLabelSet("name-1", "val-1", "name-2", "val-2"),
 				},
 				Delete: &boxedTrue,
 			},
@@ -205,7 +205,7 @@ func (s *NodeSuite) TestSpecHoisting(c *gc.C) {
 			Name:        "node/",
 			Replication: 2,
 			Flags:       pb.JournalSpec_O_RDONLY,
-			LabelSet:    pb.MustLabelSet("name-1", "val-1"),
+			LabelSet:    *pb.MustLabelSet("name-1", "val-1"),
 		},
 		Delete: &boxedTrue,
 		Children: []Node{
@@ -214,7 +214,7 @@ func (s *NodeSuite) TestSpecHoisting(c *gc.C) {
 			}},
 			{Spec: pb.JournalSpec{
 				Name:     "node/bbb",
-				LabelSet: pb.MustLabelSet("name-2", "val-2"),
+				LabelSet: *pb.MustLabelSet("name-2", "val-2"),
 			}},
 		}})
 }
@@ -299,7 +299,7 @@ children:
 	c.Assert(dec.Decode(&tree), gc.IsNil)
 	c.Assert(tree.Validate(), gc.IsNil)
 
-	var fragSpec = pb.JournalSpec_Fragment{
+	var fragSpec = &pb.JournalSpec_Fragment{
 		Length:              1234,
 		CompressionCodec:    pb.CompressionCodec_SNAPPY,
 		Stores:              []pb.FragmentStore{"s3://a-bucket/", "gcs://another-bucket/"},
@@ -315,7 +315,7 @@ children:
 			Spec: pb.JournalSpec{
 				Name:          "foo/bar",
 				Replication:   3,
-				LabelSet:      pb.MustLabelSet("a-name", "a-val"),
+				LabelSet:      *pb.MustLabelSet("a-name", "a-val"),
 				Fragment:      fragSpec,
 				Flags:         pb.JournalSpec_O_RDWR,
 				MaxAppendRate: 11223344,
@@ -326,7 +326,7 @@ children:
 			Spec: pb.JournalSpec{
 				Name:          "foo/baz/1",
 				Replication:   3,
-				LabelSet:      pb.MustLabelSet("a-name", "a-val"),
+				LabelSet:      *pb.MustLabelSet("a-name", "a-val"),
 				Fragment:      fragSpec,
 				Flags:         pb.JournalSpec_O_RDWR,
 				MaxAppendRate: 11223344,
@@ -336,7 +336,7 @@ children:
 			Spec: pb.JournalSpec{
 				Name:          "foo/baz/2",
 				Replication:   3,
-				LabelSet:      pb.MustLabelSet("a-name", "a-val", "other-name", ""),
+				LabelSet:      *pb.MustLabelSet("a-name", "a-val", "other-name", ""),
 				Fragment:      fragSpec,
 				Flags:         pb.JournalSpec_O_RDWR,
 				MaxAppendRate: 11223344,

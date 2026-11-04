@@ -42,7 +42,7 @@ func verifyAuthorization(req *http.Request, verifier pb.Verifier, shardIDPrefix 
 	// Account for that here by extending `shardIDPrefix` with the creation
 	// ID suffix indicated by `claims`.
 	var suffix string
-	if id := claims.Selector.Include.ValueOf("id"); len(id) > 17 {
+	if id := claims.Selector.GetInclude().ValueOf("id"); len(id) > 17 {
 		suffix = id[len(id)-17:] // 16 hex bytes, plus trailing '/'.
 	}
 

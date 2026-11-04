@@ -246,7 +246,7 @@ func servePrimary(s *shard) (err error) {
 
 	// Complete recovery log playback (if applicable) and restore the last
 	// transaction checkpoint.
-	var cp pc.Checkpoint
+	var cp *pc.Checkpoint
 	if cp, err = completeRecovery(s); err != nil {
 		return errors.WithMessage(err, "completeRecovery")
 	}
@@ -370,11 +370,11 @@ type EnvelopeOrError struct {
 }
 
 // startReadingMessages from source journals into the provided channel.
-func startReadingMessages(s *shard, cp pc.Checkpoint, ch chan<- EnvelopeOrError) {
+func startReadingMessages(s *shard, cp *pc.Checkpoint, ch chan<- EnvelopeOrError) {
 	for _, src := range s.Spec().Sources {
 
 		// Lower-bound checkpoint offset to the ShardSpec.Source.MinOffset.
-		var offset = cp.Sources[src.Journal].ReadThrough
+		var offset = cp.Sources[src.Journal].GetReadThrough()
 
 		if offset < src.MinOffset {
 			offset = src.MinOffset

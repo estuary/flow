@@ -14,7 +14,7 @@ func (s *FragmentSuite) TestContentName(c *gc.C) {
 		Journal:          "a/journal",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP,
 	}
 	c.Check(f.ContentName(), gc.Equals,
@@ -34,7 +34,7 @@ func (s *FragmentSuite) TestContentPath(c *gc.C) {
 		Journal:          "a/journal/name",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP,
 	}
 	c.Assert(f.ContentPath(), gc.Equals, "a/journal/name/"+
@@ -50,7 +50,7 @@ func (s *FragmentSuite) TestValidationCases(c *gc.C) {
 		Journal:          "a/journal/name",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP,
 		PathPostfix:      "",
 	}
@@ -80,11 +80,11 @@ func (s *FragmentSuite) TestParsingSuccessCases(c *gc.C) {
 		"00000000499602d2-7fffffffffffffff-0102030405060708090a0b0c0d0e0f1011121314.gz")
 
 	c.Check(err, gc.IsNil)
-	c.Check(f, gc.DeepEquals, Fragment{
+	c.Check(f, gc.DeepEquals, &Fragment{
 		Journal:          "a/journal",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP,
 	})
 
@@ -93,11 +93,11 @@ func (s *FragmentSuite) TestParsingSuccessCases(c *gc.C) {
 		"a=b/two=3/00000000499602d2-7fffffffffffffff-0102030405060708090a0b0c0d0e0f1011121314.gz")
 
 	c.Check(err, gc.IsNil)
-	c.Check(f, gc.DeepEquals, Fragment{
+	c.Check(f, gc.DeepEquals, &Fragment{
 		Journal:          "a/journal",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP,
 		PathPostfix:      "a=b/two=3",
 	})
@@ -107,11 +107,11 @@ func (s *FragmentSuite) TestParsingSuccessCases(c *gc.C) {
 		"00000000499602d2-7fffffffffffffff-0102030405060708090a0b0c0d0e0f1011121314")
 
 	c.Check(err, gc.IsNil)
-	c.Check(f, gc.DeepEquals, Fragment{
+	c.Check(f, gc.DeepEquals, &Fragment{
 		Journal:          "a/journal",
 		Begin:            1234567890,
 		End:              math.MaxInt64,
-		Sum:              SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
+		Sum:              &SHA1Sum{Part1: 0x0102030405060708, Part2: 0x090a0b0c0d0e0f10, Part3: 0x11121314},
 		CompressionCodec: CompressionCodec_GZIP_OFFLOAD_DECOMPRESSION,
 	})
 
@@ -119,11 +119,11 @@ func (s *FragmentSuite) TestParsingSuccessCases(c *gc.C) {
 	f, err = ParseFragmentFromRelativePath("a/journal",
 		"00000000499602d2-00000000499602d2-0000000000000000000000000000000000000000.raw")
 	c.Assert(err, gc.IsNil)
-	c.Assert(f, gc.DeepEquals, Fragment{
+	c.Assert(f, gc.DeepEquals, &Fragment{
 		Journal:          "a/journal",
 		Begin:            1234567890,
 		End:              1234567890,
-		Sum:              SHA1Sum{},
+		Sum:              &SHA1Sum{},
 		CompressionCodec: CompressionCodec_NONE,
 	})
 }

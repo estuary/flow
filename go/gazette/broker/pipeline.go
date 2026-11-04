@@ -13,7 +13,7 @@ import (
 
 // pipeline is an in-flight write replication pipeline of a journal.
 type pipeline struct {
-	pb.Header                                  // Header of the pipeline.
+	*pb.Header                                 // Header of the pipeline.
 	spool         fragment.Spool               // Local, primary replication Spool.
 	returnCh      chan<- fragment.Spool        // |spool| return channel.
 	streams       []pb.Journal_ReplicateClient // Established streams to each replication peer.
@@ -24,7 +24,7 @@ type pipeline struct {
 }
 
 // newPipeline returns a new pipeline.
-func newPipeline(ctx context.Context, hdr pb.Header, spool fragment.Spool, returnCh chan<- fragment.Spool, jc pb.JournalClient) *pipeline {
+func newPipeline(ctx context.Context, hdr *pb.Header, spool fragment.Spool, returnCh chan<- fragment.Spool, jc pb.JournalClient) *pipeline {
 	if hdr.Route.Primary == -1 {
 		panic("dial requires Route with Primary != -1")
 	}
@@ -58,7 +58,7 @@ func (pln *pipeline) scatter(r *pb.ReplicateRequest) {
 		if s != nil && pln.sendErrs[i] == nil {
 			if r.Header != nil {
 				// Copy and update to peer ProcessID.
-				r.Header = boxHeaderProcessID(*r.Header, pln.Route.Members[i])
+				r.Header = boxHeaderProcessID(r.Header, pln.Route.Members[i])
 			}
 			// Send may return an io.EOF if the remote peer breaks the stream.
 			// We read the actual error in the gather() phase.
@@ -82,8 +82,8 @@ func (pln *pipeline) scatter(r *pb.ReplicateRequest) {
 func (pln *pipeline) closeSend() {
 	// Apply a proposal to our own spool which rolls back any partial content.
 	pln.spool.MustApply(&pb.ReplicateRequest{
-		Proposal:  &pln.spool.Fragment.Fragment,
-		Registers: &pln.spool.Registers,
+		Proposal:  pln.spool.Fragment.Fragment,
+		Registers: pln.spool.Registers,
 	})
 	pln.returnCh <- pln.spool // Release ownership of Spool.
 
@@ -98,7 +98,7 @@ func (pln *pipeline) closeSend() {
 func (pln *pipeline) sendErr() error {
 	for i, err := range pln.sendErrs {
 		if err != nil {
-			return errors.WithMessagef(err, "send to %s", &pln.Route.Members[i])
+			return errors.WithMessagef(err, "send to %s", pln.Route.Members[i])
 		}
 	}
 	return nil
@@ -166,7 +166,7 @@ func (pln *pipeline) gatherSync() (rollToOffset int64, rollToRegisters *pb.Label
 		case pb.Status_OK:
 			// Pass.
 		case pb.Status_WRONG_ROUTE:
-			if !resp.Header.Route.Equivalent(&pln.Route) && resp.Header.Etcd.Revision > pln.Etcd.Revision {
+			if !resp.Header.Route.Equivalent(pln.Route) && resp.Header.Etcd.Revision > pln.Etcd.Revision {
 				// Peer has a non-equivalent Route at a later etcd revision.
 				if resp.Header.Etcd.Revision > readThroughRev {
 					readThroughRev = resp.Header.Etcd.Revision
@@ -223,7 +223,7 @@ func (pln *pipeline) gatherEOF() {
 func (pln *pipeline) recvErr() error {
 	for i, err := range pln.recvErrs {
 		if err != nil {
-			return errors.WithMessagef(err, "recv from %s", &pln.Route.Members[i])
+			return errors.WithMessagef(err, "recv from %s", pln.Route.Members[i])
 		}
 	}
 	return nil
@@ -249,12 +249,9 @@ func (pln *pipeline) String() string {
 	if pln == nil {
 		return "<nil>"
 	}
-	return fmt.Sprintf("pipeline<header: %s, spool: %s>", &pln.Header, pln.spool.String())
+	return fmt.Sprintf("pipeline<header: %s, spool: %s>", pln.Header, pln.spool.String())
 }
 
-func boxHeaderProcessID(hdr pb.Header, id pb.ProcessSpec_ID) *pb.Header {
-	var out = new(pb.Header)
-	*out = hdr
-	out.ProcessId = id
-	return out
+func boxHeaderProcessID(hdr *pb.Header, id *pb.ProcessSpec_ID) *pb.Header {
+	return &pb.Header{ProcessId: id, Route: hdr.Route, Etcd: hdr.Etcd}
 }

@@ -78,7 +78,7 @@ func newJournalSpecApplyRequest(tree *journalspace.Node) *pb.ApplyRequest {
 
 	tree.PushDown()
 	_ = tree.WalkTerminalNodes(func(node *journalspace.Node) error {
-		var change = pb.ApplyRequest_Change{ExpectModRevision: node.Revision}
+		var change = &pb.ApplyRequest_Change{ExpectModRevision: node.Revision}
 
 		if node.Delete != nil && *node.Delete {
 			change.Delete = node.Spec.Name

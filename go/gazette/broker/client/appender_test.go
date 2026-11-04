@@ -32,7 +32,7 @@ func (s *AppenderSuite) TestCommitSuccess(c *gc.C) {
 
 		broker.AppendRespCh <- pb.AppendResponse{
 			Status: pb.Status_OK,
-			Header: *buildHeaderFixture(broker),
+			Header: buildHeaderFixture(broker),
 			Commit: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            100,
@@ -56,8 +56,8 @@ func (s *AppenderSuite) TestCommitSuccess(c *gc.C) {
 	c.Check(a.Response.Commit.Journal, gc.Equals, pb.Journal("a/journal"))
 
 	// Expect Appender advised of the updated Route.
-	c.Check(rjc.Route(context.Background(), "a/journal"), gc.DeepEquals, pb.Route{
-		Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+	c.Check(rjc.Route(context.Background(), "a/journal"), gc.DeepEquals, &pb.Route{
+		Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 		Endpoints: []pb.Endpoint{broker.Endpoint()},
 		Primary:   0,
 	})
@@ -118,7 +118,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status:    pb.Status_OK,
-					Header:    *buildHeaderFixture(broker),
+					Header:    buildHeaderFixture(broker),
 					Commit:    &pb.Fragment{Begin: 1, End: 0},
 					Registers: new(pb.LabelSet),
 				}
@@ -131,7 +131,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_JOURNAL_NOT_FOUND,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errVal:      ErrJournalNotFound,
@@ -142,7 +142,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_NOT_JOURNAL_PRIMARY_BROKER,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errVal:      ErrNotJournalPrimaryBroker,
@@ -153,7 +153,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_WRONG_APPEND_OFFSET,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errVal:      ErrWrongAppendOffset,
@@ -164,7 +164,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status:           pb.Status_FRAGMENT_STORE_UNHEALTHY,
-					Header:           *buildHeaderFixture(broker),
+					Header:           buildHeaderFixture(broker),
 					StoreHealthError: "s3: connection timeout",
 				}
 			},
@@ -176,7 +176,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_INDEX_HAS_GREATER_OFFSET,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errVal:      ErrIndexHasGreaterOffset,
@@ -187,7 +187,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_NOT_ALLOWED,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errVal:      ErrNotAllowed,
@@ -198,7 +198,7 @@ func (s *AppenderSuite) TestBrokerCommitError(c *gc.C) {
 			finish: func() {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: pb.Status_OFFSET_NOT_YET_AVAILABLE,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 				}
 			},
 			errRe:       "OFFSET_NOT_YET_AVAILABLE",
@@ -241,7 +241,7 @@ func (s *AppenderSuite) TestAppendCases(c *gc.C) {
 	// Prime the route cache with an invalid route, which fails with a transport error.
 	var rc = NewRouteCache(1, time.Hour)
 	rc.UpdateRoute("a/journal", &pb.Route{
-		Members:   []pb.ProcessSpec_ID{{Zone: "zone", Suffix: "broker"}},
+		Members:   []*pb.ProcessSpec_ID{{Zone: "zone", Suffix: "broker"}},
 		Endpoints: []pb.Endpoint{"http://0.0.0.0:0"},
 	})
 	var rjc = pb.NewRoutedJournalClient(broker.Client(), rc)
@@ -273,7 +273,7 @@ func (s *AppenderSuite) TestAppendCases(c *gc.C) {
 			} else {
 				broker.AppendRespCh <- pb.AppendResponse{
 					Status: tc.status,
-					Header: *buildHeaderFixture(broker),
+					Header: buildHeaderFixture(broker),
 					Commit: &pb.Fragment{
 						Journal:          "a/journal",
 						Begin:            1234,
@@ -334,7 +334,7 @@ func (s *AppenderSuite) TestEarlyServerTerminationWithMultipleWrites(c *gc.C) {
 		// Server immediately sends error response and closes
 		broker.AppendRespCh <- pb.AppendResponse{
 			Status:           pb.Status_FRAGMENT_STORE_UNHEALTHY,
-			Header:           *buildHeaderFixture(broker),
+			Header:           buildHeaderFixture(broker),
 			StoreHealthError: "primary store is unhealthy",
 		}
 	}()

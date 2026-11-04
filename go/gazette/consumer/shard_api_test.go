@@ -9,6 +9,7 @@ import (
 	"github.com/estuary/flow/go/gazette/brokertest"
 	pc "github.com/estuary/flow/go/gazette/consumer/protocol"
 	"github.com/estuary/flow/go/gazette/consumer/recoverylog"
+	"github.com/gogo/protobuf/proto"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,9 +63,9 @@ func TestAPIListCases(t *testing.T) {
 	defer cleanup()
 
 	var specA = makeShard(shardA)
-	specA.Labels = append(specA.Labels, pb.Label{Name: "foo", Value: "bar"})
+	specA.Labels = append(specA.Labels, &pb.Label{Name: "foo", Value: "bar"})
 	var specB = makeShard(shardB)
-	specB.Labels = append(specB.Labels, pb.Label{Name: "bar", Value: "baz"})
+	specB.Labels = append(specB.Labels, &pb.Label{Name: "bar", Value: "baz"})
 	var specC = makeShard(shardC)
 
 	tf.allocateShard(specA)
@@ -77,7 +78,7 @@ func TestAPIListCases(t *testing.T) {
 		require.Len(t, resp.Shards, len(expect))
 
 		for i, exp := range expect {
-			require.Equal(t, *exp, resp.Shards[i].Spec)
+			require.Equal(t, exp, resp.Shards[i].Spec)
 
 			require.NotZero(t, resp.Shards[i].ModRevision)
 			require.NotZero(t, resp.Shards[i].CreateRevision)
@@ -95,7 +96,7 @@ func TestAPIListCases(t *testing.T) {
 
 	// Case: Empty selector returns all shards.
 	var resp, err = tf.service.List(context.Background(), allClaims, &pc.ListRequest{
-		Selector: pb.LabelSelector{},
+		Selector: &pb.LabelSelector{},
 	})
 	require.NoError(t, err)
 	verify(resp, specA, specB, specC)
@@ -105,14 +106,14 @@ func TestAPIListCases(t *testing.T) {
 
 	// Case: Exclude on label.
 	resp, err = tf.service.List(context.Background(), allClaims, &pc.ListRequest{
-		Selector: pb.LabelSelector{Exclude: pb.MustLabelSet("foo", "")},
+		Selector: &pb.LabelSelector{Exclude: pb.MustLabelSet("foo", "")},
 	})
 	require.NoError(t, err)
 	verify(resp, specB, specC)
 
 	// Case: Meta-label "id" selects specific shards.
 	resp, err = tf.service.List(context.Background(), allClaims, &pc.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.MustLabelSet("id", shardC)},
+		Selector: &pb.LabelSelector{Include: pb.MustLabelSet("id", shardC)},
 	})
 	require.NoError(t, err)
 	verify(resp, specC)
@@ -123,18 +124,18 @@ func TestAPIListCases(t *testing.T) {
 			Capability: pb.Capability_LIST,
 			Selector:   pb.MustLabelSelector("foo"),
 		},
-		&pc.ListRequest{Selector: pb.LabelSelector{}})
+		&pc.ListRequest{Selector: &pb.LabelSelector{}})
 	require.NoError(t, err)
 	verify(resp, specA)
 
 	resp, err = tf.service.List(context.Background(), noClaims,
-		&pc.ListRequest{Selector: pb.LabelSelector{}})
+		&pc.ListRequest{Selector: &pb.LabelSelector{}})
 	require.NoError(t, err)
 	verify(resp)
 
 	// Case: Errors on request validation error.
 	_, err = tf.service.List(context.Background(), allClaims, &pc.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.LabelSet{Labels: []pb.Label{{Name: "invalid label"}}}},
+		Selector: &pb.LabelSelector{Include: &pb.LabelSet{Labels: []*pb.Label{{Name: "invalid label"}}}},
 	})
 	require.EqualError(t, err, `Selector.Include.Labels[0].Name: not a valid token (invalid label)`)
 
@@ -150,9 +151,9 @@ func TestAPIApplyCases(t *testing.T) {
 	var specA = makeShard(shardA)
 	var specB = makeShard(shardB)
 
-	var verifyAndFetchRev = func(id pc.ShardID, expect pc.ShardSpec) int64 {
+	var verifyAndFetchRev = func(id pc.ShardID, expect *pc.ShardSpec) int64 {
 		var resp, err = tf.service.List(ctx, allClaims, &pc.ListRequest{
-			Selector: pb.LabelSelector{Include: pb.MustLabelSet("id", id.String())},
+			Selector: &pb.LabelSelector{Include: pb.MustLabelSet("id", id.String())},
 		})
 		require.NoError(t, err)
 		require.Equal(t, pc.Status_OK, resp.Status)
@@ -167,73 +168,73 @@ func TestAPIApplyCases(t *testing.T) {
 
 	// Case: Create new specs A & B.
 	require.Equal(t, pc.Status_OK, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Upsert: specA},
 			{Upsert: specB, PrimaryHints: &recoverylog.FSMHints{
 				Log:        specB.RecoveryLog(),
-				Properties: []recoverylog.Property{{Path: "hello", Content: "shard"}}}},
+				Properties: []*recoverylog.Property{{Path: "hello", Content: "shard"}}}},
 		},
 	}).Status)
 
 	var hints, err = tf.service.GetHints(ctx, allClaims, &pc.GetHintsRequest{Shard: shardB})
 	require.NoError(t, err)
-	require.Equal(t, recoverylog.Property{Path: "hello", Content: "shard"},
+	require.Equal(t, &recoverylog.Property{Path: "hello", Content: "shard"},
 		hints.PrimaryHints.Hints.Properties[0])
 
 	// Case: Update existing spec B.
-	var origSpecB = *specB
-	specB.Labels = append(specB.Labels, pb.Label{Name: "foo", Value: "bar"})
+	var origSpecB = proto.Clone(specB).(*pc.ShardSpec)
+	specB.Labels = append(specB.Labels, &pb.Label{Name: "foo", Value: "bar"})
 
 	require.Equal(t, pc.Status_OK, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Upsert: specB, ExpectModRevision: verifyAndFetchRev(shardB, origSpecB)},
 		},
 	}).Status)
 
 	// Case: Delete existing spec A.
 	require.Equal(t, pc.Status_OK, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
-			{Delete: shardA, ExpectModRevision: verifyAndFetchRev(shardA, *specA)},
+		Changes: []*pc.ApplyRequest_Change{
+			{Delete: shardA, ExpectModRevision: verifyAndFetchRev(shardA, specA)},
 		},
 	}).Status)
 
 	// Case: Deletion at wrong revision fails.
 	require.Equal(t, pc.Status_ETCD_TRANSACTION_FAILED, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
-			{Delete: shardB, ExpectModRevision: verifyAndFetchRev(shardB, *specB) - 1},
+		Changes: []*pc.ApplyRequest_Change{
+			{Delete: shardB, ExpectModRevision: verifyAndFetchRev(shardB, specB) - 1},
 		},
 	}).Status)
 
 	// Case: Update at wrong revision fails.
 	require.Equal(t, pc.Status_ETCD_TRANSACTION_FAILED, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
-			{Upsert: specB, ExpectModRevision: verifyAndFetchRev(shardB, *specB) - 1},
+		Changes: []*pc.ApplyRequest_Change{
+			{Upsert: specB, ExpectModRevision: verifyAndFetchRev(shardB, specB) - 1},
 		},
 	}).Status)
 
 	// Case: Update with explicit revision of -1 succeeds.
 	require.Equal(t, pc.Status_OK, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Upsert: specB, ExpectModRevision: -1},
 		},
 	}).Status)
 
 	// Case: Deletion with explicit revision of -1 succeeds.
 	require.Equal(t, pc.Status_OK, apply(&pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Delete: shardB, ExpectModRevision: -1},
 		},
 	}).Status)
 
 	// Case: Insufficient claimed selector on delete.
 	_, err = tf.service.Apply(ctx, noClaims, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Delete: "shard-A", ExpectModRevision: -1}},
+		Changes: []*pc.ApplyRequest_Change{{Delete: "shard-A", ExpectModRevision: -1}},
 	})
 	require.EqualError(t, err, `rpc error: code = Unauthenticated desc = not authorized to shard-A`)
 
 	// Case: Insufficient claimed selector on upsert.
 	_, err = tf.service.Apply(ctx, noClaims, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Upsert: specB}},
+		Changes: []*pc.ApplyRequest_Change{{Upsert: specB}},
 	})
 	require.EqualError(t, err, `rpc error: code = Unauthenticated desc = not authorized to shard-B`)
 
@@ -245,14 +246,14 @@ func TestAPIApplyCases(t *testing.T) {
 	}
 	var specWithLabels = &pc.ShardSpec{
 		Id:                "shard-with-labels", // This matches the id in claims
-		Sources:           []pc.ShardSpec_Source{{Journal: sourceA.Name}},
+		Sources:           []*pc.ShardSpec_Source{{Journal: sourceA.Name}},
 		RecoveryLogPrefix: aRecoveryLogPrefix,
 		HintPrefix:        "/hints",
 		MaxTxnDuration:    time.Second,
-		LabelSet:          pb.MustLabelSet("env", "production"), // But env=production doesn't match env=staging
+		LabelSet:          *pb.MustLabelSet("env", "production"), // But env=production doesn't match env=staging
 	}
 	_, err = tf.service.Apply(ctx, claimsRequireStagingEnv, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Upsert: specWithLabels}},
+		Changes: []*pc.ApplyRequest_Change{{Upsert: specWithLabels}},
 	})
 	require.EqualError(t, err, `rpc error: code = Unauthenticated desc = not authorized to shard-with-labels`)
 
@@ -262,7 +263,7 @@ func TestAPIApplyCases(t *testing.T) {
 		Selector:   pb.MustLabelSelector("id=shard-with-labels,env=production"),
 	}
 	resp, err := tf.service.Apply(ctx, ctxMatchingClaims, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Upsert: specWithLabels}},
+		Changes: []*pc.ApplyRequest_Change{{Upsert: specWithLabels}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, pc.Status_OK, resp.Status)
@@ -273,14 +274,14 @@ func TestAPIApplyCases(t *testing.T) {
 		Selector:   pb.MustLabelSelector("id=shard-with-labels"),
 	}
 	resp, err = tf.service.Apply(ctx, ctxIdOnlyClaims, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Delete: "shard-with-labels", ExpectModRevision: -1}},
+		Changes: []*pc.ApplyRequest_Change{{Delete: "shard-with-labels", ExpectModRevision: -1}},
 	})
 	require.NoError(t, err)
 	require.Equal(t, pc.Status_OK, resp.Status)
 
 	// Case: Invalid requests fail with an error.
 	_, err = tf.service.Apply(ctx, allClaims, &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{{Delete: "invalid shard id"}},
+		Changes: []*pc.ApplyRequest_Change{{Delete: "invalid shard id"}},
 	})
 	require.EqualError(t, err, `Changes[0].Delete: not a valid token (invalid shard id)`)
 }
@@ -291,13 +292,13 @@ func TestAPIApplyShardsInBatches(t *testing.T) {
 
 	var client = pc.NewRoutedShardClient(ss.client(), pb.NoopDispatchRouter{})
 	var hdr = &pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
-		Route: pb.Route{
-			Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+		ProcessId: &pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
+		Route: &pb.Route{
+			Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 			Endpoints: []pb.Endpoint{ss.endpoint()},
 			Primary:   0,
 		},
-		Etcd: pb.Header_Etcd{
+		Etcd: &pb.Header_Etcd{
 			ClusterId: 12,
 			MemberId:  34,
 			Revision:  56,
@@ -305,7 +306,7 @@ func TestAPIApplyShardsInBatches(t *testing.T) {
 		},
 	}
 	var fixture = &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Upsert: makeShard(shardA), ExpectModRevision: 1},
 			{Upsert: makeShard(shardB), ExpectModRevision: 1},
 		},
@@ -314,31 +315,31 @@ func TestAPIApplyShardsInBatches(t *testing.T) {
 	// Case: all changes are submitted in one batch.
 	ss.ApplyFunc = func(ctx context.Context, req *pc.ApplyRequest) (*pc.ApplyResponse, error) {
 		require.Equal(t, fixture, req)
-		return &pc.ApplyResponse{Status: pc.Status_OK, Header: *hdr}, nil
+		return &pc.ApplyResponse{Status: pc.Status_OK, Header: hdr}, nil
 	}
 	var resp, err = ApplyShards(context.Background(), client, fixture)
 	require.NoError(t, err)
-	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: *hdr}, resp)
+	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: hdr}, resp)
 
 	// Case: size == len(req.Changes).
 	resp, err = ApplyShardsInBatches(context.Background(), client, fixture, 2)
 	require.NoError(t, err)
-	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: *hdr}, resp)
+	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: hdr}, resp)
 
 	// Case: size < len(req.Changes). Changes are batched.
 	var iter = 0
 	ss.ApplyFunc = func(ctx context.Context, req *pc.ApplyRequest) (*pc.ApplyResponse, error) {
 		require.Equal(t, &pc.ApplyRequest{
-			Changes: []pc.ApplyRequest_Change{
+			Changes: []*pc.ApplyRequest_Change{
 				{Upsert: fixture.Changes[iter].Upsert, ExpectModRevision: 1},
 			},
 		}, req)
 		iter++
-		return &pc.ApplyResponse{Status: pc.Status_OK, Header: *hdr}, nil
+		return &pc.ApplyResponse{Status: pc.Status_OK, Header: hdr}, nil
 	}
 	resp, err = ApplyShardsInBatches(context.Background(), client, fixture, 1)
 	require.NoError(t, err)
-	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: *hdr}, resp)
+	require.Equal(t, &pc.ApplyResponse{Status: pc.Status_OK, Header: hdr}, resp)
 }
 
 func TestAPIHintsCases(t *testing.T) {
@@ -354,36 +355,35 @@ func TestAPIHintsCases(t *testing.T) {
 	var resp, err = tf.service.GetHints(context.Background(), allClaims, &pc.GetHintsRequest{Shard: shardA})
 	require.NoError(t, err)
 	require.Equal(t, &pc.GetHintsResponse{
-		Status:       pc.Status_OK,
-		Header:       resp.Header,
-		PrimaryHints: pc.GetHintsResponse_ResponseHints{},
-		BackupHints:  []pc.GetHintsResponse_ResponseHints{{}, {}},
+		Status:      pc.Status_OK,
+		Header:      resp.Header,
+		BackupHints: []*pc.GetHintsResponse_ResponseHints{{}, {}},
 	}, resp)
+	require.NoError(t, resp.Validate())
 	// Picking hints passes through the supplied shard recovery log.
-	require.Equal(t, recoverylog.FSMHints{Log: "a/log"}, PickFirstHints(resp, "a/log"))
+	require.Equal(t, &recoverylog.FSMHints{Log: "a/log"}, PickFirstHints(resp, "a/log"))
 
 	// Now allocate the shard, and then install hint fixtures.
 	tf.allocateShard(spec, localID)
 	expectStatusCode(t, tf.state, pc.ReplicaStatus_PRIMARY)
 
 	var shard = tf.resolver.shards[shardA]
-	var mkHints = func(id int64) recoverylog.FSMHints {
-		return recoverylog.FSMHints{
+	var mkHints = func(id int64) *recoverylog.FSMHints {
+		return &recoverylog.FSMHints{
 			Log: spec.RecoveryLog(),
-			LiveNodes: []recoverylog.FnodeSegments{{
+			LiveNodes: []*recoverylog.FnodeSegments{{
 				Fnode: recoverylog.Fnode(id),
-				Segments: []recoverylog.Segment{
+				Segments: []*recoverylog.Segment{
 					{Author: 0x1234, FirstSeqNo: id, LastSeqNo: id},
 				},
 			}},
 		}
 	}
 
-	var expected []pc.GetHintsResponse_ResponseHints
+	var expected []*pc.GetHintsResponse_ResponseHints
 	for _, i := range []int64{111, 333, 222} {
-		var hints = mkHints(i)
-		expected = append(expected, pc.GetHintsResponse_ResponseHints{
-			Hints: &hints,
+		expected = append(expected, &pc.GetHintsResponse_ResponseHints{
+			Hints: mkHints(i),
 		})
 	}
 	require.NoError(t, storeRecordedHints(shard, mkHints(111)))
@@ -399,19 +399,18 @@ func TestAPIHintsCases(t *testing.T) {
 		PrimaryHints: expected[0],
 		BackupHints:  expected[1:],
 	}, resp)
-	require.Equal(t, *expected[0].Hints, PickFirstHints(resp, "a/log"))
+	require.Equal(t, expected[0].Hints, PickFirstHints(resp, "a/log"))
 
 	// Case: No primary hints
 	_, _ = tf.etcd.Delete(shard.ctx, spec.HintPrimaryKey())
 	resp, err = tf.service.GetHints(shard.ctx, allClaims, &pc.GetHintsRequest{Shard: shardA})
 	require.NoError(t, err)
 	require.Equal(t, &pc.GetHintsResponse{
-		Status:       pc.Status_OK,
-		Header:       resp.Header,
-		PrimaryHints: pc.GetHintsResponse_ResponseHints{},
-		BackupHints:  expected[1:],
+		Status:      pc.Status_OK,
+		Header:      resp.Header,
+		BackupHints: expected[1:],
 	}, resp)
-	require.Equal(t, *expected[1].Hints, PickFirstHints(resp, "a/log"))
+	require.Equal(t, expected[1].Hints, PickFirstHints(resp, "a/log"))
 
 	// Case: Hint key has not yet been written to
 	require.NoError(t, storeRecordedHints(shard, mkHints(111)))
@@ -426,7 +425,7 @@ func TestAPIHintsCases(t *testing.T) {
 		Status:       pc.Status_OK,
 		Header:       resp.Header,
 		PrimaryHints: expected[0],
-		BackupHints:  append(expected[1:], pc.GetHintsResponse_ResponseHints{}),
+		BackupHints:  append(expected[1:], &pc.GetHintsResponse_ResponseHints{}),
 	}, resp)
 
 	// Case: No backup hints
@@ -477,7 +476,7 @@ func TestVerifyReferencedJournalsCases(t *testing.T) {
 	defer cleanup()
 
 	var req = &pc.ApplyRequest{
-		Changes: []pc.ApplyRequest_Change{
+		Changes: []*pc.ApplyRequest_Change{
 			{Upsert: makeShard(shardA)},
 			{Delete: "other-shard"},
 			{Upsert: makeShard(shardB)},
@@ -494,7 +493,7 @@ func TestVerifyReferencedJournalsCases(t *testing.T) {
 
 	// Case: recovery log has wrong content type.
 	brokertest.CreateJournals(t, tf.broker, brokertest.Journal(
-		pb.JournalSpec{Name: pb.Journal(aRecoveryLogPrefix + "/missing-type")}))
+		&pb.JournalSpec{Name: pb.Journal(aRecoveryLogPrefix + "/missing-type")}))
 
 	req.Changes[2].Upsert.Id = "missing-type"
 	require.EqualError(t, VerifyReferencedJournals(ctx, jc, req),
@@ -538,19 +537,19 @@ func TestAPIUnassignCases(t *testing.T) {
 	expectStatusCode(t, tf.state, pc.ReplicaStatus_PRIMARY)
 
 	// Asserts that we have modified the assignment as we expected.
-	var check = func(resp *pc.UnassignResponse, expectedSpec *pc.ShardSpec, affectedShards []pc.ShardID, expectedStatuses []pc.ReplicaStatus) {
+	var check = func(resp *pc.UnassignResponse, expectedSpec *pc.ShardSpec, affectedShards []pc.ShardID, expectedStatuses []*pc.ReplicaStatus) {
 		require.Equal(t, pc.Status_OK, resp.Status)
 		require.Equal(t, affectedShards, resp.Shards)
 		// Immediately query for remaining shard replicas.
 		listResp, err := tf.service.List(context.Background(), allClaims,
 			&pc.ListRequest{
-				Selector: pb.LabelSelector{Include: pb.MustLabelSet("id", expectedSpec.Id.String())},
+				Selector: &pb.LabelSelector{Include: pb.MustLabelSet("id", expectedSpec.Id.String())},
 			})
 		require.NoError(t, err)
 		require.Equal(t, 1, len(listResp.Shards))
 		if len(expectedStatuses) > 0 {
 			require.Equal(t, 1, len(listResp.Shards[0].Status))
-			require.Equal(t, expectedStatuses, []pc.ReplicaStatus{listResp.Shards[0].Status[0]})
+			require.Equal(t, expectedStatuses, []*pc.ReplicaStatus{listResp.Shards[0].Status[0]})
 		}
 	}
 
@@ -558,19 +557,19 @@ func TestAPIUnassignCases(t *testing.T) {
 	resp, err := tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specA.Id}})
 	require.NoError(t, err)
-	check(resp, specA, []pc.ShardID{}, []pc.ReplicaStatus{})
+	check(resp, specA, []pc.ShardID{}, []*pc.ReplicaStatus{})
 
 	// Case: A shard with a single PRIMARY assignment
 	resp, err = tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specB.Id}})
 	require.NoError(t, err)
-	check(resp, specB, []pc.ShardID{specB.Id}, []pc.ReplicaStatus{})
+	check(resp, specB, []pc.ShardID{specB.Id}, []*pc.ReplicaStatus{})
 
 	// Case: A shard with multiple assignments. PRIMARY is removed, FAILED is removed, STANDBY remains.
 	resp, err = tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specC.Id}})
 	require.NoError(t, err)
-	check(resp, specC, []pc.ShardID{specC.Id}, []pc.ReplicaStatus{{Code: pc.ReplicaStatus_STANDBY}})
+	check(resp, specC, []pc.ShardID{specC.Id}, []*pc.ReplicaStatus{{Code: pc.ReplicaStatus_STANDBY}})
 
 	// Case: Only unassign failed shards
 	tf.allocateShard(specA, localID)
@@ -578,13 +577,13 @@ func TestAPIUnassignCases(t *testing.T) {
 	resp, err = tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specA.Id}, OnlyFailed: true})
 	require.NoError(t, err)
-	check(resp, specA, []pc.ShardID{}, []pc.ReplicaStatus{{Code: pc.ReplicaStatus_PRIMARY}})
+	check(resp, specA, []pc.ShardID{}, []*pc.ReplicaStatus{{Code: pc.ReplicaStatus_PRIMARY}})
 
 	tf.setReplicaStatus(specA, localID, 0, pc.ReplicaStatus_FAILED)
 	resp, err = tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specA.Id}, OnlyFailed: true})
 	require.NoError(t, err)
-	check(resp, specA, []pc.ShardID{specA.Id}, []pc.ReplicaStatus{})
+	check(resp, specA, []pc.ShardID{specA.Id}, []*pc.ReplicaStatus{})
 
 	// Case: Remove multiple unrelated shard assignments at once
 	tf.allocateShard(specA, localID)
@@ -596,9 +595,9 @@ func TestAPIUnassignCases(t *testing.T) {
 	resp, err = tf.service.Unassign(context.Background(), allClaims,
 		&pc.UnassignRequest{Shards: []pc.ShardID{specA.Id, specB.Id, specC.Id}, OnlyFailed: true})
 	require.NoError(t, err)
-	check(resp, specA, []pc.ShardID{specA.Id, specB.Id}, []pc.ReplicaStatus{})
-	check(resp, specB, []pc.ShardID{specA.Id, specB.Id}, []pc.ReplicaStatus{})
-	check(resp, specC, []pc.ShardID{specA.Id, specB.Id}, []pc.ReplicaStatus{{Code: pc.ReplicaStatus_PRIMARY}})
+	check(resp, specA, []pc.ShardID{specA.Id, specB.Id}, []*pc.ReplicaStatus{})
+	check(resp, specB, []pc.ShardID{specA.Id, specB.Id}, []*pc.ReplicaStatus{})
+	check(resp, specC, []pc.ShardID{specA.Id, specB.Id}, []*pc.ReplicaStatus{{Code: pc.ReplicaStatus_PRIMARY}})
 
 	// Case: Insufficient claimed capability
 	_, err = tf.service.Unassign(context.Background(), noClaims,

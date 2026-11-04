@@ -25,35 +25,35 @@ func (s *RouteCacheSuite) TestCachingCases(c *gc.C) {
 	c.Check(rc.cache.Len(), gc.Equals, 3)
 
 	// Case: Cached routes are returned.
-	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, *buildRouteFixture("D")) // Hit.
+	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, buildRouteFixture("D")) // Hit.
 
 	// Case: Routes which have fallen out of cache are not.
-	c.Check(rc.Route(ctx, "A"), gc.DeepEquals, pb.Route{Primary: -1}) // Miss.
+	c.Check(rc.Route(ctx, "A"), gc.DeepEquals, &pb.Route{Primary: -1}) // Miss.
 
 	// Case: Nil or empty routes invalidate the cache.
 	rc.UpdateRoute("C", nil)
 	rc.UpdateRoute("C", new(pb.Route))
-	c.Check(rc.Route(ctx, "C"), gc.DeepEquals, pb.Route{Primary: -1}) // Miss.
+	c.Check(rc.Route(ctx, "C"), gc.DeepEquals, &pb.Route{Primary: -1}) // Miss.
 
 	// Case: TTLs are enforced.
 	fixedtime += 31
 	rc.UpdateRoute("B", buildRouteFixture("B"))
 
 	// Precondition: both B and D are cached.
-	c.Check(rc.Route(ctx, "B"), gc.DeepEquals, *buildRouteFixture("B"))
-	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, *buildRouteFixture("D"))
+	c.Check(rc.Route(ctx, "B"), gc.DeepEquals, buildRouteFixture("B"))
+	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, buildRouteFixture("D"))
 
 	fixedtime += 30
 
 	// TTL for D has elapsed, but not for B.
-	c.Check(rc.Route(ctx, "B"), gc.DeepEquals, *buildRouteFixture("B"))
-	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, pb.Route{Primary: -1})
+	c.Check(rc.Route(ctx, "B"), gc.DeepEquals, buildRouteFixture("B"))
+	c.Check(rc.Route(ctx, "D"), gc.DeepEquals, &pb.Route{Primary: -1})
 }
 
 func buildRouteFixture(id string) *pb.Route {
 	return &pb.Route{
 		Primary: 0,
-		Members: []pb.ProcessSpec_ID{{Zone: id, Suffix: id}},
+		Members: []*pb.ProcessSpec_ID{{Zone: id, Suffix: id}},
 	}
 }
 

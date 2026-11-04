@@ -50,5 +50,5 @@ func TestKeyedAuthCases(t *testing.T) {
 	_, cancel, claims, err = kaM.Verify(context.Background(), pb.Capability_READ)
 	require.NoError(t, err)
 	cancel()
-	require.Equal(t, pb.MustLabelSelector(""), claims.Selector)
+	require.Nil(t, claims.Selector)
 }

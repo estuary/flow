@@ -180,13 +180,13 @@ var (
 	readResponseFixture = pb.ReadResponse{
 		Status: pb.Status_OK,
 		Header: &pb.Header{
-			ProcessId: pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
-			Route: pb.Route{
-				Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+			ProcessId: &pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
+			Route: &pb.Route{
+				Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 				Primary:   0,
 				Endpoints: []pb.Endpoint{"http://broker/path"},
 			},
-			Etcd: pb.Header_Etcd{ClusterId: 12, MemberId: 34, Revision: 56, RaftTerm: 78},
+			Etcd: &pb.Header_Etcd{ClusterId: 12, MemberId: 34, Revision: 56, RaftTerm: 78},
 		},
 		Offset:    1024,
 		WriteHead: 2048,
@@ -194,7 +194,7 @@ var (
 			Journal:          "a/journal",
 			Begin:            1000,
 			End:              1500,
-			Sum:              pb.SHA1Sum{Part1: 9876},
+			Sum:              &pb.SHA1Sum{Part1: 9876},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 			ModTime:          time.Unix(12345678, 0).Unix(),
 		},
@@ -203,20 +203,20 @@ var (
 
 	appendResponseFixture = pb.AppendResponse{
 		Status: pb.Status_OK,
-		Header: pb.Header{
-			ProcessId: pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
-			Route: pb.Route{
-				Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+		Header: &pb.Header{
+			ProcessId: &pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
+			Route: &pb.Route{
+				Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 				Primary:   0,
 				Endpoints: []pb.Endpoint{"http://broker/path"},
 			},
-			Etcd: pb.Header_Etcd{ClusterId: 12, MemberId: 34, Revision: 56, RaftTerm: 78},
+			Etcd: &pb.Header_Etcd{ClusterId: 12, MemberId: 34, Revision: 56, RaftTerm: 78},
 		},
 		Commit: &pb.Fragment{
 			Journal:          "a/journal",
 			Begin:            100,
 			End:              200,
-			Sum:              pb.SHA1Sum{Part1: 9876},
+			Sum:              &pb.SHA1Sum{Part1: 9876},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 		},
 		Registers: new(pb.LabelSet),

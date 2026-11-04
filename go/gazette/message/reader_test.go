@@ -76,7 +76,7 @@ func TestReadIteratorInitErrors(t *testing.T) {
 
 	var bk = brokertest.NewBroker(t, etcd, "local", "broker")
 	brokertest.CreateJournals(t, bk,
-		brokertest.Journal(pb.JournalSpec{Name: "missing/content-type"}))
+		brokertest.Journal(&pb.JournalSpec{Name: "missing/content-type"}))
 
 	var _, err = NewReadUncommittedIter(
 		client.NewRetryReader(context.Background(), bk.Client(), pb.ReadRequest{

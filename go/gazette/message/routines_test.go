@@ -53,12 +53,14 @@ func TestLineUnpackingCases(t *testing.T) {
 }
 
 func buildPartitionsFuncFixture(count int) PartitionsFunc {
-	var parts = &pb.ListResponse{
-		Journals: make([]pb.ListResponse_Journal, count),
-	}
-	for i := range parts.Journals {
-		parts.Journals[i].Spec.Name = pb.Journal(fmt.Sprintf("a/topic/part-%03d", i))
-		parts.Journals[i].Spec.LabelSet = pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines)
+	var parts = new(pb.ListResponse)
+	for i := 0; i != count; i++ {
+		parts.Journals = append(parts.Journals, &pb.ListResponse_Journal{
+			Spec: &pb.JournalSpec{
+				Name:     pb.Journal(fmt.Sprintf("a/topic/part-%03d", i)),
+				LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+			},
+		})
 	}
 	return func() *pb.ListResponse { return parts }
 }

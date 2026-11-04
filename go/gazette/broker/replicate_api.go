@@ -49,10 +49,10 @@ func (svc *Service) Replicate(claims pb.Claims, stream pb.Journal_ReplicateServe
 		if err != nil {
 			return err
 		} else if resolved.status != pb.Status_OK {
-			return stream.Send(&pb.ReplicateResponse{Status: resolved.status, Header: &resolved.Header})
-		} else if !resolved.Header.Route.Equivalent(&req.Header.Route) {
+			return stream.Send(&pb.ReplicateResponse{Status: resolved.status, Header: resolved.Header})
+		} else if !resolved.Header.Route.Equivalent(req.Header.Route) {
 			// Require that the request Route is equivalent to the Route we resolved to.
-			return stream.Send(&pb.ReplicateResponse{Status: pb.Status_WRONG_ROUTE, Header: &resolved.Header})
+			return stream.Send(&pb.ReplicateResponse{Status: pb.Status_WRONG_ROUTE, Header: resolved.Header})
 		}
 
 		// Attempt to obtain exclusive ownership of the replica's Spool.
@@ -70,11 +70,11 @@ func (svc *Service) Replicate(claims pb.Claims, stream pb.Journal_ReplicateServe
 
 	// Serve the long-lived replication pipeline. When it completes, roll-back
 	// any uncommitted content and release ownership of Spool.
-	spool, err = serveReplicate(stream, *req, spool, &resolved.Header)
+	spool, err = serveReplicate(stream, *req, spool, resolved.Header)
 
 	spool.MustApply(&pb.ReplicateRequest{
-		Proposal:  &spool.Fragment.Fragment,
-		Registers: &spool.Registers,
+		Proposal:  spool.Fragment.Fragment,
+		Registers: spool.Registers,
 	})
 	resolved.replica.spoolCh <- spool
 

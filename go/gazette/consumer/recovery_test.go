@@ -21,12 +21,12 @@ func TestStoreAndFetchHints(t *testing.T) {
 	// Note that |shard|'s spec fixture has three hint keys.
 
 	// mkHints builds a valid FSMHints fixture which is unique on |id|.
-	var mkHints = func(id int64) recoverylog.FSMHints {
-		return recoverylog.FSMHints{
+	var mkHints = func(id int64) *recoverylog.FSMHints {
+		return &recoverylog.FSMHints{
 			Log: shard.Spec().RecoveryLog(),
-			LiveNodes: []recoverylog.FnodeSegments{{
+			LiveNodes: []*recoverylog.FnodeSegments{{
 				Fnode: recoverylog.Fnode(id),
-				Segments: []recoverylog.Segment{
+				Segments: []*recoverylog.Segment{
 					{Author: 0x1234, FirstSeqNo: id, LastSeqNo: id},
 				},
 			}},
@@ -95,7 +95,7 @@ func TestRecoveryFromEmptyLog(t *testing.T) {
 
 	var cp, err = completeRecovery(shard)
 	require.NoError(t, err)
-	require.Equal(t, pc.Checkpoint{}, cp)
+	require.Equal(t, &pc.Checkpoint{}, cp)
 	<-shard.storeReadyCh // Expect it selects.
 
 	// Post-condition: backup (but not primary) hints were updated.
@@ -128,13 +128,13 @@ func TestRecoveryFailsFromWrongContentType(t *testing.T) {
 
 	// Fetch current log spec, set an incorrect ContentType, and re-apply.
 	lr, err := client.ListAllJournals(ctx, shard.ajc, pb.ListRequest{
-		Selector: pb.LabelSelector{Include: pb.MustLabelSet("name", shard.Spec().RecoveryLog().String())},
+		Selector: &pb.LabelSelector{Include: pb.MustLabelSet("name", shard.Spec().RecoveryLog().String())},
 	})
 	require.NoError(t, err)
 
 	lr.Journals[0].Spec.LabelSet.SetValue(labels.ContentType, "wrong/type")
 	_, err = shard.ajc.Apply(ctx, &pb.ApplyRequest{
-		Changes: []pb.ApplyRequest_Change{{Upsert: &lr.Journals[0].Spec, ExpectModRevision: lr.Journals[0].ModRevision}},
+		Changes: []*pb.ApplyRequest_Change{{Upsert: lr.Journals[0].Spec, ExpectModRevision: lr.Journals[0].ModRevision}},
 	})
 	require.NoError(t, err)
 
@@ -149,8 +149,8 @@ func TestRecoveryFailsFromPlayError(t *testing.T) {
 	// Write a valid FSMHints that references a log offset that doesn't exist.
 	var fixture = recoverylog.FSMHints{
 		Log: shard.Spec().RecoveryLog(),
-		LiveNodes: []recoverylog.FnodeSegments{
-			{Fnode: 1, Segments: []recoverylog.Segment{{Author: 123, FirstSeqNo: 1, FirstOffset: 100, LastSeqNo: 1}}},
+		LiveNodes: []*recoverylog.FnodeSegments{
+			{Fnode: 1, Segments: []*recoverylog.Segment{{Author: 123, FirstSeqNo: 1, FirstOffset: 100, LastSeqNo: 1}}},
 		},
 	}
 	var fixtureBytes, _ = json.Marshal(&fixture)

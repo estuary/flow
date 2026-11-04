@@ -100,20 +100,20 @@ func (c *captureAppV2) recv() (*pr.Capture, error) {
 	return r.resp, r.err
 }
 
-func (c *captureAppV2) RestoreCheckpoint(shard consumer.Shard) (pf.Checkpoint, error) {
+func (c *captureAppV2) RestoreCheckpoint(shard consumer.Shard) (*pf.Checkpoint, error) {
 	if err := c.initTerm(shard); err != nil {
 		c.term.cancel()
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 	if !useRuntimeV2(shard.Spec().LabelSet) {
 		c.term.cancel()
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"this shard now pins the V1 runtime (enable-runtime-v2: false) but is running the V2 capture runtime; failing to force a restart")
 	}
-	return pf.Checkpoint{}, nil
+	return &pf.Checkpoint{}, nil
 }
 
-func (c *captureAppV2) StartReadingMessages(shard consumer.Shard, _ pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
+func (c *captureAppV2) StartReadingMessages(shard consumer.Shard, _ *pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
 	go c.runOneSession(shard, ch)
 }
 
@@ -222,7 +222,7 @@ func (c *captureAppV2) ConsumeMessage(_ consumer.Shard, _ message.Envelope, _ *m
 func (c *captureAppV2) FinalizeTxn(_ consumer.Shard, _ *message.Publisher) error {
 	panic("runtime-v2: FinalizeTxn unreachable")
 }
-func (c *captureAppV2) StartCommit(_ consumer.Shard, _ pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
+func (c *captureAppV2) StartCommit(_ consumer.Shard, _ *pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
 	panic("runtime-v2: StartCommit unreachable")
 }
 func (c *captureAppV2) FinishedTxn(_ consumer.Shard, _ consumer.OpFuture) {}

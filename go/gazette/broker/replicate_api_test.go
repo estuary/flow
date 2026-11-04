@@ -16,9 +16,9 @@ func TestReplicateStreamAndCommit(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_REPLICATE})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2},
-		pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2},
+		&pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"}, broker.id)
 	var expectHeader = broker.header("a/journal")
 
 	// Start stream & initial sync.
@@ -28,6 +28,7 @@ func TestReplicateStreamAndCommit(t *testing.T) {
 		Header:            expectHeader,
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),
@@ -74,7 +75,7 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_REPLICATE})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 
 	// Case: Resolution error (Journal not found).
 	var stream, _ = broker.client().Replicate(ctx)
@@ -83,6 +84,7 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 		Header:            broker.header("does/not/exist"),
 		Proposal: &pb.Fragment{
 			Journal:          "does/not/exist",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),
@@ -97,18 +99,19 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 	require.Equal(t, io.EOF, err)
 
 	// Case: request Route doesn't match the broker's own resolution.
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2},
-		pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2},
+		&pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"}, broker.id)
 	stream, _ = broker.client().Replicate(ctx)
 
 	var wrongHeader = broker.header("a/journal")
-	wrongHeader.Route = pb.Route{Primary: -1}
+	wrongHeader.Route = &pb.Route{Primary: -1}
 
 	require.NoError(t, stream.Send(&pb.ReplicateRequest{
 		DeprecatedJournal: "a/journal",
 		Header:            wrongHeader,
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),
@@ -144,6 +147,7 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            5678, // Spool is rolled forward.
 			End:              5678,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers: boxLabels(),
@@ -151,26 +155,27 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 	// |stream| remains open.
 
 	// Case: acknowledged registers don't match.
-	var proposal = pb.Fragment{
+	var proposal = &pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            5678,
 		End:              5678,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_NONE,
 	}
 	require.NoError(t, stream.Send(&pb.ReplicateRequest{
-		Proposal:    &proposal,
+		Proposal:    proposal,
 		Registers:   boxLabels("wrong", "register"),
 		Acknowledge: true,
 	}))
 	expectReplResponse(t, stream, &pb.ReplicateResponse{
 		Status:    pb.Status_PROPOSAL_MISMATCH,
-		Fragment:  &proposal,
+		Fragment:  proposal,
 		Registers: boxLabels(),
 	})
 
 	// Case: proposal is made without Acknowledge set, and fails to apply.
 	require.NoError(t, stream.Send(&pb.ReplicateRequest{
-		Proposal:    &proposal,
+		Proposal:    proposal,
 		Registers:   boxLabels("still", "wrong"),
 		Acknowledge: false,
 	}))
@@ -198,6 +203,7 @@ func TestReplicateRequestErrorCases(t *testing.T) {
 		Header: broker.header("a/journal"),
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),
@@ -220,10 +226,10 @@ func TestReplicateBlockingRestart(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_REPLICATE})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 3},
-		pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"},
-		pb.ProcessSpec_ID{Zone: "B", Suffix: "peer"},
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 3},
+		&pb.ProcessSpec_ID{Zone: "A", Suffix: "peer"},
+		&pb.ProcessSpec_ID{Zone: "B", Suffix: "peer"},
 		broker.id)
 
 	// Lock the spool, such that API attempts will block indefinitely.
@@ -239,6 +245,7 @@ func TestReplicateBlockingRestart(t *testing.T) {
 		Header:            broker.header("a/journal"),
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),

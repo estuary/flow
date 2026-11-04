@@ -51,10 +51,10 @@ func (cmd *cmdShardsPrune) Execute([]string) error {
 	var rjc = ShardsCfg.Broker.MustRoutedJournalClient(ctx)
 
 	var metrics = shardsPruneMetrics{}
-	var logSegmentSets = make(map[pb.Journal][]recoverylog.Segment)
+	var logSegmentSets = make(map[pb.Journal][]*recoverylog.Segment)
 	var skipRecoveryLogs = make(map[pb.Journal]bool)
 	// Retain the raw hints responses, so that we can log them if they're used to prune fragments
-	var rawHintsResponses = make(map[pb.Journal][]pc.GetHintsResponse)
+	var rawHintsResponses = make(map[pb.Journal][]*pc.GetHintsResponse)
 
 	for _, shard := range listShards(rsc, cmd.Selector).Shards {
 		metrics.shardsTotal++
@@ -73,10 +73,10 @@ func (cmd *cmdShardsPrune) Execute([]string) error {
 		})
 		mbp.Must(err, "failed to fetch hints")
 
-		rawHintsResponses[recoveryLog] = append(rawHintsResponses[recoveryLog], *allHints)
+		rawHintsResponses[recoveryLog] = append(rawHintsResponses[recoveryLog], allHints)
 
 		for _, curHints := range append(allHints.BackupHints, allHints.PrimaryHints) {
-			var hints = curHints.Hints
+			var hints = curHints.GetHints()
 
 			// We require that we see _all_ hints for a shards before we may make _any_ deletions.
 			// This is because shards could technically include segments from any log,
@@ -85,7 +85,7 @@ func (cmd *cmdShardsPrune) Execute([]string) error {
 			// For this reason, we must track the journals to be skipped, so we can be sure
 			// we don't prune journals that are used by a shard that hasn't persisted hints.
 			if hints != nil && len(hints.LiveNodes) > 0 {
-				foldHintsIntoSegments(*hints, logSegmentSets)
+				foldHintsIntoSegments(hints, logSegmentSets)
 			} else {
 				skipRecoveryLogs[recoveryLog] = true
 				metrics.skippedJournals++
@@ -118,7 +118,7 @@ func (cmd *cmdShardsPrune) Execute([]string) error {
 		}
 		mbp.Must(err, "failed to fetch fragments")
 
-		var prunedFragments []pb.Fragment
+		var prunedFragments []*pb.Fragment
 
 		var mu sync.Mutex
 		var group errgroup.Group
@@ -213,7 +213,7 @@ var removeRetryInterval = time.Second
 
 // removeFragment deletes `spec` from its store, retrying errors which are
 // commonly transient: 5xx responses, rate limits, and dropped connections.
-func removeFragment(ctx context.Context, spec pb.Fragment) error {
+func removeFragment(ctx context.Context, spec *pb.Fragment) error {
 	for attempt := 0; ; attempt++ {
 		var err = fragment.Remove(ctx, spec)
 
@@ -279,7 +279,7 @@ func checkRecoveryLogStoresHealth(ctx context.Context, jc pb.JournalClient, reco
 	return true
 }
 
-func overlapsAnySegment(segments []recoverylog.Segment, fragment pb.Fragment) bool {
+func overlapsAnySegment(segments []*recoverylog.Segment, fragment *pb.Fragment) bool {
 	for _, seg := range segments {
 		if (seg.FirstOffset < fragment.End || fragment.End == 0) &&
 			(seg.LastOffset > fragment.Begin || seg.LastOffset == 0) {
@@ -295,7 +295,7 @@ func overlapsAnySegment(segments []recoverylog.Segment, fragment pb.Fragment) bo
 	return false
 }
 
-func foldHintsIntoSegments(hints recoverylog.FSMHints, sets map[pb.Journal][]recoverylog.Segment) {
+func foldHintsIntoSegments(hints *recoverylog.FSMHints, sets map[pb.Journal][]*recoverylog.Segment) {
 	var _, segments, err = hints.LiveLogSegments()
 	if err != nil {
 		mbp.Must(err, "unable to fetch hint segments")

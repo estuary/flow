@@ -15,9 +15,9 @@ func TestSetAddInsertAtEnd(t *testing.T) {
 	require.True(t, setAdd(&set, 201, 301))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 201, End: 301}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 201, End: 301}},
 	}, set)
 }
 
@@ -31,8 +31,8 @@ func TestSetAddReplaceRangeAtEnd(t *testing.T) {
 	require.True(t, setAdd(&set, 150, 500))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 150, End: 500}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 150, End: 500}},
 	}, set)
 }
 
@@ -44,8 +44,8 @@ func TestSetAddReplaceOneAtEnd(t *testing.T) {
 	require.True(t, setAdd(&set, 199, 300))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 199, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 199, End: 300}},
 	}, set)
 
 	set = CoverSet{}
@@ -54,8 +54,8 @@ func TestSetAddReplaceOneAtEnd(t *testing.T) {
 	require.True(t, setAdd(&set, 200, 301))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 301}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 301}},
 	}, set)
 }
 
@@ -69,9 +69,9 @@ func TestSetAddReplaceRangeInMiddle(t *testing.T) {
 	require.True(t, setAdd(&set, 150, 450))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 150, End: 450}},
-		{Fragment: protocol.Fragment{Begin: 400, End: 500}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 150, End: 450}},
+		{Fragment: &protocol.Fragment{Begin: 400, End: 500}},
 	}, set)
 }
 
@@ -84,9 +84,9 @@ func TestSetAddReplaceOneInMiddle(t *testing.T) {
 	require.True(t, setAdd(&set, 150, 350))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 150, End: 350}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 150, End: 350}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -98,9 +98,9 @@ func TestSetAddInsertInMiddleExactBoundaries(t *testing.T) {
 	require.True(t, setAdd(&set, 200, 300))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -112,9 +112,9 @@ func TestSetAddInsertInMiddleCloseBoundaries(t *testing.T) {
 	require.True(t, setAdd(&set, 201, 299))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 201, End: 299}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 201, End: 299}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -127,8 +127,8 @@ func TestSetAddReplaceRangeAtBeginning(t *testing.T) {
 	require.True(t, setAdd(&set, 100, 300))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -141,9 +141,9 @@ func TestSetAddReplaceOneAtBeginning(t *testing.T) {
 	require.True(t, setAdd(&set, 99, 200))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 99, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 99, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -155,9 +155,9 @@ func TestSetAddInsertAtBeginning(t *testing.T) {
 	require.True(t, setAdd(&set, 199, 200))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 199, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 199, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -176,11 +176,11 @@ func TestSetAddOverlappingRanges(t *testing.T) {
 	require.True(t, setAdd(&set, 100, 200))
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 149, End: 201}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 299, End: 351}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 149, End: 201}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 299, End: 351}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -193,9 +193,9 @@ func TestSetAddNoAction(t *testing.T) {
 
 	// Precondition.
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 
 	// Expect that only Add()s which exactly replace an entry are accepted.
@@ -210,9 +210,9 @@ func TestSetAddNoAction(t *testing.T) {
 
 	// Postcondition. No change.
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 100, End: 200}},
-		{Fragment: protocol.Fragment{Begin: 200, End: 300}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 400}},
+		{Fragment: &protocol.Fragment{Begin: 100, End: 200}},
+		{Fragment: &protocol.Fragment{Begin: 200, End: 300}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 400}},
 	}, set)
 }
 
@@ -299,11 +299,11 @@ func TestSetDifference(t *testing.T) {
 	var out = CoverSetDifference(a, b)
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Begin: 99, End: 105}},
-		{Fragment: protocol.Fragment{Begin: 152, End: 301}},
-		{Fragment: protocol.Fragment{Begin: 300, End: 350}},
-		{Fragment: protocol.Fragment{Begin: 360, End: 401}},
-		{Fragment: protocol.Fragment{Begin: 400, End: 450}},
+		{Fragment: &protocol.Fragment{Begin: 99, End: 105}},
+		{Fragment: &protocol.Fragment{Begin: 152, End: 301}},
+		{Fragment: &protocol.Fragment{Begin: 300, End: 350}},
+		{Fragment: &protocol.Fragment{Begin: 360, End: 401}},
+		{Fragment: &protocol.Fragment{Begin: 400, End: 450}},
 	}, out)
 }
 
@@ -335,16 +335,16 @@ func TestParseWithMultipleOverlaps(t *testing.T) {
 	const none = protocol.CompressionCodec_NONE
 
 	require.Equal(t, CoverSet{
-		{Fragment: protocol.Fragment{Journal: "a/journal", Begin: 0, End: 0x400a8d41, CompressionCodec: none}},
-		{Fragment: protocol.Fragment{Journal: "a/journal", Begin: 0x400a8d41, End: 0x7af92e59, CompressionCodec: none}},
-		{Fragment: protocol.Fragment{Journal: "a/journal", Begin: 0x595722d7, End: 0x7af92fb4, CompressionCodec: none}},
+		{Fragment: &protocol.Fragment{Journal: "a/journal", Begin: 0, End: 0x400a8d41, Sum: &protocol.SHA1Sum{}, CompressionCodec: none}},
+		{Fragment: &protocol.Fragment{Journal: "a/journal", Begin: 0x400a8d41, End: 0x7af92e59, Sum: &protocol.SHA1Sum{}, CompressionCodec: none}},
+		{Fragment: &protocol.Fragment{Journal: "a/journal", Begin: 0x595722d7, End: 0x7af92fb4, Sum: &protocol.SHA1Sum{}, CompressionCodec: none}},
 	}, set)
 }
 
 func setAdd(s *CoverSet, begin, end int64) bool {
 	var updated bool
 	*s, updated = s.Add(Fragment{
-		Fragment: protocol.Fragment{Begin: begin, End: end},
+		Fragment: &protocol.Fragment{Begin: begin, End: end},
 	})
 	return updated
 }

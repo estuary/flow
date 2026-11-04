@@ -100,7 +100,7 @@ func (cmd *cmdShardsList) outputTable(resp *pc.ListResponse) {
 
 		for i, m := range j.Route.Members {
 			var s = fmt.Sprintf("%s:%s", m.Suffix, j.Status[i].Code)
-			status.Reduce(&j.Status[i])
+			status.Reduce(j.Status[i])
 
 			if int32(i) == j.Route.Primary {
 				primary = s
@@ -161,7 +161,7 @@ func writeHoistedYAMLShardSpace(w io.Writer, resp *pc.ListResponse) {
 	mbp.Must(err, "failed to encode shardspace Set")
 }
 
-func getLag(spec pc.ShardSpec, rsc pc.RoutedShardClient, rjc pb.RoutedJournalClient) string {
+func getLag(spec *pc.ShardSpec, rsc pc.RoutedShardClient, rjc pb.RoutedJournalClient) string {
 	var ctx = context.Background()
 	var statReq = pc.StatRequest{
 		Shard: spec.Id,

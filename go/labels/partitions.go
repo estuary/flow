@@ -68,7 +68,7 @@ func DecodePartitionValue(value string) (tuple.TupleElement, error) {
 // EncodePartitionLabels adds encoded |fields| and corresponding |values|
 // into the given LabelSet. |fields| must be in sorted order and have the
 // same length as |values|, or EncodePartitionLabels panics.
-func EncodePartitionLabels(fields []string, values tuple.Tuple, set pf.LabelSet) pf.LabelSet {
+func EncodePartitionLabels(fields []string, values tuple.Tuple, set *pf.LabelSet) *pf.LabelSet {
 	if len(fields) != len(values) {
 		panic("fields and values have different lengths")
 	}
@@ -86,7 +86,7 @@ func EncodePartitionLabels(fields []string, values tuple.Tuple, set pf.LabelSet)
 
 // DecodePartitionLabels decodes |fields| from a |set| of labels,
 // returning a Tuple having the same size and order as |fields|.
-func DecodePartitionLabels(fields []string, set pf.LabelSet) (tuple.Tuple, error) {
+func DecodePartitionLabels(fields []string, set *pf.LabelSet) (tuple.Tuple, error) {
 	var out tuple.Tuple
 	for _, field := range fields {
 		if value, err := valueOf(set, FieldPrefix+field); err != nil {
@@ -102,7 +102,7 @@ func DecodePartitionLabels(fields []string, set pf.LabelSet) (tuple.Tuple, error
 
 // PartitionSuffix returns the Journal name suffix that's implied by the LabelSet.
 // This suffix is appended to the collection name to form a complete journal name.
-func PartitionSuffix(set pf.LabelSet) (string, error) {
+func PartitionSuffix(set *pf.LabelSet) (string, error) {
 	var name strings.Builder
 
 	// We're relying on the fact that labels are always in lexicographic order.
@@ -139,7 +139,7 @@ func PartitionSuffix(set pf.LabelSet) (string, error) {
 
 // ShardSuffix is the suffix of a ShardID that's implied by the LabelSet.
 // This suffix is appended to the tasks's base name to form a complete ShardID.
-func ShardSuffix(set pf.LabelSet) (string, error) {
+func ShardSuffix(set *pf.LabelSet) (string, error) {
 	// Pluck singleton label values we expect to exist.
 	var (
 		keyBegin, err1    = valueOf(set, KeyBegin)
@@ -154,7 +154,7 @@ func ShardSuffix(set pf.LabelSet) (string, error) {
 	return fmt.Sprintf("%s-%s", keyBegin, rclockBegin), nil
 }
 
-func valueOf(set pf.LabelSet, name string) (string, error) {
+func valueOf(set *pf.LabelSet, name string) (string, error) {
 	var v = set.ValuesOf(name)
 	if len(v) != 1 {
 		return "", fmt.Errorf("expected one %s: %v", name, v)

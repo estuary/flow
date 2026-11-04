@@ -82,7 +82,7 @@ type Resolution struct {
 	Status pc.Status
 	// Header captures the resolved consumer ProcessId, effective Etcd Revision,
 	// and Route of the shard resolution.
-	Header pb.Header
+	Header *pb.Header
 	// Spec of the Shard at the current Etcd revision.
 	Spec *pc.ShardSpec
 	// Shard processing context, or nil if this process is not primary for the ShardID.
@@ -108,7 +108,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 	}()
 	ks.Mu.RLock()
 
-	var localID pb.ProcessSpec_ID
+	var localID *pb.ProcessSpec_ID
 
 	if r.state.LocalMemberInd != -1 {
 		localID = r.state.Members[r.state.LocalMemberInd].
@@ -118,7 +118,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 		// local member key has been removed from Etcd. We don't want to outright
 		// fail these requests as we can usefully proxy them. Use a placeholder
 		// to ensure |localID| doesn't match ProcessSpec_ID{}, and for logging.
-		localID = pb.ProcessSpec_ID{Zone: "local ConsumerSpec", Suffix: "missing from Etcd"}
+		localID = &pb.ProcessSpec_ID{Zone: "local ConsumerSpec", Suffix: "missing from Etcd"}
 	}
 
 	if hdr := args.ProxyHeader; hdr != nil {
@@ -129,9 +129,9 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 			return
 		}
 		// Verify the requestor reached the intended member.
-		if hdr.ProcessId != (pb.ProcessSpec_ID{}) && hdr.ProcessId != localID {
+		if !sameProcessID(hdr.ProcessId, nil) && !sameProcessID(hdr.ProcessId, localID) {
 			err = fmt.Errorf("request ProcessId doesn't match our own (%s vs %s)",
-				&hdr.ProcessId, &localID)
+				hdr.ProcessId, localID)
 			return
 		}
 
@@ -144,7 +144,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 			addTrace(args.Context, "WaitForRevision(%d) => %d", hdr.Etcd.Revision, ks.Header.Revision)
 		}
 	}
-	res.Header.Etcd = pbx.FromEtcdResponseHeader(ks.Header)
+	res.Header = &pb.Header{Route: new(pb.Route), Etcd: pbx.FromEtcdResponseHeader(ks.Header)}
 
 	// Extract Assignments.
 	var assignments = ks.KeyValues.Prefixed(
@@ -155,7 +155,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 		var spec = item.ItemValue.(*pc.ShardSpec)
 
 		// Is the caller authorized to the shard?
-		if args.Claims.Selector.Matches(spec.LabelSetExt(pb.LabelSet{})) {
+		if args.Claims.Selector.Matches(spec.LabelSetExt(&pb.LabelSet{})) {
 			res.Spec = spec
 		} else {
 			// Clear to act as if the shard doesn't exist.
@@ -164,8 +164,8 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 	}
 
 	// Build Route from extracted assignments.
-	pbx.Init(&res.Header.Route, assignments)
-	pbx.AttachEndpoints(&res.Header.Route, ks)
+	pbx.Init(res.Header.Route, assignments)
+	pbx.AttachEndpoints(res.Header.Route, ks)
 
 	// Select a responsible ConsumerSpec.
 	if res.Header.Route.Primary != -1 {
@@ -175,9 +175,9 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 	// Select a response Status code.
 	if res.Spec == nil {
 		res.Status = pc.Status_SHARD_NOT_FOUND
-	} else if res.Header.ProcessId == (pb.ProcessSpec_ID{}) {
+	} else if sameProcessID(res.Header.ProcessId, nil) {
 		res.Status = pc.Status_NO_SHARD_PRIMARY
-	} else if !args.MayProxy && res.Header.ProcessId != localID {
+	} else if !args.MayProxy && !sameProcessID(res.Header.ProcessId, localID) {
 		res.Status = pc.Status_NOT_SHARD_PRIMARY
 	} else {
 		res.Status = pc.Status_OK
@@ -187,7 +187,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 		// If we're returning an error, the effective ProcessId is ourselves
 		// (since we authored the error response).
 		res.Header.ProcessId = localID
-	} else if res.Header.ProcessId == localID {
+	} else if sameProcessID(res.Header.ProcessId, localID) {
 		if r.shards == nil {
 			err = ErrResolverStopped
 			return
@@ -276,7 +276,7 @@ func (r *Resolver) Resolve(args ResolveArgs) (res Resolution, err error) {
 	}
 
 	addTrace(args.Context, "resolve(%s) => %s, header: %s, shard: %t",
-		args.ShardID, res.Status, &res.Header, res.Shard != nil)
+		args.ShardID, res.Status, res.Header, res.Shard != nil)
 
 	return
 }
@@ -443,3 +443,9 @@ func (r *Resolver) Collect(ch chan<- prometheus.Metric) {
 // completion of related RPCs, as we're probably also trying to drain the gRPC
 // server.
 var ErrResolverStopped = errors.New("resolver has stopped serving local shards")
+
+// sameProcessID returns whether ProcessSpec_IDs |a| and |b| are equal,
+// where a nil ProcessSpec_ID is equal to a zero-valued one.
+func sameProcessID(a, b *pb.ProcessSpec_ID) bool {
+	return a.GetZone() == b.GetZone() && a.GetSuffix() == b.GetSuffix()
+}

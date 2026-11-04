@@ -390,7 +390,7 @@ func (s *PlaybackSuite) TestPlayWithFinishAtWriteHead(c *gc.C) {
 	c.Assert(err, gc.IsNil)
 	defer os.RemoveAll(dir)
 
-	recFSM, err := NewFSM(FSMHints{Log: aRecoveryLog})
+	recFSM, err := NewFSM(&FSMHints{Log: aRecoveryLog})
 	c.Assert(err, gc.IsNil)
 
 	// Start a Recorder, and produce a set of initial hints.
@@ -443,7 +443,7 @@ func (s *PlaybackSuite) TestPlayWithInjectHandoff(c *gc.C) {
 	c.Assert(err, gc.IsNil)
 	defer os.RemoveAll(dir2)
 
-	recFSM, err := NewFSM(FSMHints{Log: aRecoveryLog})
+	recFSM, err := NewFSM(&FSMHints{Log: aRecoveryLog})
 	c.Assert(err, gc.IsNil)
 
 	// Start a Recorder, and two Players from initial Recorder hints.
@@ -534,7 +534,7 @@ func (s *PlaybackSuite) TestPlayWithUnusedHints(c *gc.C) {
 	c.Assert(err, gc.IsNil)
 	defer os.RemoveAll(dir)
 
-	recFSM, err := NewFSM(FSMHints{Log: aRecoveryLog})
+	recFSM, err := NewFSM(&FSMHints{Log: aRecoveryLog})
 	c.Assert(err, gc.IsNil)
 
 	// Record some writes of valid files. Build hints, and tweak them by adding
@@ -556,9 +556,9 @@ func (s *PlaybackSuite) TestPlayWithUnusedHints(c *gc.C) {
 		var offset = txn.Response().Commit.End
 		var seqNo = hints.LiveNodes[1].Segments[0].LastSeqNo + 1
 
-		hints.LiveNodes = append(hints.LiveNodes, FnodeSegments{
+		hints.LiveNodes = append(hints.LiveNodes, &FnodeSegments{
 			Fnode: Fnode(seqNo),
-			Segments: []Segment{
+			Segments: []*Segment{
 				{
 					Author:      5678, // Use a different Author to prevent Segments from being merged.
 					FirstSeqNo:  seqNo,
@@ -596,14 +596,14 @@ func (s *PlaybackSuite) TestPlayWithMultipleLogs(c *gc.C) {
 	var authorC Author = 789
 
 	brokertest.CreateJournals(c, broker,
-		brokertest.Journal(pb.JournalSpec{Name: oldLog}))
+		brokertest.Journal(&pb.JournalSpec{Name: oldLog}))
 
 	var ctx = context.Background()
 	var rjc = pb.NewRoutedJournalClient(broker.Client(), pb.NoopDispatchRouter{})
 	var ajc = client.NewAppendService(ctx, rjc)
 
 	// Record initial segments into |oldLog|.
-	recFSM, err := NewFSM(FSMHints{Log: oldLog})
+	recFSM, err := NewFSM(&FSMHints{Log: oldLog})
 	c.Assert(err, gc.IsNil)
 
 	var rec = NewRecorder(oldLog, recFSM, authorA, "/strip", ajc)
@@ -652,16 +652,16 @@ func expectFileContent(c *gc.C, path, content string) {
 	c.Check(string(b), gc.Equals, content)
 }
 
-func hintsFixture() FSMHints {
-	return FSMHints{
+func hintsFixture() *FSMHints {
+	return &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 42, FirstOffset: 11111, LastSeqNo: 45}}},
-			{Fnode: 44, Segments: []Segment{
+			{Fnode: 44, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 44, FirstOffset: 22222, LastSeqNo: 44}}},
 		},
-		Properties: []Property{{Path: "/property/path", Content: "prop-value"}},
+		Properties: []*Property{{Path: "/property/path", Content: "prop-value"}},
 	}
 }
 
@@ -757,7 +757,7 @@ func newBrokerAndLog(c *gc.C) (*brokertest.Broker, func()) {
 	var broker = brokertest.NewBroker(c, etcd, "local", "broker")
 
 	brokertest.CreateJournals(c, broker,
-		brokertest.Journal(pb.JournalSpec{Name: aRecoveryLog}))
+		brokertest.Journal(&pb.JournalSpec{Name: aRecoveryLog}))
 
 	return broker, func() {
 		broker.Tasks.Cancel()

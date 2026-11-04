@@ -9,7 +9,7 @@ import (
 )
 
 // Validate returns an error if the Segment is inconsistent.
-func (s Segment) Validate() error {
+func (s *Segment) Validate() error {
 	if s.Author == 0 {
 		return pb.NewValidationError("Author is zero")
 	} else if s.FirstSeqNo <= 0 {
@@ -34,11 +34,11 @@ func (s Segment) Validate() error {
 //   - Entries of the same Log have monotonically increasing LastOffset, however a strict
 //     suffix of entries are permitted to have a LastOffset of zero (implied
 //     infinite LastOffset).
-type SegmentSet []Segment
+type SegmentSet []*Segment
 
 // Add a Segment to this SegmentSet. An error is returned
 // if |segment| would result in an inconsistent SegmentSet.
-func (s *SegmentSet) Add(segment Segment) error {
+func (s *SegmentSet) Add(segment *Segment) error {
 	if err := segment.Validate(); err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (s SegmentSet) Intersect(log pb.Journal, firstOffset, lastOffset int64) Seg
 // reduceSegment returns a single Segment which is the reduction of |a| and |b|,
 // an error indicating a data-model inconsistency, or errNotReducible if a
 // reduction cannot be performed.
-func reduceSegment(a, b Segment) (Segment, error) {
+func reduceSegment(a, b *Segment) (*Segment, error) {
 	// Establish invariants:
 	//  * a.FirstSeqNo <= b.FirstSeqNo.
 	//  * If FirstSeqNo's are equal, then a.LastSeqNo >= b.LastSeqNo.
@@ -175,6 +175,7 @@ func reduceSegment(a, b Segment) (Segment, error) {
 	default:
 		// |a| & |b| overlap and we're reducing into a single Segment.
 		// Invariant: a.FirstSeqNo <= b.FirstSeqNo
+		a = cloneSegment(a)
 
 		// FirstOffset is a lower-bound. Prefer the tighter (larger) bound.
 		if a.FirstSeqNo == b.FirstSeqNo && a.FirstOffset < b.FirstOffset {
@@ -189,6 +190,18 @@ func reduceSegment(a, b Segment) (Segment, error) {
 			a.LastSeqNo, a.LastOffset = b.LastSeqNo, b.LastOffset
 		}
 		return a, nil
+	}
+}
+
+func cloneSegment(s *Segment) *Segment {
+	return &Segment{
+		Author:        s.Author,
+		FirstSeqNo:    s.FirstSeqNo,
+		FirstOffset:   s.FirstOffset,
+		FirstChecksum: s.FirstChecksum,
+		LastSeqNo:     s.LastSeqNo,
+		LastOffset:    s.LastOffset,
+		Log:           s.Log,
 	}
 }
 

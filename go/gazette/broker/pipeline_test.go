@@ -26,7 +26,7 @@ func TestPipelineBasicLifeCycle(t *testing.T) {
 
 	// Scatter an acknowledged commit proposal.
 	var proposal = pln.spool.Next()
-	req = pb.ReplicateRequest{Proposal: &proposal, Acknowledge: true}
+	req = pb.ReplicateRequest{Proposal: proposal, Acknowledge: true}
 	pln.scatter(&req)
 
 	require.NoError(t, pln.sendErr())
@@ -148,6 +148,7 @@ func TestPipelineGatherSyncCases(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            123,
 			End:              123,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 		Registers:   boxLabels(),
@@ -190,6 +191,7 @@ func TestPipelineGatherSyncCases(t *testing.T) {
 		Journal:          "a/journal",
 		Begin:            800,
 		End:              800,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_NONE,
 	}
 	pln.scatter(&req)
@@ -214,6 +216,7 @@ func TestPipelineGatherSyncCases(t *testing.T) {
 		Journal:          "a/journal",
 		Begin:            890,
 		End:              890,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_NONE,
 	}
 	pln.scatter(&req)
@@ -256,7 +259,7 @@ func TestPipelineGatherSyncCases(t *testing.T) {
 
 	require.Regexp(t, `unexpected WRONG_ROUTE: process_id:.*`, pln.recvErrs[0])
 	require.NoError(t, pln.recvErrs[1])
-	require.EqualError(t, pln.recvErrs[2], `unexpected PROPOSAL_MISMATCH: begin:567 end:890 sum:<> ,`+
+	require.EqualError(t, pln.recvErrs[2], `unexpected PROPOSAL_MISMATCH: begin:567 end:890 ,`+
 		` labels:<name:"in" value:"valid" > `)
 
 	// Peers read their own RPC closures.
@@ -286,9 +289,9 @@ func newReplicationMock(t require.TestingT) *replicationMock {
 
 func (m *replicationMock) header(id int, rev int64) *pb.Header {
 	var hdr = &pb.Header{
-		Route: pb.Route{
+		Route: &pb.Route{
 			Primary: 1,
-			Members: []pb.ProcessSpec_ID{
+			Members: []*pb.ProcessSpec_ID{
 				{Zone: "A", Suffix: "1"},
 				{Zone: "B", Suffix: "2"},
 				{Zone: "C", Suffix: "3"},
@@ -299,7 +302,7 @@ func (m *replicationMock) header(id int, rev int64) *pb.Header {
 				m.brokerC.Endpoint(),
 			},
 		},
-		Etcd: pb.Header_Etcd{
+		Etcd: &pb.Header_Etcd{
 			ClusterId: 12,
 			MemberId:  34,
 			Revision:  rev,
@@ -311,7 +314,7 @@ func (m *replicationMock) header(id int, rev int64) *pb.Header {
 }
 
 func (m *replicationMock) newPipeline(ctx context.Context, hdr *pb.Header) *pipeline {
-	return newPipeline(ctx, *hdr, <-m.spoolCh, m.spoolCh, m.brokerA.Client())
+	return newPipeline(ctx, hdr, <-m.spoolCh, m.spoolCh, m.brokerA.Client())
 }
 
 func (m *replicationMock) cleanup() {

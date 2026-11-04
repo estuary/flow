@@ -57,65 +57,65 @@ func TestFlowConsumerConfig_Plane(t *testing.T) {
 }
 
 func TestUseRuntimeV2(t *testing.T) {
-	var capture = pb.Label{Name: labels.TaskType, Value: ops.TaskType_capture.String()}
-	var derivation = pb.Label{Name: labels.TaskType, Value: ops.TaskType_derivation.String()}
-	var materialization = pb.Label{Name: labels.TaskType, Value: ops.TaskType_materialization.String()}
+	var capture = &pb.Label{Name: labels.TaskType, Value: ops.TaskType_capture.String()}
+	var derivation = &pb.Label{Name: labels.TaskType, Value: ops.TaskType_derivation.String()}
+	var materialization = &pb.Label{Name: labels.TaskType, Value: ops.TaskType_materialization.String()}
 
 	tests := []struct {
 		name   string
-		labels []pb.Label
+		labels []*pb.Label
 		want   bool
 	}{
 		// Captures default to V2: only an explicit `false` holds them on V1.
 		{
 			name:   "capture with no flag",
-			labels: []pb.Label{capture},
+			labels: []*pb.Label{capture},
 			want:   true,
 		},
 		{
 			name:   "capture with enable-runtime-v2=true",
-			labels: []pb.Label{capture, {Name: runtimeV2Flag, Value: "true"}},
+			labels: []*pb.Label{capture, {Name: runtimeV2Flag, Value: "true"}},
 			want:   true,
 		},
 		{
 			name:   "capture with enable-runtime-v2=false",
-			labels: []pb.Label{capture, {Name: runtimeV2Flag, Value: "false"}},
+			labels: []*pb.Label{capture, {Name: runtimeV2Flag, Value: "false"}},
 			want:   false,
 		},
 		{
 			name:   "capture with an unrelated flag",
-			labels: []pb.Label{capture, {Name: labels.FlagPrefix + "some-other-flag", Value: "true"}},
+			labels: []*pb.Label{capture, {Name: labels.FlagPrefix + "some-other-flag", Value: "true"}},
 			want:   true,
 		},
 		// Derivations and materializations remain opt-in.
 		{
 			name:   "derivation with no flag",
-			labels: []pb.Label{derivation},
+			labels: []*pb.Label{derivation},
 			want:   false,
 		},
 		{
 			name:   "derivation with enable-runtime-v2=true",
-			labels: []pb.Label{derivation, {Name: runtimeV2Flag, Value: "true"}},
+			labels: []*pb.Label{derivation, {Name: runtimeV2Flag, Value: "true"}},
 			want:   true,
 		},
 		{
 			name:   "materialization with no flag",
-			labels: []pb.Label{materialization},
+			labels: []*pb.Label{materialization},
 			want:   false,
 		},
 		{
 			name:   "materialization with enable-runtime-v2=true",
-			labels: []pb.Label{materialization, {Name: runtimeV2Flag, Value: "true"}},
+			labels: []*pb.Label{materialization, {Name: runtimeV2Flag, Value: "true"}},
 			want:   true,
 		},
 		{
 			name:   "materialization with enable-runtime-v2=false",
-			labels: []pb.Label{materialization, {Name: runtimeV2Flag, Value: "false"}},
+			labels: []*pb.Label{materialization, {Name: runtimeV2Flag, Value: "false"}},
 			want:   false,
 		},
 		{
 			name:   "missing task type falls back to opt-in",
-			labels: []pb.Label{{Name: labels.TaskName, Value: "task"}},
+			labels: []*pb.Label{{Name: labels.TaskName, Value: "task"}},
 			want:   false,
 		},
 	}

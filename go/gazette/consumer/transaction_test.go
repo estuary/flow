@@ -28,6 +28,7 @@ func TestTxnPriorSyncsThenMinDurElapses(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -121,6 +122,7 @@ func TestTxnMinDurElapsesThenPriorSyncs(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -204,6 +206,7 @@ func TestTxnMaxDurElapsesThenPriorSyncs(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -281,6 +284,7 @@ func TestTxnDoesntStartUntilFirstACK(t *testing.T) {
 		prior = transaction{
 			commitBarrier: client.FinishedOperation(nil),
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -372,6 +376,7 @@ func TestTxnReadChannelDrain(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -440,8 +445,8 @@ func TestIdleTxnUpdatesProgressOnDuplicateACKs(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
-			checkpoint: pc.Checkpoint{
-				Sources: make(map[pb.Journal]pc.Checkpoint_Source),
+			checkpoint: &pc.Checkpoint{
+				Sources: make(map[pb.Journal]*pc.Checkpoint_Source),
 			},
 		}
 		txn = transaction{}
@@ -472,7 +477,7 @@ func TestIdleTxnUpdatesProgressOnDuplicateACKs(t *testing.T) {
 	require.Equal(t, 0, txn.consumedCount) // None read yet.
 
 	// |prior| checkpoint was updated with duplicate offset extent.
-	require.Equal(t, pc.Checkpoint_Source{ReadThrough: aa.Response().Commit.End},
+	require.Equal(t, &pc.Checkpoint_Source{ReadThrough: aa.Response().Commit.End},
 		prior.checkpoint.Sources[sourceA.Name])
 
 	// |prior| commits and ACKs.
@@ -511,6 +516,7 @@ func TestTxnMaxDurWithinDequeueSequence(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}
@@ -582,6 +588,7 @@ func TestAppDeferWithinDequeueSequence(t *testing.T) {
 			commitBarrier: priorCommit,
 			acks:          OpFutures{priorAck: {}},
 			prepareDoneAt: timer.timepoint,
+			checkpoint:    new(pc.Checkpoint),
 		}
 		minDur, maxDur = shard.Spec().MinTxnDuration, shard.Spec().MaxTxnDuration
 		txn            = transaction{}

@@ -114,7 +114,7 @@ func TestSimpleDerive(t *testing.T) {
 	// Start to commit.
 	require.NoError(t, stream.Send(&pd.Request{StartCommit: &pd.Request_StartCommit{
 		RuntimeCheckpoint: &pc.Checkpoint{
-			Sources: map[pb.Journal]pc.Checkpoint_Source{
+			Sources: map[pb.Journal]*pc.Checkpoint_Source{
 				"a/journal": {ReadThrough: 123},
 			},
 		},

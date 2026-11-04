@@ -20,18 +20,18 @@ func TestResolveCases(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
-	var mkRoute = func(i int, ids ...pb.ProcessSpec_ID) (rt pb.Route) {
-		rt = pb.Route{Primary: int32(i)}
+	var mkRoute = func(i int, ids ...*pb.ProcessSpec_ID) (rt *pb.Route) {
+		rt = &pb.Route{Primary: int32(i)}
 		for _, id := range ids {
 			var ep pb.Endpoint
 
-			switch id {
-			case broker.id:
+			switch {
+			case sameProcessID(id, broker.id):
 				ep = broker.srv.Endpoint()
-			case peer.id:
+			case sameProcessID(id, peer.id):
 				ep = peer.Endpoint()
 			default:
 				panic("bad id")
@@ -41,14 +41,14 @@ func TestResolveCases(t *testing.T) {
 		}
 		return
 	}
-	setTestJournal(broker, pb.JournalSpec{Name: "primary/journal", Replication: 2},
+	setTestJournal(broker, &pb.JournalSpec{Name: "primary/journal", Replication: 2},
 		broker.id, peer.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "replica/journal", Replication: 2},
+	setTestJournal(broker, &pb.JournalSpec{Name: "replica/journal", Replication: 2},
 		peer.id, broker.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "no/primary/journal", Replication: 2},
-		pb.ProcessSpec_ID{}, broker.id, peer.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "no/brokers/journal", Replication: 2})
-	setTestJournal(broker, pb.JournalSpec{Name: "peer/only/journal", Replication: 1},
+	setTestJournal(broker, &pb.JournalSpec{Name: "no/primary/journal", Replication: 2},
+		nil, broker.id, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "no/brokers/journal", Replication: 2})
+	setTestJournal(broker, &pb.JournalSpec{Name: "peer/only/journal", Replication: 1},
 		peer.id)
 
 	var resolver = broker.svc.resolver // Less typing.
@@ -115,7 +115,7 @@ func TestResolveCases(t *testing.T) {
 	r, _ = resolver.resolve(ctx, allClaims, "peer/only/journal", resolveOpts{mayProxy: true})
 	require.Equal(t, pb.Status_OK, r.status)
 	// ProcessId is left empty as we could proxy to any of multiple peers.
-	require.Equal(t, pb.ProcessSpec_ID{}, r.Header.ProcessId)
+	require.Nil(t, r.Header.ProcessId)
 	require.Equal(t, mkRoute(0, peer.id), r.Header.Route)
 	require.Nil(t, r.replica)
 
@@ -142,14 +142,14 @@ func TestResolveCases(t *testing.T) {
 	// Subcase 1: We can still resolve for peer journals.
 	r, _ = resolver.resolve(ctx, allClaims, "peer/only/journal", resolveOpts{mayProxy: true})
 	require.Equal(t, pb.Status_OK, r.status)
-	require.Equal(t, pb.ProcessSpec_ID{}, r.Header.ProcessId)
+	require.Nil(t, r.Header.ProcessId)
 	require.Equal(t, mkRoute(0, peer.id), r.Header.Route)
 	require.Nil(t, r.replica)
 
 	// Subcase 2: We use a placeholder ProcessId.
 	r, _ = resolver.resolve(ctx, allClaims, "peer/only/journal", resolveOpts{})
 	require.Equal(t, pb.Status_NOT_JOURNAL_BROKER, r.status)
-	require.Equal(t, pb.ProcessSpec_ID{Zone: "local-BrokerSpec", Suffix: "missing-from-Etcd"}, r.Header.ProcessId)
+	require.Equal(t, &pb.ProcessSpec_ID{Zone: "local-BrokerSpec", Suffix: "missing-from-Etcd"}, r.Header.ProcessId)
 	require.Equal(t, mkRoute(0, peer.id), r.Header.Route)
 
 	broker.cleanup()
@@ -159,10 +159,10 @@ func TestResolverLocalReplicaStopping(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Precondition: journal & replica resolve as per expectation.
 	var r, _ = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{})
@@ -172,7 +172,7 @@ func TestResolverLocalReplicaStopping(t *testing.T) {
 	require.NoError(t, r.replica.ctx.Err())
 
 	// Initially, we're primary for `peer/journal`.
-	setTestJournal(broker, pb.JournalSpec{Name: "peer/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "peer/journal", Replication: 1}, broker.id)
 
 	r, _ = broker.svc.resolver.resolve(ctx, allClaims, "peer/journal", resolveOpts{})
 	require.Equal(t, pb.Status_OK, r.status)
@@ -182,7 +182,7 @@ func TestResolverLocalReplicaStopping(t *testing.T) {
 	var prevReplica = r.replica
 
 	// We're demoted to replica for `peer/journal`.
-	setTestJournal(broker, pb.JournalSpec{Name: "peer/journal", Replication: 1}, peer.id, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "peer/journal", Replication: 1}, peer.id, broker.id)
 
 	r, _ = broker.svc.resolver.resolve(ctx, allClaims, "peer/journal", resolveOpts{})
 	require.Equal(t, pb.Status_OK, r.status)
@@ -191,7 +191,7 @@ func TestResolverLocalReplicaStopping(t *testing.T) {
 	require.False(t, prevReplica == r.replica) // Expect a new replica was created.
 
 	// Peer is wholly responsible for `peer/journal`.
-	setTestJournal(broker, pb.JournalSpec{Name: "peer/journal", Replication: 1}, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "peer/journal", Replication: 1}, peer.id)
 
 	broker.svc.resolver.stopServingLocalReplicas()
 
@@ -209,8 +209,8 @@ func TestResolverLocalReplicaStopping(t *testing.T) {
 	require.Equal(t, peer.id, r.Header.ProcessId)
 
 	// Assign new local & peer journals.
-	setTestJournal(broker, pb.JournalSpec{Name: "new/local/journal", Replication: 1}, broker.id)
-	setTestJournal(broker, pb.JournalSpec{Name: "new/peer/journal", Replication: 1}, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "new/local/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "new/peer/journal", Replication: 1}, peer.id)
 
 	// An attempt for this new local journal still fails.
 	_, err = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{})
@@ -233,7 +233,7 @@ func TestResolverRebuildsOnJournalRecreate(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var id = pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"}
+	var id = &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"}
 	var ks = NewKeySpace("/broker.test")
 	var state = allocator.NewObservedState(ks,
 		allocator.MemberKey(ks, id.Zone, id.Suffix), JournalIsConsistent)
@@ -241,10 +241,10 @@ func TestResolverRebuildsOnJournalRecreate(t *testing.T) {
 
 	SetSharedPersister(fragment.NewPersister(ks))
 
-	var spec = pb.JournalSpec{
+	var spec = &pb.JournalSpec{
 		Name:        "recreate/journal",
 		Replication: 1,
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Length:           1024,
 			RefreshInterval:  time.Second,
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
@@ -332,16 +332,16 @@ func TestResolveFutureRevisionCasesWithProxyHeader(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 
 	// Case: Request a resolution, passing along a proxyHeader fixture which
 	// references a future Etcd Revision. In the background, arrange for that Etcd
 	// update to be delivered.
 
-	var hdr = pb.Header{
+	var hdr = &pb.Header{
 		ProcessId: broker.id,
-		Route: pb.Route{
-			Members:   []pb.ProcessSpec_ID{broker.id},
+		Route: &pb.Route{
+			Members:   []*pb.ProcessSpec_ID{broker.id},
 			Primary:   0,
 			Endpoints: []pb.Endpoint{broker.srv.Endpoint()},
 		},
@@ -350,11 +350,11 @@ func TestResolveFutureRevisionCasesWithProxyHeader(t *testing.T) {
 	hdr.Etcd.Revision += 1
 
 	time.AfterFunc(time.Millisecond, func() {
-		setTestJournal(broker, pb.JournalSpec{Name: "journal/one", Replication: 1}, broker.id)
+		setTestJournal(broker, &pb.JournalSpec{Name: "journal/one", Replication: 1}, broker.id)
 	})
 
 	// Expect the resolution succeeds, despite the journal not yet existing.
-	var r, _ = broker.svc.resolver.resolve(ctx, allClaims, "journal/one", resolveOpts{proxyHeader: &hdr})
+	var r, _ = broker.svc.resolver.resolve(ctx, allClaims, "journal/one", resolveOpts{proxyHeader: hdr})
 	require.Equal(t, pb.Status_OK, r.status)
 	require.Equal(t, hdr, r.Header)
 
@@ -362,7 +362,7 @@ func TestResolveFutureRevisionCasesWithProxyHeader(t *testing.T) {
 	var futureRevision = broker.ks.Header.Revision + 1
 	// Race an update of the journal with resolve(futureRevision).
 	time.AfterFunc(time.Millisecond, func() {
-		setTestJournal(broker, pb.JournalSpec{Name: "journal/two", Replication: 1}, broker.id)
+		setTestJournal(broker, &pb.JournalSpec{Name: "journal/two", Replication: 1}, broker.id)
 	})
 	r, _ = broker.svc.resolver.resolve(ctx, allClaims, "journal/two", resolveOpts{minEtcdRevision: futureRevision})
 	require.Equal(t, pb.Status_OK, r.status)
@@ -381,22 +381,22 @@ func TestResolveProxyHeaderErrorCases(t *testing.T) {
 	var ctx, etcd = context.Background(), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 
-	var proxy = pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "other", Suffix: "id"},
-		Route:     pb.Route{Primary: -1},
+	var proxy = &pb.Header{
+		ProcessId: &pb.ProcessSpec_ID{Zone: "other", Suffix: "id"},
+		Route:     &pb.Route{Primary: -1},
 		Etcd:      pbx.FromEtcdResponseHeader(broker.ks.Header),
 	}
 
 	// Case: proxy header references a broker other than this one.
-	var _, err = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{proxyHeader: &proxy})
+	var _, err = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{proxyHeader: proxy})
 	require.Regexp(t, `request ProcessId doesn't match our own \(zone.*`, err)
 	proxy.ProcessId = broker.id
 
 	// Case: proxy header references a ClusterId other than our own.
 	proxy.Etcd.ClusterId = 8675309
-	_, err = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{proxyHeader: &proxy})
+	_, err = broker.svc.resolver.resolve(ctx, allClaims, "a/journal", resolveOpts{proxyHeader: proxy})
 	require.Regexp(t, `request Etcd ClusterId doesn't match our own \(\d+.*`, err)
 
 	broker.cleanup()
@@ -412,14 +412,14 @@ func TestResolverStoresHandling(t *testing.T) {
 		},
 	})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
 	// Case 1: Create journal with fragment stores
-	var spec = pb.JournalSpec{
+	var spec = &pb.JournalSpec{
 		Name:        "stores/journal",
 		Replication: 2,
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Length:          1024,
 			RefreshInterval: time.Second,
 			Stores:          []pb.FragmentStore{"s3://store1/", "s3://store2/"},
@@ -482,7 +482,7 @@ func TestResolverStoresHandling(t *testing.T) {
 	require.Len(t, replica.stores, 0)
 
 	// Case 6: Create journal with no stores
-	var spec2 = pb.JournalSpec{
+	var spec2 = &pb.JournalSpec{
 		Name:        "no-stores/journal",
 		Replication: 2,
 	}

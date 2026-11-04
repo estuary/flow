@@ -26,8 +26,8 @@ func TestReadStreamingCases(t *testing.T) {
 	defer func(cs int) { chunkSize = cs }(chunkSize)
 	chunkSize = 5
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Grab the spool so we can apply fixtures we'll expect to read.
 	var spool = <-broker.replica("a/journal").spoolCh
@@ -44,9 +44,9 @@ func TestReadStreamingCases(t *testing.T) {
 	require.NoError(t, err)
 
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("foobarbaz")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Header:    broker.header("a/journal"),
 		Offset:    0,
@@ -59,12 +59,12 @@ func TestReadStreamingCases(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  0,
 		Content: []byte("fooba"),
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  5,
 		Content: []byte("rbaz"),
@@ -73,9 +73,9 @@ func TestReadStreamingCases(t *testing.T) {
 	// Commit more content. Expect the committed Fragment metadata is sent,
 	// along with new commit content.
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("bing")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Offset:    9,
 		WriteHead: 13,
@@ -87,7 +87,7 @@ func TestReadStreamingCases(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  9,
 		Content: []byte("bing"),
@@ -101,7 +101,7 @@ func TestReadStreamingCases(t *testing.T) {
 	stream, err = broker.client().Read(ctx, &pb.ReadRequest{Journal: "a/journal", EndOffset: 7})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Header:    broker.header("a/journal"),
 		Offset:    0,
@@ -114,12 +114,12 @@ func TestReadStreamingCases(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  0,
 		Content: []byte("fooba"),
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  5,
 		Content: []byte("rb"),
@@ -137,7 +137,7 @@ func TestReadStreamingCases(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Header:    broker.header("a/journal"),
 		Offset:    0,
@@ -150,16 +150,16 @@ func TestReadStreamingCases(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Offset:  0,
 		Content: []byte("foobarbazbing"),
 	})
 
 	// Commit more content. Expect only the first byte is sent.
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte(".!!!")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Offset:    13,
 		WriteHead: 17,
@@ -171,7 +171,7 @@ func TestReadStreamingCases(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Offset:  13,
 		Content: []byte("."),
 	})
@@ -186,14 +186,14 @@ func TestReadMetadataAndNonBlocking(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Grab the spool so we can apply fixtures we'll expect to read.
 	var spool = <-broker.replica("a/journal").spoolCh
 
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("feedbeef")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 
 	stream, err := broker.client().Read(ctx, &pb.ReadRequest{
 		Journal:      "a/journal;with/meta",
@@ -203,7 +203,7 @@ func TestReadMetadataAndNonBlocking(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Header:    broker.header("a/journal"),
 		Offset:    3,
@@ -216,12 +216,12 @@ func TestReadMetadataAndNonBlocking(t *testing.T) {
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  3,
 		Content: []byte("dbeef"),
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OFFSET_NOT_YET_AVAILABLE,
 		Offset:    8,
 		WriteHead: 8,
@@ -240,9 +240,9 @@ func TestReadMetadataAndNonBlocking(t *testing.T) {
 
 	// Commit more content, unblocking our metadata request.
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("bing")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OK,
 		Header:    broker.header("a/journal"),
 		Offset:    8,
@@ -267,9 +267,9 @@ func TestReadProxyCases(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
 
 	// Case: successfully proxies from peer.
 	var req = pb.ReadRequest{
@@ -289,8 +289,8 @@ func TestReadProxyCases(t *testing.T) {
 	peer.ReadRespCh <- pb.ReadResponse{Offset: 5678}
 	peer.WriteLoopErrCh <- nil // EOF.
 
-	expectReadResponse(t, stream, pb.ReadResponse{Offset: 1234})
-	expectReadResponse(t, stream, pb.ReadResponse{Offset: 5678})
+	expectReadResponse(t, stream, &pb.ReadResponse{Offset: 1234})
+	expectReadResponse(t, stream, &pb.ReadResponse{Offset: 5678})
 	var _, err = stream.Recv() // Broker proxies EOF.
 	require.Equal(t, io.EOF, err)
 
@@ -301,9 +301,9 @@ func TestReadProxyCases(t *testing.T) {
 	}
 	stream, _ = broker.client().Read(ctx, &req)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status: pb.Status_NOT_JOURNAL_BROKER,
-		Header: boxHeaderProcessID(*broker.header("a/journal"), broker.id),
+		Header: boxHeaderProcessID(broker.header("a/journal"), broker.id),
 	})
 	_, err = stream.Recv() // Broker closes.
 	require.Equal(t, io.EOF, err)
@@ -327,7 +327,7 @@ func TestReadProxyCases(t *testing.T) {
 	// Peer reads request, sends one chunk and then blocks.
 	_ = <-peer.ReadReqCh
 	peer.ReadRespCh <- pb.ReadResponse{Offset: 1234}
-	expectReadResponse(t, stream, pb.ReadResponse{Offset: 1234})
+	expectReadResponse(t, stream, &pb.ReadResponse{Offset: 1234})
 
 	// Signal we should stop proxying. Expect we immediately read EOF.
 	close(broker.svc.stopProxyReadsCh)
@@ -356,8 +356,8 @@ func TestReadRemoteFragmentCases(t *testing.T) {
 		},
 	})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	// Resolve, and update the replica index to reflect the remote fragment fixture.
 	broker.replica("a/journal").index.ReplaceRemote(fragment.CoverSet{fragment.Fragment{Fragment: frag}})
@@ -374,20 +374,20 @@ func TestReadRemoteFragmentCases(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:      pb.Status_OK,
 		Header:      broker.header("a/journal"),
 		Offset:      100,
 		WriteHead:   120,
-		Fragment:    &frag,
+		Fragment:    frag,
 		FragmentUrl: "memory://bucket/" + frag.ContentPath(),
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:  pb.Status_OK,
 		Offset:  100,
 		Content: []byte("remote fragment data"),
 	})
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:    pb.Status_OFFSET_NOT_YET_AVAILABLE,
 		Offset:    120,
 		WriteHead: 120,
@@ -406,12 +406,12 @@ func TestReadRemoteFragmentCases(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:      pb.Status_OK,
 		Header:      broker.header("a/journal"),
 		Offset:      100,
 		WriteHead:   120,
-		Fragment:    &frag,
+		Fragment:    frag,
 		FragmentUrl: "memory://bucket/" + frag.ContentPath(),
 	})
 	_, err = stream.Recv() // Broker closes.
@@ -431,12 +431,12 @@ func TestReadRemoteFragmentCases(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	expectReadResponse(t, stream, pb.ReadResponse{
+	expectReadResponse(t, stream, &pb.ReadResponse{
 		Status:      pb.Status_OK,
 		Header:      broker.header("a/journal"),
 		Offset:      95,
 		WriteHead:   120,
-		Fragment:    &frag,
+		Fragment:    frag,
 		FragmentUrl: "memory://bucket/" + frag.ContentPath(),
 	})
 	_, err = stream.Recv()
@@ -449,7 +449,7 @@ func TestReadRequestErrorCases(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 
 	// Case: ReadRequest which fails to validate.
 	var stream, err = broker.client().Read(ctx, &pb.ReadRequest{Journal: "/invalid/journal"})
@@ -459,7 +459,7 @@ func TestReadRequestErrorCases(t *testing.T) {
 	require.EqualError(t, err, `rpc error: code = Unknown desc = Journal: cannot begin with '/' (/invalid/journal)`)
 
 	// Case: Read of a write-only journal.
-	setTestJournal(broker, pb.JournalSpec{Name: "write/only", Replication: 1, Flags: pb.JournalSpec_O_WRONLY}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "write/only", Replication: 1, Flags: pb.JournalSpec_O_WRONLY}, broker.id)
 	stream, err = broker.client().Read(ctx, &pb.ReadRequest{Journal: "write/only"})
 	require.NoError(t, err)
 
@@ -470,7 +470,7 @@ func TestReadRequestErrorCases(t *testing.T) {
 		Header: broker.header("write/only"),
 	}, resp)
 
-	setTestJournal(broker, pb.JournalSpec{Name: "valid/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "valid/journal", Replication: 1}, broker.id)
 
 	// Case: Insufficient claimed capability.
 	stream, err = broker.client().Read(
@@ -511,10 +511,10 @@ func TestReadResponseChunkFitsIn32KB(t *testing.T) {
 
 }
 
-func buildRemoteFragmentFixture(t require.TestingT) (frag pb.Fragment, buf bytes.Buffer) {
+func buildRemoteFragmentFixture(t require.TestingT) (frag *pb.Fragment, buf bytes.Buffer) {
 	const data = "XXXXXremote fragment data"
 
-	frag = pb.Fragment{
+	frag = &pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            95,
 		End:              120,
@@ -532,14 +532,13 @@ func buildRemoteFragmentFixture(t require.TestingT) (frag pb.Fragment, buf bytes
 	return
 }
 
-func boxFragment(f pb.Fragment) *pb.Fragment { return &f }
 func boxLabels(nv ...string) *pb.LabelSet {
 	var l = pb.MustLabelSet(nv...)
-	return &l
+	return l
 }
 
-func expectReadResponse(t require.TestingT, stream pb.Journal_ReadClient, expect pb.ReadResponse) {
+func expectReadResponse(t require.TestingT, stream pb.Journal_ReadClient, expect *pb.ReadResponse) {
 	var resp, err = stream.Recv()
 	require.NoError(t, err)
-	require.Equal(t, expect, *resp)
+	require.Equal(t, expect, resp)
 }

@@ -48,7 +48,7 @@ func NewRandomAuthor() Author {
 
 // Fence returns the journal register which fences journal appends for this Author.
 func (a Author) Fence() *pb.LabelSet {
-	return &pb.LabelSet{Labels: []pb.Label{{
+	return &pb.LabelSet{Labels: []*pb.Label{{
 		Name:  "author",
 		Value: strconv.FormatUint(uint64(a), 32),
 	}}}
@@ -60,7 +60,7 @@ type fnodeState struct {
 	Links map[string]struct{}
 	// Segments is the ordered set of log Segments containing the Fnode's operations.
 	// It's tracked only for the production of FSMHints.
-	Segments []Segment
+	Segments []*Segment
 }
 
 // FSM implements a finite state machine over RecordedOp. In particular FSM
@@ -91,14 +91,14 @@ type FSM struct {
 	Links map[string]Fnode
 
 	// Ordered, non-overlapping segments of log to process.
-	hintedSegments []Segment
+	hintedSegments []*Segment
 	// Ordered Fnodes which are still live at |hintedSegments| completion.
 	hintedFnodes []Fnode
 }
 
 // LiveLogSegments flattens hinted LiveNodes into an ordered list of Fnodes,
 // and the set of recovery log Segments which fully contain them.
-func (m FSMHints) LiveLogSegments() ([]Fnode, SegmentSet, error) {
+func (m *FSMHints) LiveLogSegments() ([]Fnode, SegmentSet, error) {
 	var fnodes []Fnode
 	var set SegmentSet
 
@@ -113,6 +113,7 @@ func (m FSMHints) LiveLogSegments() ([]Fnode, SegmentSet, error) {
 		for _, segment := range n.Segments {
 			// FSMHints defines zeroed Segment.Log as FSMHints.Log.
 			if segment.Log == "" {
+				segment = cloneSegment(segment)
 				segment.Log = m.Log
 			}
 			if err := set.Add(segment); err != nil {
@@ -130,7 +131,7 @@ func (m FSMHints) LiveLogSegments() ([]Fnode, SegmentSet, error) {
 }
 
 // NewFSM returns an FSM which is prepared to apply the provided |hints|.
-func NewFSM(hints FSMHints) (*FSM, error) {
+func NewFSM(hints *FSMHints) (*FSM, error) {
 	if hints.Log == "" {
 		return nil, fmt.Errorf("hinted log not provided")
 	}
@@ -152,7 +153,7 @@ func NewFSM(hints FSMHints) (*FSM, error) {
 
 	if len(set) != 0 {
 		fsm.NextSeqNo, fsm.NextChecksum = set[0].FirstSeqNo, set[0].FirstChecksum
-		fsm.hintedSegments = []Segment(set)
+		fsm.hintedSegments = []*Segment(set)
 	}
 
 	// Flatten hinted properties into |fsm|.
@@ -310,21 +311,22 @@ func (m *FSM) applyProperty(op *Property) error {
 }
 
 // BuildHints constructs FSMHints which enable a future FSM to rebuild this FSM's state.
-func (m *FSM) BuildHints(log pb.Journal) FSMHints {
-	var hints = FSMHints{Log: log}
+func (m *FSM) BuildHints(log pb.Journal) *FSMHints {
+	var hints = &FSMHints{Log: log}
 
 	// Flatten LiveNodes into deep-copied FnodeSegments.
 	for fnode, state := range m.LiveNodes {
-		var segments = append([]Segment(nil), state.Segments...)
+		var segments = make([]*Segment, len(state.Segments))
 
 		// Remove explicit Segment.Logs which overlap with FSMHints.Log.
 		for s := range segments {
+			segments[s] = cloneSegment(state.Segments[s])
 			if segments[s].Log == hints.Log {
 				segments[s].Log = ""
 			}
 		}
 
-		hints.LiveNodes = append(hints.LiveNodes, FnodeSegments{
+		hints.LiveNodes = append(hints.LiveNodes, &FnodeSegments{
 			Fnode:    fnode,
 			Segments: segments,
 		})
@@ -335,7 +337,7 @@ func (m *FSM) BuildHints(log pb.Journal) FSMHints {
 	})
 	// Flatten properties.
 	for path, content := range m.Properties {
-		hints.Properties = append(hints.Properties, Property{Path: path, Content: content})
+		hints.Properties = append(hints.Properties, &Property{Path: path, Content: content})
 	}
 	return hints
 }
@@ -344,13 +346,13 @@ func (m *FSM) hasRemainingHints() bool {
 	return len(m.hintedSegments) != 0 || len(m.hintedFnodes) != 0
 }
 
-func (m *FSM) extendSegments(s []Segment, op *RecordedOp) []Segment {
+func (m *FSM) extendSegments(s []*Segment, op *RecordedOp) []*Segment {
 	if l := len(s) - 1; l >= 0 && s[l].Author == op.Author && s[l].Log == op.Log {
 		s[l].LastSeqNo = op.SeqNo
 		s[l].LastOffset = op.LastOffset
 		return s
 	}
-	return append(s, Segment{
+	return append(s, &Segment{
 		Author:        op.Author,
 		FirstSeqNo:    op.SeqNo,
 		FirstOffset:   op.FirstOffset,

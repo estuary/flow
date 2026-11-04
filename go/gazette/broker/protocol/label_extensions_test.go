@@ -26,9 +26,9 @@ func (s *LabelSuite) TestLabelValidationCases(c *gc.C) {
 	}
 	for _, tc := range cases {
 		if tc.expect == "" {
-			c.Check(Label{Name: tc.name, Value: tc.value}.Validate(), gc.IsNil)
+			c.Check((&Label{Name: tc.name, Value: tc.value}).Validate(), gc.IsNil)
 		} else {
-			c.Check(Label{Name: tc.name, Value: tc.value}.Validate(), gc.ErrorMatches, tc.expect)
+			c.Check((&Label{Name: tc.name, Value: tc.value}).Validate(), gc.ErrorMatches, tc.expect)
 		}
 	}
 
@@ -43,7 +43,7 @@ func (s *LabelSuite) TestLabelValidationCases(c *gc.C) {
 
 func (s *LabelSuite) TestSetValidationCases(c *gc.C) {
 	var set = LabelSet{
-		Labels: []Label{
+		Labels: []*Label{
 			{Name: "bad label", Value: "111"},
 			{Name: "aaa", Value: "444"},
 			{Name: "aaa", Value: "333"},
@@ -80,14 +80,14 @@ func (s *LabelSuite) TestEqualityCases(c *gc.C) {
 	var lhs = MustLabelSet("one", "1", "three", "3")
 	var rhs = MustLabelSet("one", "1", "two:prefix", "pre/")
 
-	c.Check(lhs.Equal(&rhs), gc.Equals, false)
+	c.Check(lhs.Equal(rhs), gc.Equals, false)
 	rhs.AddValue("three", "3")
-	c.Check(lhs.Equal(&rhs), gc.Equals, false)
+	c.Check(lhs.Equal(rhs), gc.Equals, false)
 	lhs.AddValue("two:prefix", "pre/")
-	c.Check(lhs.Equal(&rhs), gc.Equals, true)
+	c.Check(lhs.Equal(rhs), gc.Equals, true)
 
 	c.Check(lhs.Equal(&LabelSet{
-		Labels: []Label{
+		Labels: []*Label{
 			{Name: "one", Value: "1"},
 			{Name: "three", Value: "3"},
 			{Name: "two", Value: "pre/", Prefix: true},
@@ -95,7 +95,7 @@ func (s *LabelSuite) TestEqualityCases(c *gc.C) {
 	}), gc.Equals, true)
 
 	rhs.AddValue("four", "4")
-	c.Check(lhs.Equal(&rhs), gc.Equals, false)
+	c.Check(lhs.Equal(rhs), gc.Equals, false)
 
 	c.Check(lhs.Equal(nil), gc.Equals, false)
 }
@@ -108,14 +108,14 @@ func (s *LabelSuite) TestAssign(c *gc.C) {
 
 	var other = MustLabelSet("one", "", "two", "")
 
-	c.Check(lhs.Equal(&other), gc.Equals, false)
-	lhs.Assign(&other)
-	c.Check(lhs.Equal(&other), gc.Equals, true)
+	c.Check(lhs.Equal(other), gc.Equals, false)
+	lhs.Assign(other)
+	c.Check(lhs.Equal(other), gc.Equals, true)
 }
 
 func (s *LabelSuite) TestValuesOfCases(c *gc.C) {
 	var set = LabelSet{
-		Labels: []Label{
+		Labels: []*Label{
 			{Name: "DDDD", Value: "111"},
 			{Name: "aaa", Value: "222"},
 			{Name: "aaa", Value: "333"},
@@ -150,7 +150,7 @@ func (s *LabelSuite) TestValuesOfCases(c *gc.C) {
 }
 
 func (s *LabelSuite) TestSetAddAndRemove(c *gc.C) {
-	var set LabelSet
+	var set = new(LabelSet)
 	set.AddValue("bb", "3") // Insert empty.
 	set.AddValue("aa", "0") // Insert at beginning.
 	set.AddValue("bb", "1") // Insert in middle.
@@ -186,7 +186,7 @@ func (s *LabelSuite) TestSetAddAndRemove(c *gc.C) {
 	c.Check(set, gc.DeepEquals, MustLabelSet("aa", "8"))
 
 	set.Remove("aa")
-	c.Check(set, gc.DeepEquals, LabelSet{Labels: []Label{}})
+	c.Check(set, gc.DeepEquals, &LabelSet{Labels: []*Label{}})
 }
 
 func (s *LabelSuite) TestUnion(c *gc.C) {
@@ -263,14 +263,14 @@ func (s *LabelSuite) TestSubtraction(c *gc.C) {
 
 func (s *LabelSuite) TestSelectorValidationCases(c *gc.C) {
 	var sel = LabelSelector{
-		Include: LabelSet{
-			Labels: []Label{
+		Include: &LabelSet{
+			Labels: []*Label{
 				{Name: "include", Value: "a-value"},
 				{Name: "prefix-thing", Value: "prefix/", Prefix: true},
 			},
 		},
-		Exclude: LabelSet{
-			Labels: []Label{
+		Exclude: &LabelSet{
+			Labels: []*Label{
 				{Name: "exclude", Value: "other-value"},
 			},
 		},
@@ -300,7 +300,7 @@ func (s *LabelSuite) TestSelectorMatchingCases(c *gc.C) {
 	}
 
 	var cases = []struct {
-		set    LabelSet
+		set    *LabelSet
 		expect bool
 	}{
 		{set: MustLabelSet(), expect: false}, // Not matched.
@@ -372,46 +372,46 @@ func (s *LabelSuite) TestOuterJoin(c *gc.C) {
 func (s *LabelSuite) TestSelectorParsingCases(c *gc.C) {
 	var cases = []struct {
 		s      string
-		expect LabelSelector
+		expect *LabelSelector
 	}{
 		{
 			s:      "foo = bar",
-			expect: LabelSelector{Include: MustLabelSet("foo", "bar")},
+			expect: &LabelSelector{Include: MustLabelSet("foo", "bar")},
 		},
 		{
 			s:      "foo:prefix =bar",
-			expect: LabelSelector{Include: MustLabelSet("foo:prefix", "bar")},
+			expect: &LabelSelector{Include: MustLabelSet("foo:prefix", "bar")},
 		},
 		{
 			s:      "foo != bar",
-			expect: LabelSelector{Exclude: MustLabelSet("foo", "bar")},
+			expect: &LabelSelector{Exclude: MustLabelSet("foo", "bar")},
 		},
 		{
 			s:      "foo ",
-			expect: LabelSelector{Include: MustLabelSet("foo", "")},
+			expect: &LabelSelector{Include: MustLabelSet("foo", "")},
 		},
 		{
 			s:      " !foo",
-			expect: LabelSelector{Exclude: MustLabelSet("foo", "")},
+			expect: &LabelSelector{Exclude: MustLabelSet("foo", "")},
 		},
 		{
 			s:      " foo in (bing, baz,bar)",
-			expect: LabelSelector{Include: MustLabelSet("foo", "bar", "foo", "baz", "foo", "bing")},
+			expect: &LabelSelector{Include: MustLabelSet("foo", "bar", "foo", "baz", "foo", "bing")},
 		},
 		{
 			s:      " foo not in ( pear, apple )",
-			expect: LabelSelector{Exclude: MustLabelSet("foo", "apple", "foo", "pear")},
+			expect: &LabelSelector{Exclude: MustLabelSet("foo", "apple", "foo", "pear")},
 		},
 		{
 			s: "foo==bar, baz !=bing ,apple:prefix in (fruit, banana)",
-			expect: LabelSelector{
+			expect: &LabelSelector{
 				Include: MustLabelSet("apple:prefix", "banana", "apple:prefix", "fruit", "foo", "bar"),
 				Exclude: MustLabelSet("baz", "bing"),
 			},
 		},
 		{
 			s: "!foo,baz,bing:prefix not in (thing-one, thing-2),!bar,",
-			expect: LabelSelector{
+			expect: &LabelSelector{
 				Include: MustLabelSet("baz", ""),
 				Exclude: MustLabelSet("bar", "", "bing:prefix", "thing-2", "bing:prefix", "thing-one", "foo", ""),
 			},
@@ -419,14 +419,14 @@ func (s *LabelSuite) TestSelectorParsingCases(c *gc.C) {
 		// Label values may include '='.
 		{
 			s: "foo = ba=ar, baz=bi=ngo,exc!=who=ops",
-			expect: LabelSelector{
+			expect: &LabelSelector{
 				Include: MustLabelSet("foo", "ba=ar", "baz", "bi=ngo"),
 				Exclude: MustLabelSet("exc", "who=ops"),
 			},
 		},
 		{
 			s: "foo in (bi=ng,ba=ar), exc notin (who=ops,oth=er)",
-			expect: LabelSelector{
+			expect: &LabelSelector{
 				Include: MustLabelSet("foo", "bi=ng", "foo", "ba=ar"),
 				Exclude: MustLabelSet("exc", "who=ops", "exc", "oth=er"),
 			},

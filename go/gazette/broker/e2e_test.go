@@ -16,11 +16,11 @@ func TestE2EAppendAndReplicatedRead(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
-	setTestJournal(broker, pb.JournalSpec{Name: "journal/one", Replication: 2}, broker.id, peer.id)
-	setTestJournal(peer, pb.JournalSpec{Name: "journal/two", Replication: 2}, peer.id, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "journal/one", Replication: 2}, broker.id, peer.id)
+	setTestJournal(peer, &pb.JournalSpec{Name: "journal/two", Replication: 2}, peer.id, broker.id)
 
 	// Ensure each broker is aware of the other's journal.
 	broker.catchUpKeySpace()
@@ -52,8 +52,8 @@ func TestE2EAppendAndReplicatedRead(t *testing.T) {
 	_, err = rTwo.Recv()
 	require.NoError(t, err)
 
-	expectReadResponse(t, rOne, pb.ReadResponse{Content: []byte("hello")})
-	expectReadResponse(t, rTwo, pb.ReadResponse{Content: []byte("world!")})
+	expectReadResponse(t, rOne, &pb.ReadResponse{Content: []byte("hello")})
+	expectReadResponse(t, rTwo, &pb.ReadResponse{Content: []byte("world!")})
 
 	// Cancel together as we have replication pipelines in each direction.
 	broker.tasks.Cancel()
@@ -67,8 +67,8 @@ func TestE2EShutdownWithOngoingAppend(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	// Begin an append which will race broker shutdown. Ideally this would be
@@ -82,7 +82,7 @@ func TestE2EShutdownWithOngoingAppend(t *testing.T) {
 	fsm.onStreamContent(&pb.AppendRequest{}, nil) // Commit intent.
 
 	// Expect the Append resolution is effectively "before" replica cancellation.
-	var expectHeader = *broker.header("a/journal")
+	var expectHeader = broker.header("a/journal")
 	broker.tasks.Cancel()                          // Begin shutdown.
 	broker.svc.resolver.stopServingLocalReplicas() // For good measure (it's okay to run 2x).
 
@@ -108,8 +108,8 @@ func TestE2EShutdownWithOngoingAppendWhichLosesRace(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -135,8 +135,8 @@ func TestE2EReassignmentWithOngoingAppend(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	var fsm = newFSM(broker, ctx, pb.AppendRequest{Journal: "a/journal"})
@@ -145,10 +145,10 @@ func TestE2EReassignmentWithOngoingAppend(t *testing.T) {
 	fsm.onStreamContent(&pb.AppendRequest{}, nil) // Commit intent.
 
 	// Expect the Append is effectively before replica reassignment.
-	var expectHeader = *broker.header("a/journal")
+	var expectHeader = broker.header("a/journal")
 	// Re-assign to another arbitrary broker.
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1},
-		pb.ProcessSpec_ID{Zone: "other", Suffix: "peer"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1},
+		&pb.ProcessSpec_ID{Zone: "other", Suffix: "peer"})
 
 	// Finish Append. Expect it was successful.
 	fsm.onStreamContent(nil, io.EOF) // Commit.
@@ -171,10 +171,10 @@ func TestE2EShutdownWithProxyAppend(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
 
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 2}, broker.id, peer.id)
 	broker.initialFragmentLoad()
 
 	// Start a long-lived appendFSM, which builds and holds the pipeline.
@@ -193,7 +193,7 @@ func TestE2EShutdownWithProxyAppend(t *testing.T) {
 	ensureStreamsAreStarted(t, client)
 
 	// Change the routing for journal/one such that peer is now solely responsible.
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
 	// Notify |broker| to begin shutdown. We still expect all RPCs to complete gracefully.
 	broker.tasks.Cancel()
 	// Wait for |broker| route application / for replica to start shutdown.
@@ -221,7 +221,7 @@ func TestE2EShutdownWithProxyAppend(t *testing.T) {
 
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_OK,
-		Header: *peer.header("a/journal"),
+		Header: peer.header("a/journal"),
 		Commit: &pb.Fragment{
 			Journal:          "a/journal",
 			Begin:            6,
@@ -232,7 +232,7 @@ func TestE2EShutdownWithProxyAppend(t *testing.T) {
 		Registers:   boxLabels(),
 		TotalChunks: 2,
 	}, resp)
-	require.Equal(t, []pb.ProcessSpec_ID{peer.id}, resp.Header.Route.Members)
+	require.Equal(t, []*pb.ProcessSpec_ID{peer.id}, resp.Header.Route.Members)
 
 	require.NoError(t, broker.tasks.Wait())
 	peer.cleanup()
@@ -242,18 +242,18 @@ func TestE2EReplicaReassignedWithOngoingRead(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	applySpoolContentFixture(broker.replica("a/journal"))
 
 	var stream, err = broker.client().Read(ctx, &pb.ReadRequest{Journal: "a/journal", Block: true})
 	require.NoError(t, err)
 	_, _ = stream.Recv() // Read header.
-	expectReadResponse(t, stream, pb.ReadResponse{Content: []byte("content!")})
+	expectReadResponse(t, stream, &pb.ReadResponse{Content: []byte("content!")})
 
 	// Replica is re-assigned.
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1},
-		pb.ProcessSpec_ID{Zone: "other", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1},
+		&pb.ProcessSpec_ID{Zone: "other", Suffix: "broker"})
 
 	// Expect the Read RPC is gracefully closed.
 	resp, err := stream.Recv()
@@ -267,8 +267,8 @@ func TestE2EShutdownWithOngoingRead(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	applySpoolContentFixture(broker.replica("a/journal"))
 
 	var conn, client = newDialedClient(t, broker)
@@ -277,7 +277,7 @@ func TestE2EShutdownWithOngoingRead(t *testing.T) {
 	var stream, err = client.Read(ctx, &pb.ReadRequest{Journal: "a/journal", Block: true})
 	require.NoError(t, err)
 	_, _ = stream.Recv() // Read header.
-	expectReadResponse(t, stream, pb.ReadResponse{Content: []byte("content!")})
+	expectReadResponse(t, stream, &pb.ReadResponse{Content: []byte("content!")})
 
 	broker.tasks.Cancel() // Begin broker shutdown.
 
@@ -294,9 +294,9 @@ func TestE2EShutdownWithProxyRead(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(peer, pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(peer, &pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
 	applySpoolContentFixture(peer.replica("a/journal"))
 
 	// Ensure |broker| is aware of "a/journal" (we only synchronized over the |peer| KeySpace).
@@ -309,7 +309,7 @@ func TestE2EShutdownWithProxyRead(t *testing.T) {
 	require.NoError(t, err)
 	resp, _ := stream.Recv() // Read header from |peer|.
 	require.Equal(t, resp.Header.ProcessId, peer.id)
-	expectReadResponse(t, stream, pb.ReadResponse{Content: []byte("content!")})
+	expectReadResponse(t, stream, &pb.ReadResponse{Content: []byte("content!")})
 
 	broker.tasks.Cancel() // Begin broker shutdown.
 
@@ -326,7 +326,7 @@ func TestE2EShutdownWithProxyRead(t *testing.T) {
 func applySpoolContentFixture(r *replica) {
 	var spool = <-r.spoolCh
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("content!")})
-	spool.MustApply(&pb.ReplicateRequest{Proposal: boxFragment(spool.Next())})
+	spool.MustApply(&pb.ReplicateRequest{Proposal: spool.Next()})
 	r.spoolCh <- spool
 }
 

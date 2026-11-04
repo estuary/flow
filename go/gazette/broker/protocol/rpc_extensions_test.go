@@ -50,7 +50,7 @@ func (s *RPCSuite) TestReadResponseValidationCases(c *gc.C) {
 		Header:      badHeaderFixture(),
 		Offset:      1234,
 		WriteHead:   5678,
-		Fragment:    &frag,
+		Fragment:    frag,
 		FragmentUrl: ":/bad/url",
 	}
 	c.Check(resp.Validate(), gc.ErrorMatches, `Status: invalid status .*`)
@@ -90,7 +90,7 @@ func (s *RPCSuite) TestReadResponseValidationCases(c *gc.C) {
 
 	// Set Content.
 	resp.Content = []byte("foobar")
-	resp.Fragment = &frag
+	resp.Fragment = frag
 	resp.Offset = 5678
 	resp.FragmentUrl = "http://foo"
 	resp.Status = Status_WRONG_ROUTE
@@ -114,8 +114,8 @@ func (s *RPCSuite) TestReadResponseValidationCases(c *gc.C) {
 }
 
 func (s *RPCSuite) TestAppendRequestValidationCases(c *gc.C) {
-	var badLabel = LabelSet{Labels: []Label{{Name: "inv alid"}}}
-	var goodLabel = LabelSet{Labels: []Label{{Name: "valid"}}}
+	var badLabel = &LabelSet{Labels: []*Label{{Name: "inv alid"}}}
+	var goodLabel = &LabelSet{Labels: []*Label{{Name: "valid"}}}
 
 	var req = AppendRequest{
 		Header:            badHeaderFixture(),
@@ -124,8 +124,8 @@ func (s *RPCSuite) TestAppendRequestValidationCases(c *gc.C) {
 		Offset:            -1,
 		Content:           []byte("foo"),
 		CheckRegisters:    &LabelSelector{Include: badLabel},
-		UnionRegisters:    &badLabel,
-		SubtractRegisters: &badLabel,
+		UnionRegisters:    badLabel,
+		SubtractRegisters: badLabel,
 		Suspend:           12345,
 	}
 
@@ -140,9 +140,9 @@ func (s *RPCSuite) TestAppendRequestValidationCases(c *gc.C) {
 	c.Check(req.Validate(), gc.ErrorMatches, `CheckRegisters.Include.Labels\[0\].Name: not a valid token \(inv alid\)`)
 	req.CheckRegisters.Include = goodLabel
 	c.Check(req.Validate(), gc.ErrorMatches, `UnionRegisters.Labels\[0\].Name: not a valid token \(inv alid\)`)
-	req.UnionRegisters = &goodLabel
+	req.UnionRegisters = goodLabel
 	c.Check(req.Validate(), gc.ErrorMatches, `SubtractRegisters.Labels\[0\].Name: not a valid token \(inv alid\)`)
-	req.SubtractRegisters = &goodLabel
+	req.SubtractRegisters = goodLabel
 	c.Check(req.Validate(), gc.ErrorMatches, `Suspend: invalid Suspend variant \(12345\)`)
 	req.Suspend = AppendRequest_SUSPEND_NOW
 
@@ -176,7 +176,7 @@ func (s *RPCSuite) TestAppendRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestAppendResponseValidationCases(c *gc.C) {
 	var resp = AppendResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
+		Header: badHeaderFixture(),
 	}
 
 	c.Check(resp.Validate(), gc.ErrorMatches, `Status: invalid status .*`)
@@ -186,7 +186,7 @@ func (s *RPCSuite) TestAppendResponseValidationCases(c *gc.C) {
 	c.Check(resp.Validate(), gc.ErrorMatches, `expected Commit`)
 	resp.Commit = &Fragment{Journal: "/bad/name", CompressionCodec: CompressionCodec_NONE}
 	c.Check(resp.Validate(), gc.ErrorMatches, `expected Registers`)
-	resp.Registers = &LabelSet{Labels: []Label{{Name: "in valid"}}}
+	resp.Registers = &LabelSet{Labels: []*Label{{Name: "in valid"}}}
 	c.Check(resp.Validate(), gc.ErrorMatches, `Commit.Journal: cannot begin with '/' \(/bad/name\)`)
 	resp.Commit.Journal = "good/name"
 	c.Check(resp.Validate(), gc.ErrorMatches, `Registers.Labels\[0\].Name: not a valid token \(in valid\)`)
@@ -212,7 +212,7 @@ func (s *RPCSuite) TestReplicateRequestValidationCases(c *gc.C) {
 	req.Proposal.Journal = "journal"
 	// TODO(johnny): Re-enable when Registers are required, post v0.83.
 	// c.Check(req.Validate(), gc.ErrorMatches, `expected Registers with Proposal`)
-	req.Registers = &LabelSet{Labels: []Label{{Name: "in valid"}}}
+	req.Registers = &LabelSet{Labels: []*Label{{Name: "in valid"}}}
 	c.Check(req.Validate(), gc.ErrorMatches, `Registers.Labels\[0\].Name: not a valid token \(in valid\)`)
 	req.Registers.Labels[0].Name = "valid"
 	c.Check(req.Validate(), gc.ErrorMatches, `unexpected Content with Proposal \(len 3\)`)
@@ -281,7 +281,7 @@ func (s *RPCSuite) TestReplicateResponseValidationCases(c *gc.C) {
 	c.Check(resp.Validate(), gc.ErrorMatches, `Fragment.Journal: cannot begin with '/' \(/bad/name\)`)
 	frag.Journal = "journal"
 	c.Check(resp.Validate(), gc.ErrorMatches, `expected Registers`)
-	resp.Registers = &LabelSet{Labels: []Label{{Name: "in valid"}}}
+	resp.Registers = &LabelSet{Labels: []*Label{{Name: "in valid"}}}
 	c.Check(resp.Validate(), gc.ErrorMatches, `Registers.Labels\[0\].Name: not a valid token \(in valid\)`)
 	resp.Registers.Labels[0].Name = "valid"
 
@@ -289,13 +289,16 @@ func (s *RPCSuite) TestReplicateResponseValidationCases(c *gc.C) {
 }
 
 func (s *RPCSuite) TestListRequestValidationCases(c *gc.C) {
+	// An omitted Selector matches all journals.
+	c.Check((&ListRequest{}).Validate(), gc.IsNil)
+
 	var req = ListRequest{
-		Selector: LabelSelector{
-			Include: LabelSet{Labels: []Label{
+		Selector: &LabelSelector{
+			Include: &LabelSet{Labels: []*Label{
 				{Name: "a invalid name", Value: "foo"},
 				{Name: "prefix", Value: "no/trailing/slash"},
 			}},
-			Exclude: LabelSet{Labels: []Label{
+			Exclude: &LabelSet{Labels: []*Label{
 				{Name: "bar", Value: "baz"},
 				{Name: "prefix", Value: "no/trailing/slash"},
 			}},
@@ -317,21 +320,21 @@ func (s *RPCSuite) TestListRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestListResponseValidationCases(c *gc.C) {
 	var resp = ListResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
-		Journals: []ListResponse_Journal{
+		Header: badHeaderFixture(),
+		Journals: []*ListResponse_Journal{
 			{
 				ModRevision: 0,
-				Spec: JournalSpec{
+				Spec: &JournalSpec{
 					Name:        "a/journal invalid name",
 					Replication: 1,
-					Fragment: JournalSpec_Fragment{
+					Fragment: &JournalSpec_Fragment{
 						Length:           1024,
 						CompressionCodec: CompressionCodec_NONE,
 						RefreshInterval:  time.Minute,
 						Retention:        time.Hour,
 					},
 				},
-				Route: Route{Primary: 0},
+				Route: &Route{Primary: 0},
 			},
 		},
 	}
@@ -352,7 +355,7 @@ func (s *RPCSuite) TestListResponseValidationCases(c *gc.C) {
 
 func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 	var req = ApplyRequest{
-		Changes: []ApplyRequest_Change{
+		Changes: []*ApplyRequest_Change{
 			{
 				ExpectModRevision: -2,
 				Upsert:            &JournalSpec{Name: "a/journal"},
@@ -375,7 +378,7 @@ func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 	req.Changes[0].Upsert = &JournalSpec{
 		Name:        "a/journal",
 		Replication: 1,
-		Fragment: JournalSpec_Fragment{
+		Fragment: &JournalSpec_Fragment{
 			Length:           1024,
 			CompressionCodec: CompressionCodec_NONE,
 			RefreshInterval:  time.Minute,
@@ -397,7 +400,7 @@ func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestApplyResponseValidationCases(c *gc.C) {
 	var resp = ApplyResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
+		Header: badHeaderFixture(),
 	}
 
 	c.Check(resp.Validate(), gc.ErrorMatches, `Status: invalid status \(9101\)`)
@@ -440,10 +443,10 @@ func (s *RPCSuite) TestFragmentsRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestFragmentsResponseValidationCases(c *gc.C) {
 	var resp = FragmentsResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
-		Fragments: []FragmentsResponse__Fragment{
+		Header: badHeaderFixture(),
+		Fragments: []*FragmentsResponse__Fragment{
 			{
-				Spec:      Fragment{Journal: "in valid", CompressionCodec: CompressionCodec_NONE},
+				Spec:      &Fragment{Journal: "in valid", CompressionCodec: CompressionCodec_NONE},
 				SignedUrl: ":gar: :bage:",
 			},
 		},
@@ -504,9 +507,9 @@ func (s *RPCSuite) TestFragmentStoreHealthRequestValidationCases(c *gc.C) {
 
 func badHeaderFixture() *Header {
 	return &Header{
-		ProcessId: ProcessSpec_ID{Zone: "zone", Suffix: "name"},
-		Route:     Route{Primary: 0, Members: []ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
-		Etcd: Header_Etcd{
+		ProcessId: &ProcessSpec_ID{Zone: "zone", Suffix: "name"},
+		Route:     &Route{Primary: 0, Members: []*ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
+		Etcd: &Header_Etcd{
 			ClusterId: 0, // ClusterId is invalid, but easily fixed up.
 			MemberId:  34,
 			Revision:  56,

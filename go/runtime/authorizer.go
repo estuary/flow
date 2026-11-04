@@ -81,17 +81,17 @@ func (v *authCacheValue) apply(ctx context.Context, key authCacheKey) (context.C
 	// route discovery. If it doesn't, then inject the advertised default service
 	// address of the resolved data-plane.
 	if route, _, ok := pb.GetDispatchRoute(ctx); !ok || len(route.Members) == 0 {
-		ctx = pb.WithDispatchRoute(ctx, pb.Route{
-			Members:   []pb.ProcessSpec_ID{{Zone: "", Suffix: string(v.address)}},
+		ctx = pb.WithDispatchRoute(ctx, &pb.Route{
+			Members:   []*pb.ProcessSpec_ID{{Zone: "", Suffix: string(v.address)}},
 			Primary:   0,
 			Endpoints: []pb.Endpoint{pb.Endpoint(v.address)},
-		}, pb.ProcessSpec_ID{})
+		}, &pb.ProcessSpec_ID{})
 	}
 	return metadata.AppendToOutgoingContext(ctx, "authorization", v.token), nil
 }
 
 func (a *controlPlaneAuthorizer) Authorize(ctx context.Context, claims pb.Claims, exp time.Duration) (context.Context, error) {
-	var name = claims.Selector.Include.ValueOf("name")
+	var name = claims.Selector.GetInclude().ValueOf("name")
 
 	// Authorizations to shard recovery logs are self-signed.
 	if strings.HasPrefix(name, "recovery/") {
@@ -135,14 +135,9 @@ func (a *controlPlaneAuthorizer) Authorize(ctx context.Context, claims pb.Claims
 	claims.IssuedAt = &jwt.NumericDate{Time: now}
 	claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(exp))
 
-	// Go's `json` encoding is incorrect with respect to canonical
-	// protobuf JSON encoding. This patches the encoding so it's conformant
-	// (explicit `null` is not allowed).
-	if claims.Selector.Include.Labels == nil {
-		claims.Selector.Include.Labels = []pb.Label{}
-	}
-	if claims.Selector.Exclude.Labels == nil {
-		claims.Selector.Exclude.Labels = []pb.Label{}
+	// Encode an omitted Selector as an empty one, rather than `null`.
+	if claims.Selector == nil {
+		claims.Selector = new(pb.LabelSelector)
 	}
 
 	// Attempt to fetch an authorization token from the control plane.

@@ -56,7 +56,7 @@ func (cmd cmdShardsSplit) execute(ctx context.Context) error {
 
 	// List the identified shard.
 	shardsList, err := consumer.ListShards(ctx, sc, &pc.ListRequest{
-		Selector: pf.LabelSelector{Include: pb.MustLabelSet("id", cmd.Shard)},
+		Selector: &pf.LabelSelector{Include: pb.MustLabelSet("id", cmd.Shard)},
 	})
 	if err != nil {
 		return err
@@ -67,14 +67,14 @@ func (cmd cmdShardsSplit) execute(ctx context.Context) error {
 
 	// List the shard's recovery log.
 	logsList, err := client.ListAllJournals(ctx, rjc, pb.ListRequest{
-		Selector: pf.LabelSelector{Include: pb.MustLabelSet("name", shardSpec.RecoveryLog().String())},
+		Selector: &pf.LabelSelector{Include: pb.MustLabelSet("name", shardSpec.RecoveryLog().String())},
 	})
 	if err != nil {
 		return err
 	}
 
 	// Load the task definition from the shard build label.
-	labeling, err := labels.ParseShardLabels(shardSpec.LabelSet)
+	labeling, err := labels.ParseShardLabels(&shardSpec.LabelSet)
 	if err != nil {
 		return err
 	}

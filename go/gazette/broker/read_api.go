@@ -43,15 +43,15 @@ func (svc *Service) Read(claims pb.Claims, req *pb.ReadRequest, stream pb.Journa
 	if err != nil {
 		return err
 	} else if resolved.status != pb.Status_OK {
-		return stream.Send(&pb.ReadResponse{Status: resolved.status, Header: &resolved.Header})
+		return stream.Send(&pb.ReadResponse{Status: resolved.status, Header: resolved.Header})
 	} else if !resolved.journalSpec.Flags.MayRead() {
-		return stream.Send(&pb.ReadResponse{Status: pb.Status_NOT_ALLOWED, Header: &resolved.Header})
-	} else if resolved.ProcessId != resolved.localID {
-		req.Header = &resolved.Header // Attach resolved Header to |req|, which we'll forward.
+		return stream.Send(&pb.ReadResponse{Status: pb.Status_NOT_ALLOWED, Header: resolved.Header})
+	} else if !sameProcessID(resolved.ProcessId, resolved.localID) {
+		req.Header = resolved.Header // Attach resolved Header to |req|, which we'll forward.
 		return proxyRead(stream, req, svc.jc, svc.stopProxyReadsCh)
 	}
 
-	return pb.SuppressCancellationError(serveRead(stream, req, &resolved.Header, resolved.replica.index))
+	return pb.SuppressCancellationError(serveRead(stream, req, resolved.Header, resolved.replica.index))
 }
 
 // proxyRead forwards a ReadRequest to a resolved peer broker.
@@ -148,7 +148,7 @@ func serveRead(stream grpc.ServerStream, req *pb.ReadRequest, hdr *pb.Header, in
 			reader = io.NopCloser(io.NewSectionReader(
 				file, req.Offset-resp.Fragment.Begin, resp.Fragment.End-req.Offset))
 		} else {
-			if reader, err = fragment.Open(ctx, *resp.Fragment); err != nil {
+			if reader, err = fragment.Open(ctx, resp.Fragment); err != nil {
 				return err
 			} else if reader, err = client.NewFragmentReader(reader, *resp.Fragment, req.Offset); err != nil {
 				return err

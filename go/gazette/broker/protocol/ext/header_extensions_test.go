@@ -43,8 +43,8 @@ func (s *HeaderSuite) TestUnroutedHeader(c *gc.C) {
 		},
 	}
 	c.Check(NewUnroutedHeader(fixture), gc.DeepEquals, pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "zone", Suffix: "suffix"},
-		Route:     pb.Route{Primary: -1},
+		ProcessId: &pb.ProcessSpec_ID{Zone: "zone", Suffix: "suffix"},
+		Route:     &pb.Route{Primary: -1},
 		Etcd:      FromEtcdResponseHeader(etcd),
 	})
 }

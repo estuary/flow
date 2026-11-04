@@ -303,12 +303,12 @@ func (m *ListRequest) Validate() error {
 	if err := m.Selector.Validate(); err != nil {
 		return ExtendContext(err, "Selector")
 	}
-	for _, v := range m.Selector.Include.ValuesOf("prefix") {
+	for _, v := range m.Selector.GetInclude().ValuesOf("prefix") {
 		if !strings.HasSuffix(v, "/") {
 			return NewValidationError("Selector.Include.Labels[\"prefix\"]: expected trailing '/' (%+v)", v)
 		}
 	}
-	for _, v := range m.Selector.Exclude.ValuesOf("prefix") {
+	for _, v := range m.Selector.GetExclude().ValuesOf("prefix") {
 		if !strings.HasSuffix(v, "/") {
 			return NewValidationError("Selector.Exclude.Labels[\"prefix\"]: expected trailing '/' (%+v)", v)
 		}

@@ -111,25 +111,25 @@ func newResolvedSNI(parsed parsedSNI, shard *pc.ShardSpec) resolvedSNI {
 	}
 }
 
-func listShards(ctx context.Context, shards pc.ShardClient, parsed parsedSNI, shardIDPrefix string) ([]pc.ListResponse_Shard, error) {
-	var include = []pb.Label{
+func listShards(ctx context.Context, shards pc.ShardClient, parsed parsedSNI, shardIDPrefix string) ([]*pc.ListResponse_Shard, error) {
+	var include = []*pb.Label{
 		{Name: labels.ExposePort, Value: parsed.port},
 		{Name: labels.Hostname, Value: parsed.hostname},
 	}
 	if parsed.keyBegin != "" {
-		include = append(include, pb.Label{Name: labels.KeyBegin, Value: parsed.keyBegin})
+		include = append(include, &pb.Label{Name: labels.KeyBegin, Value: parsed.keyBegin})
 	}
 	if parsed.rClockBegin != "" {
-		include = append(include, pb.Label{Name: labels.RClockBegin, Value: parsed.rClockBegin})
+		include = append(include, &pb.Label{Name: labels.RClockBegin, Value: parsed.rClockBegin})
 	}
 	if shardIDPrefix != "" {
-		include = append(include, pb.Label{Name: "id", Value: shardIDPrefix, Prefix: true})
+		include = append(include, &pb.Label{Name: "id", Value: shardIDPrefix, Prefix: true})
 	}
 
 	var resp, err = shards.List(
 		pb.WithDispatchDefault(ctx),
 		&pc.ListRequest{
-			Selector: pb.LabelSelector{Include: pb.LabelSet{Labels: include}},
+			Selector: &pb.LabelSelector{Include: &pb.LabelSet{Labels: include}},
 		},
 	)
 	if err == nil && resp.Status != pc.Status_OK {

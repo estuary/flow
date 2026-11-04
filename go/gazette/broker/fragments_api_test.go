@@ -17,7 +17,7 @@ func TestFragmentsResolutionCases(t *testing.T) {
 	var ctx, etcd = pb.WithDispatchDefault(context.Background()), etcdtest.TestClient()
 	defer etcdtest.Cleanup()
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 	var fragments = buildFragmentsFixture()
 
 	// Case: Resolution error.
@@ -27,23 +27,23 @@ func TestFragmentsResolutionCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.FragmentsResponse{
 		Status: pb.Status_JOURNAL_NOT_FOUND,
-		Header: *broker.header("a/missing/journal"),
+		Header: broker.header("a/missing/journal"),
 	}, resp)
 
 	// Case: Read from a write only journal.
-	setTestJournal(broker, pb.JournalSpec{Name: "write/only", Replication: 1, Flags: pb.JournalSpec_O_WRONLY}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "write/only", Replication: 1, Flags: pb.JournalSpec_O_WRONLY}, broker.id)
 	resp, err = broker.client().ListFragments(ctx, &pb.FragmentsRequest{
 		Journal: "write/only",
 	})
 	require.NoError(t, err)
 	require.Equal(t, &pb.FragmentsResponse{
 		Status: pb.Status_NOT_ALLOWED,
-		Header: *broker.header("write/only"),
+		Header: broker.header("write/only"),
 	}, resp)
 
 	// Case: Proxy request to peer.
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "proxy/journal", Replication: 1}, peer.id)
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "proxy/journal", Replication: 1}, peer.id)
 	var proxyHeader = broker.header("proxy/journal")
 
 	peer.ListFragmentsFunc = func(ctx context.Context, req *pb.FragmentsRequest) (*pb.FragmentsResponse, error) {
@@ -58,7 +58,7 @@ func TestFragmentsResolutionCases(t *testing.T) {
 		}, req)
 		return &pb.FragmentsResponse{
 			Status:        pb.Status_OK,
-			Header:        *proxyHeader,
+			Header:        proxyHeader,
 			Fragments:     fragments,
 			NextPageToken: fragments[5].Spec.End,
 		}, nil
@@ -68,7 +68,7 @@ func TestFragmentsResolutionCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.FragmentsResponse{
 		Status:        pb.Status_OK,
-		Header:        *proxyHeader,
+		Header:        proxyHeader,
 		Fragments:     fragments,
 		NextPageToken: fragments[5].Spec.End,
 	}, resp)
@@ -104,12 +104,12 @@ func TestFragmentsListCases(t *testing.T) {
 		},
 	})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 
 	var fragments = buildFragmentsFixture()
 	var oneSec = time.Second
-	var expectHeader = *broker.header("a/journal")
+	var expectHeader = broker.header("a/journal")
 
 	// Case: Request validation error.
 	var _, err = broker.client().ListFragments(ctx, &pb.FragmentsRequest{
@@ -148,8 +148,8 @@ func TestFragmentsListCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.FragmentsResponse{
 		Status: pb.Status_OK,
-		Header: *broker.header("a/journal"),
-		Fragments: []pb.FragmentsResponse__Fragment{
+		Header: broker.header("a/journal"),
+		Fragments: []*pb.FragmentsResponse__Fragment{
 			fragments[1],
 			fragments[3],
 		},
@@ -241,10 +241,10 @@ func TestFragmentsListCases(t *testing.T) {
 }
 
 // return a fixture which can be modified as needed over the course of a test.
-var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
-	return []pb.FragmentsResponse__Fragment{
+var buildFragmentsFixture = func() []*pb.FragmentsResponse__Fragment {
+	return []*pb.FragmentsResponse__Fragment{
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            0,
 				End:              40,
@@ -255,7 +255,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 			SignedUrl: "memory://one/a/journal/0000000000000000-0000000000000028-0000000000000000000000000000000000000000.raw",
 		},
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            40,
 				End:              110,
@@ -266,7 +266,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 			SignedUrl: "memory://one/a/journal/0000000000000028-000000000000006e-0000000000000000000000000000000000000000.raw",
 		},
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            99,
 				End:              130,
@@ -277,7 +277,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 			SignedUrl: "memory://one/a/journal/0000000000000063-0000000000000082-0000000000000000000000000000000000000000.raw",
 		},
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            131,
 				End:              318,
@@ -288,7 +288,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 			SignedUrl: "memory://one/a/journal/0000000000000083-000000000000013e-0000000000000000000000000000000000000000.raw",
 		},
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal:          "a/journal",
 				Begin:            319,
 				End:              400,
@@ -299,7 +299,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 			SignedUrl: "memory://one/a/journal/000000000000013f-0000000000000190-0000000000000000000000000000000000000000.raw",
 		},
 		{
-			Spec: pb.Fragment{
+			Spec: &pb.Fragment{
 				Journal: "a/journal",
 				Begin:   380,
 				End:     600,
@@ -308,7 +308,7 @@ var buildFragmentsFixture = func() []pb.FragmentsResponse__Fragment {
 	}
 }
 
-func buildFragmentSet(fragments []pb.FragmentsResponse__Fragment) fragment.CoverSet {
+func buildFragmentSet(fragments []*pb.FragmentsResponse__Fragment) fragment.CoverSet {
 	var set = fragment.CoverSet{}
 	for _, f := range fragments {
 		set, _ = set.Add(fragment.Fragment{Fragment: f.Spec})

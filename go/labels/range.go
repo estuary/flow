@@ -9,7 +9,7 @@ import (
 
 // EncodeRange encodes the RangeSpec into the given LabelSet,
 // which is then returned.
-func EncodeRange(range_ pf.RangeSpec, set pf.LabelSet) pf.LabelSet {
+func EncodeRange(range_ pf.RangeSpec, set *pf.LabelSet) *pf.LabelSet {
 	set = EncodeHexU32Label(KeyBegin, range_.KeyBegin, set)
 	set = EncodeHexU32Label(KeyEnd, range_.KeyEnd, set)
 	set = EncodeHexU32Label(RClockBegin, range_.RClockBegin, set)
@@ -18,7 +18,7 @@ func EncodeRange(range_ pf.RangeSpec, set pf.LabelSet) pf.LabelSet {
 }
 
 // ParseRangeSpec extracts a RangeSpec from its associated labels.
-func ParseRangeSpec(set pf.LabelSet) (pf.RangeSpec, error) {
+func ParseRangeSpec(set *pf.LabelSet) (pf.RangeSpec, error) {
 	if kb, err := ParseHexU32Label(KeyBegin, set); err != nil {
 		return pf.RangeSpec{}, err
 	} else if ke, err := ParseHexU32Label(KeyEnd, set); err != nil {
@@ -39,7 +39,7 @@ func ParseRangeSpec(set pf.LabelSet) (pf.RangeSpec, error) {
 }
 
 // MustParseRangeSpec parses a RangeSpec from the labels, and panics on an error.
-func MustParseRangeSpec(set pf.LabelSet) pf.RangeSpec {
+func MustParseRangeSpec(set *pf.LabelSet) pf.RangeSpec {
 	if s, err := ParseRangeSpec(set); err != nil {
 		panic(err)
 	} else {
@@ -49,14 +49,14 @@ func MustParseRangeSpec(set pf.LabelSet) pf.RangeSpec {
 
 // EncodeHexU32Label encodes label |name| as a hex-encoded uint32
 // |value| into the provided |LabelSet|, which is returned.
-func EncodeHexU32Label(name string, value uint32, set pf.LabelSet) pf.LabelSet {
+func EncodeHexU32Label(name string, value uint32, set *pf.LabelSet) *pf.LabelSet {
 	set.SetValue(name, fmt.Sprintf("%08x", value))
 	return set
 }
 
 // ParseHexU32Label parses label |name|, a hex-encoded uint32, from the LabelSet.
 // It returns an error if the label value is malformed.
-func ParseHexU32Label(name string, set pf.LabelSet) (uint32, error) {
+func ParseHexU32Label(name string, set *pf.LabelSet) (uint32, error) {
 	if l, err := ExpectOne(set, name); err != nil {
 		return 0, err
 	} else if len(l) != 8 {

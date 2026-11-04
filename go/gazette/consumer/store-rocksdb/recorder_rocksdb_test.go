@@ -188,7 +188,7 @@ func TestSyncFailsWhenRecorderIsFenced(t *testing.T) {
 	replica.checkRegisters = true
 	defer replica.teardown()
 
-	replica.startReading(recoverylog.FSMHints{Log: aRecoveryLog})
+	replica.startReading(&recoverylog.FSMHints{Log: aRecoveryLog})
 	replica.makeLive("")
 	replica.put("key one", "value one")
 
@@ -220,7 +220,7 @@ func TestSyncFailsWhenRecorderIsCancelled(t *testing.T) {
 	replica.checkRegisters = true
 	defer replica.teardown()
 
-	replica.startReading(recoverylog.FSMHints{Log: aRecoveryLog})
+	replica.startReading(&recoverylog.FSMHints{Log: aRecoveryLog})
 	replica.makeLive("")
 	replica.put("key one", "value one")
 
@@ -278,7 +278,7 @@ func TestPlayThenCancel(t *testing.T) {
 	var deadlineCtx, cancel = context.WithDeadline(context.Background(), time.Now().Add(time.Millisecond*10))
 	defer cancel()
 	// Blocks until |ctx| is cancelled.
-	var err = r.player.Play(deadlineCtx, recoverylog.FSMHints{Log: aRecoveryLog}, r.tmpdir, bk)
+	var err = r.player.Play(deadlineCtx, &recoverylog.FSMHints{Log: aRecoveryLog}, r.tmpdir, bk)
 	require.Equal(t, context.DeadlineExceeded, errors.Cause(err))
 
 	r.player.FinishAtWriteHead() // A raced call to FinishAtWriteHead doesn't block.
@@ -300,7 +300,7 @@ func TestCancelThenPlay(t *testing.T) {
 	var cancelCtx, cancelFn = context.WithCancel(context.Background())
 	cancelFn()
 
-	require.EqualError(t, r.player.Play(cancelCtx, recoverylog.FSMHints{Log: aRecoveryLog}, r.tmpdir, bk),
+	require.EqualError(t, r.player.Play(cancelCtx, &recoverylog.FSMHints{Log: aRecoveryLog}, r.tmpdir, bk),
 		`playerReader.peek: context canceled`)
 
 	<-r.player.Done()
@@ -343,14 +343,14 @@ func newTestReplica(t require.TestingT, client client.AsyncJournalClient) *testR
 	return r
 }
 
-func (r *testReplica) startReading(hints recoverylog.FSMHints) {
+func (r *testReplica) startReading(hints *recoverylog.FSMHints) {
 	go func() {
 		require.NoError(r.t, r.player.Play(context.Background(), hints, r.tmpdir, r.client))
 	}()
 }
 
 func (r *testReplica) startWriting(log pb.Journal) {
-	var fsm, err = recoverylog.NewFSM(recoverylog.FSMHints{Log: log})
+	var fsm, err = recoverylog.NewFSM(&recoverylog.FSMHints{Log: log})
 	require.NoError(r.t, err)
 	r.initDB(log, fsm)
 }
@@ -425,8 +425,8 @@ func newBrokerAndLog(t require.TestingT) (client.AsyncJournalClient, func()) {
 	var broker = brokertest.NewBroker(t, etcd, "local", "broker")
 
 	brokertest.CreateJournals(t, broker,
-		brokertest.Journal(pb.JournalSpec{Name: aRecoveryLog}),
-		brokertest.Journal(pb.JournalSpec{Name: otherRecoveryLog}))
+		brokertest.Journal(&pb.JournalSpec{Name: aRecoveryLog}),
+		brokertest.Journal(&pb.JournalSpec{Name: otherRecoveryLog}))
 
 	var rjc = pb.NewRoutedJournalClient(broker.Client(), pb.NoopDispatchRouter{})
 	var as = client.NewAppendService(context.Background(), rjc)

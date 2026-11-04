@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/broker/stores"
+	"github.com/gogo/protobuf/proto"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/net/trace"
 )
@@ -89,11 +90,10 @@ func (fi *Index) Query(ctx context.Context, req *pb.ReadRequest) (*pb.ReadRespon
 			// We found a covering fragment.
 			resp.Status = pb.Status_OK
 			resp.WriteHead = fi.set.EndOffset()
-			resp.Fragment = new(pb.Fragment)
-			*resp.Fragment = fi.set[ind].Fragment
+			resp.Fragment = proto.Clone(fi.set[ind].Fragment).(*pb.Fragment)
 
 			if resp.Fragment.BackingStore != "" && resp.Fragment.ModTime != 0 {
-				resp.FragmentUrl, err = SignGetURL(*resp.Fragment, time.Minute)
+				resp.FragmentUrl, err = SignGetURL(resp.Fragment, time.Minute)
 			}
 			addTrace(ctx, "Index.Query(%s) => %s, localFile: %t", req, resp, fi.set[ind].File != nil)
 			return resp, fi.set[ind].File, err
@@ -239,7 +239,7 @@ func WalkAllStores(ctx context.Context, name pb.Journal, allStores []pb.Fragment
 					"modTime": modTime,
 				}).Warn("failed to parse fragment")
 			} else if frag.Journal != name {
-				return fmt.Errorf("fragment %s is not of expected journal %s", &frag, name)
+				return fmt.Errorf("fragment %s is not of expected journal %s", frag, name)
 			} else {
 				frag.ModTime = modTime.Unix()
 				frag.BackingStore = fs

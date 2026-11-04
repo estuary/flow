@@ -9,7 +9,7 @@ type RouteSuite struct{}
 func (s *RouteSuite) TestValidationCases(c *gc.C) {
 	var rt = Route{
 		Primary: -1,
-		Members: []ProcessSpec_ID{
+		Members: []*ProcessSpec_ID{
 			{Zone: "zone-a", Suffix: "member-1"},
 			{Zone: "zone-a", Suffix: "member-3"},
 			{Zone: "zone-b", Suffix: "member-2"},
@@ -23,7 +23,7 @@ func (s *RouteSuite) TestValidationCases(c *gc.C) {
 	rt.Members[0].Zone = "zone-a"
 
 	rt.Members[1], rt.Members[2] = rt.Members[2], rt.Members[1]
-	c.Check(rt.Validate(), gc.ErrorMatches, `Members not in unique, sorted order \(index 2; {Zone.*?} <= {Zone.*?}\)`)
+	c.Check(rt.Validate(), gc.ErrorMatches, `Members not in unique, sorted order \(index 2; .*zone-b.* <= .*zone-a.*\)`)
 	rt.Members[1], rt.Members[2] = rt.Members[2], rt.Members[1]
 
 	rt.Primary = -2
@@ -44,7 +44,7 @@ func (s *RouteSuite) TestValidationCases(c *gc.C) {
 func (s *RouteSuite) TestEquivalencyCases(c *gc.C) {
 	var rt = Route{
 		Primary: -1,
-		Members: []ProcessSpec_ID{
+		Members: []*ProcessSpec_ID{
 			{Zone: "zone-a", Suffix: "member-1"},
 			{Zone: "zone-a", Suffix: "member-3"},
 			{Zone: "zone-b", Suffix: "member-2"},
@@ -54,20 +54,20 @@ func (s *RouteSuite) TestEquivalencyCases(c *gc.C) {
 	var other = rt.Copy()
 	other.Endpoints = nil // Endpoints are optional for equivalency.
 
-	c.Check(rt.Equivalent(&other), gc.Equals, true)
+	c.Check(rt.Equivalent(other), gc.Equals, true)
 	c.Check(other.Equivalent(&rt), gc.Equals, true)
 
 	rt.Primary = 1
-	c.Check(rt.Equivalent(&other), gc.Equals, false)
+	c.Check(rt.Equivalent(other), gc.Equals, false)
 	c.Check(other.Equivalent(&rt), gc.Equals, false)
 
 	other.Primary = 1
 	other.Members[1].Zone = "zone-aa"
-	c.Check(rt.Equivalent(&other), gc.Equals, false)
+	c.Check(rt.Equivalent(other), gc.Equals, false)
 	c.Check(other.Equivalent(&rt), gc.Equals, false)
 
 	rt.Members[1].Zone = "zone-aa"
-	c.Check(rt.Equivalent(&other), gc.Equals, true)
+	c.Check(rt.Equivalent(other), gc.Equals, true)
 	c.Check(other.Equivalent(&rt), gc.Equals, true)
 }
 

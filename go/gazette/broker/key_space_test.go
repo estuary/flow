@@ -15,7 +15,7 @@ func TestJournalConsistencyCases(t *testing.T) {
 
 	for i := range routes {
 		routes[i].Primary = 0
-		routes[i].Members = []pb.ProcessSpec_ID{
+		routes[i].Members = []*pb.ProcessSpec_ID{
 			{Zone: "zone/a", Suffix: "member/1"},
 			{Zone: "zone/a", Suffix: "member/3"},
 			{Zone: "zone/b", Suffix: "member/2"},
@@ -37,6 +37,6 @@ func TestJournalConsistencyCases(t *testing.T) {
 	require.False(t, JournalIsConsistent(allocator.Item{}, keyspace.KeyValue{}, assignments))
 	routes[0].Primary = 0
 	// Case: vary members.
-	routes[1].Members = append(routes[1].Members, pb.ProcessSpec_ID{Zone: "zone/b", Suffix: "member/4"})
+	routes[1].Members = append(routes[1].Members, &pb.ProcessSpec_ID{Zone: "zone/b", Suffix: "member/4"})
 	require.False(t, JournalIsConsistent(allocator.Item{}, keyspace.KeyValue{}, assignments))
 }

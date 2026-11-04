@@ -282,7 +282,7 @@ func newTaskTerm[TaskSpec pf.Task](
 	var termCtx, termCancel = context.WithCancel(shard.Context())
 	go signalOnSpecUpdate(termCtx, termCancel, ks, key, specBytes)
 
-	var labels, err = labels.ParseShardLabels(shardSpec.LabelSet)
+	var labels, err = labels.ParseShardLabels(&shardSpec.LabelSet)
 	if err != nil {
 		return nil, fmt.Errorf("parsing task shard labels: %w", err)
 	}
@@ -363,7 +363,7 @@ func (t *taskReader[TaskSpec]) initTerm(shard consumer.Shard) error {
 // StartReadingMessages delegates to shuffle.StartReadingMessages.
 func (t *taskReader[TaskSpec]) StartReadingMessages(
 	shard consumer.Shard,
-	cp pc.Checkpoint,
+	cp *pc.Checkpoint,
 	tp *flow.Timepoint,
 	ch chan<- consumer.EnvelopeOrError,
 ) {

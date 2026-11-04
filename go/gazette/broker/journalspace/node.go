@@ -47,7 +47,7 @@ func FromListResponse(resp *pb.ListResponse) Node {
 
 	for i := range resp.Journals {
 		nodes = append(nodes, Node{
-			Spec:     resp.Journals[i].Spec,
+			Spec:     *resp.Journals[i].Spec,
 			Revision: resp.Journals[i].ModRevision,
 		})
 	}
@@ -117,7 +117,7 @@ func (n *Node) Hoist() {
 			if !deleteEq(n.Delete, c.Delete) {
 				n.Delete = nil
 			}
-			n.Spec = pb.IntersectJournalSpecs(n.Spec, c.Spec)
+			n.Spec = *pb.IntersectJournalSpecs(&n.Spec, &c.Spec)
 		}
 	}
 	n.Spec.Name = name
@@ -127,7 +127,7 @@ func (n *Node) Hoist() {
 		if n.Delete != nil {
 			n.Children[i].Delete = nil
 		}
-		n.Children[i].Spec = pb.SubtractJournalSpecs(c.Spec, n.Spec)
+		n.Children[i].Spec = *pb.SubtractJournalSpecs(&c.Spec, &n.Spec)
 	}
 }
 
@@ -140,7 +140,7 @@ func (n *Node) PushDown() {
 		if n.Children[i].Delete == nil {
 			n.Children[i].Delete = n.Delete
 		}
-		n.Children[i].Spec = pb.UnionJournalSpecs(n.Children[i].Spec, n.Spec)
+		n.Children[i].Spec = *pb.UnionJournalSpecs(&n.Children[i].Spec, &n.Spec)
 		n.Children[i].PushDown()
 	}
 	if n.IsDir() {
@@ -189,7 +189,7 @@ func (n *Node) Patch(p Node) *Node {
 		if p.Revision != 0 {
 			n.Revision = p.Revision
 		}
-		n.Spec = pb.UnionJournalSpecs(p.Spec, n.Spec)
+		n.Spec = *pb.UnionJournalSpecs(&p.Spec, &n.Spec)
 		n.patched = true
 		return n
 	}

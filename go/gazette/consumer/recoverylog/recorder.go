@@ -115,7 +115,7 @@ func NewRecorder(journal pb.Journal, fsm *FSM, author Author, dir string, ajc cl
 	}
 
 	// From here on, require that our author register is present.
-	r.checkRegisters = &pb.LabelSelector{Include: *author.Fence()}
+	r.checkRegisters = &pb.LabelSelector{Include: author.Fence()}
 
 	return r
 }
@@ -240,7 +240,7 @@ func (r *Recorder) RecordRename(src, target string) {
 // BuildHints returns FSMHints which may be played back to fully reconstruct the
 // local filesystem state observed by this Recorder. It may block while pending
 // operations sync to the log.
-func (r *Recorder) BuildHints() (FSMHints, error) {
+func (r *Recorder) BuildHints() (*FSMHints, error) {
 	// We must be careful to not return FSMHints which reference operations
 	// not yet committed to the log. Wrap BuildHints within a write-barrier
 	// transaction, both to protect FSM from concurrent modification, and to

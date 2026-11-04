@@ -14,7 +14,7 @@ import (
 
 // SignGetURL returns a URL authenticating the bearer to perform a GET operation
 // of the Fragment for the provided Duration from the current time.
-func SignGetURL(fragment pb.Fragment, d time.Duration) (string, error) {
+func SignGetURL(fragment *pb.Fragment, d time.Duration) (string, error) {
 	var store = stores.Get(fragment.BackingStore)
 	store.Mark.Store(true)
 
@@ -24,7 +24,7 @@ func SignGetURL(fragment pb.Fragment, d time.Duration) (string, error) {
 // Open a Reader of the Fragment on the store. The returned ReadCloser does not
 // perform any applicable client-side decompression, but does request server
 // decompression in the case of GZIP_OFFLOAD_DECOMPRESSION.
-func Open(ctx context.Context, fragment pb.Fragment) (io.ReadCloser, error) {
+func Open(ctx context.Context, fragment *pb.Fragment) (io.ReadCloser, error) {
 	var store = stores.Get(fragment.BackingStore)
 	store.Mark.Store(true)
 
@@ -104,7 +104,7 @@ func Persist(ctx context.Context, spool Spool, spec *pb.JournalSpec, isExiting b
 }
 
 // Remove `fragment` from its BackingStore.
-func Remove(ctx context.Context, fragment pb.Fragment) error {
+func Remove(ctx context.Context, fragment *pb.Fragment) error {
 	var store = stores.Get(fragment.BackingStore)
 	store.Mark.Store(true)
 
@@ -116,7 +116,7 @@ func Remove(ctx context.Context, fragment pb.Fragment) error {
 // fragment's BackingStore (for example, a missing delete permission on a
 // customer-owned bucket). Callers use this to distinguish "we're not allowed to
 // touch this object" from transient or otherwise unexpected failures.
-func IsAuthError(fragment pb.Fragment, err error) bool {
+func IsAuthError(fragment *pb.Fragment, err error) bool {
 	var store = stores.Get(fragment.BackingStore)
 	return store.Store != nil && store.Store.IsAuthError(err)
 }

@@ -111,7 +111,7 @@ func (a *Appender) lazyInit() error {
 
 	var ctx = pb.WithClaims(a.ctx, pb.Claims{
 		Capability: pb.Capability_APPEND,
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("name", a.Request.Journal.StripMeta().String()),
 		},
 	})
@@ -147,7 +147,7 @@ func (a *Appender) readResponse() error {
 	if err = a.Response.Validate(); err != nil {
 		return errors.Wrap(err, "validating broker response")
 	}
-	a.client.UpdateRoute(a.Request.Journal.String(), &a.Response.Header.Route)
+	a.client.UpdateRoute(a.Request.Journal.String(), a.Response.Header.Route)
 
 	switch a.Response.Status {
 	case pb.Status_OK:

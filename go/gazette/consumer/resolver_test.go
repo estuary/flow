@@ -25,7 +25,7 @@ func TestResolverCases(t *testing.T) {
 		require.NoError(t, err)
 		return r
 	}
-	var etcdHeader = func() pb.Header_Etcd {
+	var etcdHeader = func() *pb.Header_Etcd {
 		tf.ks.Mu.RLock()
 		defer tf.ks.Mu.RUnlock()
 		return pbx.FromEtcdResponseHeader(tf.ks.Header)
@@ -34,22 +34,22 @@ func TestResolverCases(t *testing.T) {
 	// Case: Shard does not exist, nor does our local MemberSpec (yet; it's created by allocateShard below).
 	require.Equal(t, Resolution{
 		Status: pc.Status_SHARD_NOT_FOUND,
-		Header: pb.Header{
-			ProcessId: pb.ProcessSpec_ID{Zone: "local ConsumerSpec", Suffix: "missing from Etcd"},
-			Route:     pb.Route{Primary: -1},
+		Header: &pb.Header{
+			ProcessId: &pb.ProcessSpec_ID{Zone: "local ConsumerSpec", Suffix: "missing from Etcd"},
+			Route:     &pb.Route{Primary: -1},
 			Etcd:      etcdHeader(),
 		},
 	}, resolve(ResolveArgs{ShardID: "other-shard-ID"}))
 
 	// Case: Shard is remote, but has no primary.
-	tf.allocateShard(makeShard(shardA), pb.ProcessSpec_ID{}, remoteID)
+	tf.allocateShard(makeShard(shardA), nil, remoteID)
 
 	require.Equal(t, Resolution{
 		Status: pc.Status_NO_SHARD_PRIMARY,
-		Header: pb.Header{
+		Header: &pb.Header{
 			ProcessId: localID,
-			Route: pb.Route{
-				Members:   []pb.ProcessSpec_ID{remoteID},
+			Route: &pb.Route{
+				Members:   []*pb.ProcessSpec_ID{remoteID},
 				Primary:   -1,
 				Endpoints: []pb.Endpoint{"http://remote/endpoint"},
 			},
@@ -64,10 +64,10 @@ func TestResolverCases(t *testing.T) {
 
 	require.Equal(t, Resolution{
 		Status: pc.Status_NOT_SHARD_PRIMARY,
-		Header: pb.Header{
+		Header: &pb.Header{
 			ProcessId: localID,
-			Route: pb.Route{
-				Members:   []pb.ProcessSpec_ID{localID, remoteID},
+			Route: &pb.Route{
+				Members:   []*pb.ProcessSpec_ID{localID, remoteID},
 				Primary:   1,
 				Endpoints: []pb.Endpoint{"http://local/endpoint", "http://remote/endpoint"},
 			},
@@ -79,10 +79,10 @@ func TestResolverCases(t *testing.T) {
 	// Case: Shard is local, has a remote primary, and we may proxy.
 	require.Equal(t, Resolution{
 		Status: pc.Status_OK,
-		Header: pb.Header{
+		Header: &pb.Header{
 			ProcessId: remoteID,
-			Route: pb.Route{
-				Members:   []pb.ProcessSpec_ID{localID, remoteID},
+			Route: &pb.Route{
+				Members:   []*pb.ProcessSpec_ID{localID, remoteID},
 				Primary:   1,
 				Endpoints: []pb.Endpoint{"http://local/endpoint", "http://remote/endpoint"},
 			},
@@ -113,10 +113,10 @@ func TestResolverCases(t *testing.T) {
 		},
 	})
 	require.Equal(t, pc.Status_OK, r.Status)
-	require.Equal(t, pb.Header{
+	require.Equal(t, &pb.Header{
 		ProcessId: localID,
-		Route: pb.Route{
-			Members:   []pb.ProcessSpec_ID{localID, remoteID},
+		Route: &pb.Route{
+			Members:   []*pb.ProcessSpec_ID{localID, remoteID},
 			Primary:   0,
 			Endpoints: []pb.Endpoint{"http://local/endpoint", "http://remote/endpoint"},
 		},
@@ -178,7 +178,7 @@ func TestResolverErrorCases(t *testing.T) {
 		ShardID: shardA,
 		ProxyHeader: &pb.Header{
 			ProcessId: localID,
-			Etcd: pb.Header_Etcd{
+			Etcd: &pb.Header_Etcd{
 				ClusterId: 0x12345678,
 			},
 		},
@@ -190,8 +190,8 @@ func TestResolverErrorCases(t *testing.T) {
 		Context: context.Background(),
 		ShardID: shardA,
 		ProxyHeader: &pb.Header{
-			ProcessId: pb.ProcessSpec_ID{Zone: "wrong", Suffix: "ID"},
-			Etcd: pb.Header_Etcd{
+			ProcessId: &pb.ProcessSpec_ID{Zone: "wrong", Suffix: "ID"},
+			Etcd: &pb.Header_Etcd{
 				ClusterId: clusterID,
 			},
 		},
@@ -207,7 +207,7 @@ func TestResolverErrorCases(t *testing.T) {
 		ShardID: shardA,
 		ProxyHeader: &pb.Header{
 			ProcessId: localID,
-			Etcd: pb.Header_Etcd{
+			Etcd: &pb.Header_Etcd{
 				ClusterId: clusterID,
 				Revision:  revision + 100,
 			},
@@ -254,7 +254,7 @@ func TestResolverShardTransitions(t *testing.T) {
 	var tf, cleanup = newTestFixture(t)
 	defer cleanup()
 
-	tf.allocateShard(makeShard(shardA), pb.ProcessSpec_ID{}, remoteID)
+	tf.allocateShard(makeShard(shardA), nil, remoteID)
 	tf.allocateShard(makeShard(shardB), remoteID, localID)
 	tf.allocateShard(makeShard(shardC), remoteID, localID)
 

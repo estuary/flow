@@ -87,21 +87,21 @@ func TestTaskControlSyncNow(t *testing.T) {
 		&pc.ShardSpec{
 			Id:             tcTestShardID,
 			MaxTxnDuration: time.Minute,
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				labels.TaskName, tcTestTask,
 				labels.TaskType, ops.TaskType_materialization.String()),
 		},
 		&pc.ShardSpec{
 			Id:             tcTestCaptureShardID,
 			MaxTxnDuration: time.Minute,
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				labels.TaskName, tcTestCaptureTask,
 				labels.TaskType, ops.TaskType_capture.String()),
 		},
 		&pc.ShardSpec{
 			Id:             tcTestV1ShardID,
 			MaxTxnDuration: time.Minute,
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				labels.TaskName, tcTestV1Task,
 				labels.TaskType, ops.TaskType_materialization.String()),
 		},
@@ -334,10 +334,10 @@ func readErrorLine(t *testing.T, resp *http.Response) map[string]interface{} {
 
 // mintTaskToken signs READ-capability Claims as the control plane's
 // /authorize/user/task would, and returns the raw bearer token.
-func mintTaskToken(t *testing.T, cmr *consumertest.Consumer, sel pb.LabelSet) string {
+func mintTaskToken(t *testing.T, cmr *consumertest.Consumer, sel *pb.LabelSet) string {
 	var ctx, err = cmr.Service.Authorizer.Authorize(context.Background(), pb.Claims{
 		Capability: pb.Capability_READ,
-		Selector:   pb.LabelSelector{Include: sel},
+		Selector:   &pb.LabelSelector{Include: sel},
 	}, time.Hour)
 	require.NoError(t, err)
 
@@ -410,7 +410,7 @@ func (taskControlTestApp) ConsumeMessage(consumer.Shard, consumer.Store, message
 func (taskControlTestApp) FinalizeTxn(consumer.Shard, consumer.Store, *message.Publisher) error {
 	panic("not called")
 }
-func (taskControlTestApp) StartReadingMessages(shard consumer.Shard, _ consumer.Store, _ pc.Checkpoint, intoCh chan<- consumer.EnvelopeOrError) {
+func (taskControlTestApp) StartReadingMessages(shard consumer.Shard, _ consumer.Store, _ *pc.Checkpoint, intoCh chan<- consumer.EnvelopeOrError) {
 	// Produce no messages, but deliver the shard's cancellation: the
 	// transaction loop of a MessageProducer application tears down only
 	// upon reading an error from this channel.
@@ -426,10 +426,10 @@ func (taskControlTestApp) ReadThrough(consumer.Shard, consumer.Store, consumer.R
 	return nil, nil
 }
 
-func (taskControlTestStore) StartCommit(consumer.Shard, pc.Checkpoint, consumer.OpFutures) consumer.OpFuture {
+func (taskControlTestStore) StartCommit(consumer.Shard, *pc.Checkpoint, consumer.OpFutures) consumer.OpFuture {
 	return client.FinishedOperation(nil)
 }
-func (taskControlTestStore) RestoreCheckpoint(consumer.Shard) (pc.Checkpoint, error) {
-	return pc.Checkpoint{}, nil
+func (taskControlTestStore) RestoreCheckpoint(consumer.Shard) (*pc.Checkpoint, error) {
+	return &pc.Checkpoint{}, nil
 }
 func (taskControlTestStore) Destroy() {}

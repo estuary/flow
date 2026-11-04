@@ -68,7 +68,7 @@ func newShardSpecApplyRequest(set shardspace.Set) *pc.ApplyRequest {
 
 	var req = new(pc.ApplyRequest)
 	for i := range set.Shards {
-		var change = pc.ApplyRequest_Change{ExpectModRevision: set.Shards[i].Revision}
+		var change = &pc.ApplyRequest_Change{ExpectModRevision: set.Shards[i].Revision}
 
 		if set.Shards[i].Delete != nil && *set.Shards[i].Delete == true {
 			change.Delete = set.Shards[i].Spec.Id

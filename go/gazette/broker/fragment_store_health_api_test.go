@@ -25,7 +25,7 @@ func TestFragmentStoreHealthCases(t *testing.T) {
 		},
 	})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 	defer broker.cleanup()
 
 	// Case: health of a valid FragmentStore.
@@ -80,7 +80,7 @@ func TestFragmentStoreHealthDeleteProbe(t *testing.T) {
 		},
 	})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 	defer broker.cleanup()
 
 	// Healthy store grants delete: passes under a sub-prefix.

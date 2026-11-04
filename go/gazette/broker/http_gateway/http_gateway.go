@@ -201,7 +201,7 @@ func writeReadResponse(w http.ResponseWriter, r *http.Request, resp pb.ReadRespo
 }
 
 func writeAppendResponse(w http.ResponseWriter, r *http.Request, resp pb.AppendResponse) {
-	writeHeader(w, r, &resp.Header)
+	writeHeader(w, r, resp.Header)
 
 	if resp.Commit != nil {
 		w.Header().Add(CommitBeginHeader, strconv.FormatInt(resp.Commit.Begin, 10))
@@ -224,7 +224,7 @@ func writeAppendResponse(w http.ResponseWriter, r *http.Request, resp pb.AppendR
 
 func writeHeader(w http.ResponseWriter, r *http.Request, h *pb.Header) {
 	if len(h.Route.Members) != 0 {
-		w.Header().Set(RouteTokenHeader, proto.CompactTextString(&h.Route))
+		w.Header().Set(RouteTokenHeader, proto.CompactTextString(h.Route))
 	}
 	// If there is a primary broker, add a Location header which would direct
 	// further requests of this journal to the primary.

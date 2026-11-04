@@ -10,6 +10,7 @@ import (
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	pbx "github.com/estuary/flow/go/gazette/broker/protocol/ext"
 	"github.com/estuary/flow/go/gazette/keyspace"
+	"github.com/gogo/protobuf/proto"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -137,7 +138,7 @@ func pulseDaemon(svc *Service, r *replica) {
 			svc: svc,
 			ctx: ctx,
 			claims: pb.Claims{
-				Selector: pb.LabelSelector{
+				Selector: &pb.LabelSelector{
 					Include: pb.MustLabelSet("name", r.journal.String()),
 				},
 				Capability: pb.Capability_APPEND,
@@ -205,9 +206,9 @@ func shutDownReplica(r *replica, done func()) {
 	var sp = <-r.spoolCh
 
 	// Roll the Spool forward to finalize & persist its current Fragment.
-	var fragment = sp.Fragment.Fragment
-	fragment.Begin, fragment.Sum = fragment.End, pb.SHA1Sum{}
-	sp.MustApply(&pb.ReplicateRequest{Proposal: &fragment, Registers: &sp.Registers})
+	var fragment = proto.Clone(sp.Fragment.Fragment).(*pb.Fragment)
+	fragment.Begin, fragment.Sum = fragment.End, &pb.SHA1Sum{}
+	sp.MustApply(&pb.ReplicateRequest{Proposal: fragment, Registers: sp.Registers})
 
 	// We intentionally don't return the pipeline or spool to their channels.
 	// Cancelling the replica Context will immediately fail any current or
@@ -293,7 +294,7 @@ func updateJournalSpec(
 // maybeRollFragment returns either the current Fragment, or an empty Fragment
 // which has been "rolled" to an offset at or after the current Spool End,
 // and which reflects the latest |spec|.
-func maybeRollFragment(cur fragment.Spool, rollToOffset int64, spec pb.JournalSpec_Fragment) pb.Fragment {
+func maybeRollFragment(cur fragment.Spool, rollToOffset int64, spec *pb.JournalSpec_Fragment) *pb.Fragment {
 	var flushFragment bool
 
 	if cl := cur.ContentLength(); cl == 0 {
@@ -316,7 +317,7 @@ func maybeRollFragment(cur fragment.Spool, rollToOffset int64, spec pb.JournalSp
 
 	// Return a new proposal which will prompt a flush of the current fragment to the backing store.
 	if flushFragment {
-		var next = cur.Fragment.Fragment
+		var next = proto.Clone(cur.Fragment.Fragment).(*pb.Fragment)
 
 		if rollToOffset != 0 {
 			if next.End > rollToOffset {
@@ -325,7 +326,7 @@ func maybeRollFragment(cur fragment.Spool, rollToOffset int64, spec pb.JournalSp
 			next.End = rollToOffset
 		}
 		next.Begin = next.End
-		next.Sum = pb.SHA1Sum{}
+		next.Sum = &pb.SHA1Sum{}
 		next.CompressionCodec = spec.CompressionCodec
 
 		return next

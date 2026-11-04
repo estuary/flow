@@ -64,12 +64,12 @@ type resolveOpts struct {
 type resolution struct {
 	status pb.Status
 	// ProcessSpec_ID of this broker.
-	localID pb.ProcessSpec_ID
+	localID *pb.ProcessSpec_ID
 	// Header defines the effective Etcd Revision, Journal Route, and potentially
 	// a specific broker ID of the resolution. A broker ID may be omitted if this
 	// resolution is proxy-able to multiple peers, but is always specified if this
 	// broker can locally serve the request, or the primary broker is required.
-	pb.Header
+	*pb.Header
 	// Item (JournalSpec) of the Journal at the current Etcd Revision.
 	item keyspace.KeyValue
 	// Decoded JournalSpec extracted from `item`.
@@ -88,7 +88,7 @@ type resolution struct {
 
 func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Journal, opts resolveOpts) (res *resolution, err error) {
 	var ks = r.state.KS
-	res = new(resolution)
+	res = &resolution{Header: &pb.Header{Route: new(pb.Route)}}
 
 	// Discard metadata path segment, which doesn't alter resolution outcomes.
 	journal = journal.StripMeta()
@@ -104,7 +104,7 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 		// local member key has been removed from Etcd. We don't want to outright
 		// fail these requests as we can usefully proxy them. Use a placeholder
 		// to ensure |localID| doesn't match ProcessSpec_ID{}, and for logging.
-		res.localID = pb.ProcessSpec_ID{Zone: "local-BrokerSpec", Suffix: "missing-from-Etcd"}
+		res.localID = &pb.ProcessSpec_ID{Zone: "local-BrokerSpec", Suffix: "missing-from-Etcd"}
 	}
 
 	if hdr := opts.proxyHeader; hdr != nil {
@@ -115,9 +115,9 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 			return
 		}
 		// Verify the requestor reached the intended member.
-		if hdr.ProcessId != (pb.ProcessSpec_ID{}) && hdr.ProcessId != res.localID {
+		if !sameProcessID(hdr.ProcessId, nil) && !sameProcessID(hdr.ProcessId, res.localID) {
 			err = fmt.Errorf("request ProcessId doesn't match our own (%s vs %s)",
-				&hdr.ProcessId, &res.localID)
+				hdr.ProcessId, res.localID)
 			return
 		}
 		// We want to wait for the greater of a |proxyHeader| or |minEtcdRevision|.
@@ -148,8 +148,8 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 		var spec = item.Decoded.(allocator.Item).ItemValue.(*pb.JournalSpec)
 
 		// Is the caller authorized to the journal?
-		if claims.Selector.Matches(spec.LabelSetExt(pb.LabelSet{
-			Labels: make([]pb.Label, 0, 1+len(spec.LabelSet.Labels)),
+		if claims.Selector.Matches(spec.LabelSetExt(&pb.LabelSet{
+			Labels: make([]*pb.Label, 0, 1+len(spec.LabelSet.Labels)),
 		})) {
 			res.item = item
 			res.journalSpec = spec
@@ -160,8 +160,8 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 	}
 
 	// Build Route from extracted assignments.
-	pbx.Init(&res.Route, res.assignments)
-	pbx.AttachEndpoints(&res.Route, ks)
+	pbx.Init(res.Route, res.assignments)
+	pbx.AttachEndpoints(res.Route, ks)
 
 	// Select a definite ProcessID if we require the primary and there is one,
 	// or if we're a member of the Route (and authoritative).
@@ -169,14 +169,14 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 		res.ProcessId = res.Route.Members[res.Route.Primary]
 	} else if !opts.requirePrimary {
 		for i := range res.Route.Members {
-			if res.Route.Members[i] == res.localID {
+			if sameProcessID(res.Route.Members[i], res.localID) {
 				res.ProcessId = res.localID
 			}
 		}
 	}
 
 	// If the journal is assigned locally, attach our replica to the resolution.
-	if r.replicas == nil && res.ProcessId == res.localID {
+	if r.replicas == nil && sameProcessID(res.ProcessId, res.localID) {
 		// The journal still resolves to this broker, but we've stopped local
 		// replicas. This happens if the broker is shutting down abnormally
 		// (eg, due to Etcd lease keep-alive failure) but its local KeySpace
@@ -201,7 +201,7 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 		res.status = pb.Status_NO_JOURNAL_PRIMARY_BROKER
 	} else if len(res.Route.Members) == 0 {
 		res.status = pb.Status_INSUFFICIENT_JOURNAL_BROKERS
-	} else if !opts.mayProxy && res.ProcessId != res.localID {
+	} else if !opts.mayProxy && !sameProcessID(res.ProcessId, res.localID) {
 		if opts.requirePrimary {
 			res.status = pb.Status_NOT_JOURNAL_PRIMARY_BROKER
 		} else {
@@ -218,7 +218,7 @@ func (r *resolver) resolve(ctx context.Context, claims pb.Claims, journal pb.Jou
 	}
 
 	addTrace(ctx, "resolve(%s) => %s, local: %t, header: %s",
-		journal, res.status, res.replica != nil, &res.Header)
+		journal, res.status, res.replica != nil, res.Header)
 
 	return
 }
@@ -265,8 +265,8 @@ func (r *resolver) updateResolutions() {
 				createRevision: li.Item.Raw.CreateRevision,
 			}
 
-			var rt pb.Route
-			pbx.Init(&rt, li.Assignments)
+			var rt = new(pb.Route)
+			pbx.Init(rt, li.Assignments)
 
 			log.WithFields(log.Fields{
 				"name":    replica.journal,
@@ -346,3 +346,9 @@ func (r *resolver) watch(ctx context.Context, etcd *clientv3.Client) error {
 }
 
 var errResolverStopped = errors.New("resolver has stopped serving local replicas")
+
+// sameProcessID returns whether ProcessSpec_IDs |a| and |b| are equal,
+// where a nil ProcessSpec_ID is equal to a zero-valued one.
+func sameProcessID(a, b *pb.ProcessSpec_ID) bool {
+	return a.GetZone() == b.GetZone() && a.GetSuffix() == b.GetSuffix()
+}

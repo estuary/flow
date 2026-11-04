@@ -132,7 +132,7 @@ func (f *FlowConsumer) localProcessSpec() *pb.ProcessSpec {
 	if i := strings.LastIndex(key, allocator.MembersPrefix); i != -1 {
 		var member = key[i+len(allocator.MembersPrefix):]
 		if j := strings.Index(member, allocator.Sep); j != -1 {
-			spec.Id = pb.ProcessSpec_ID{Zone: member[:j], Suffix: member[j+len(allocator.Sep):]}
+			spec.Id = &pb.ProcessSpec_ID{Zone: member[:j], Suffix: member[j+len(allocator.Sep):]}
 		}
 	}
 	return spec
@@ -148,7 +148,7 @@ type application interface {
 	FinalizeTxn(consumer.Shard, *message.Publisher) error
 	FinishedTxn(consumer.Shard, consumer.OpFuture)
 
-	StartReadingMessages(consumer.Shard, pc.Checkpoint, *flow.Timepoint, chan<- consumer.EnvelopeOrError)
+	StartReadingMessages(consumer.Shard, *pc.Checkpoint, *flow.Timepoint, chan<- consumer.EnvelopeOrError)
 	ReplayRange(_ consumer.Shard, _ pb.Journal, begin, end pb.Offset) message.Iterator
 	ReadThrough(pb.Offsets) (pb.Offsets, error)
 
@@ -266,7 +266,7 @@ func (f *FlowConsumer) FinishedTxn(shard consumer.Shard, store consumer.Store, f
 }
 
 // StartReadingMessages delegates to the Application.
-func (f *FlowConsumer) StartReadingMessages(shard consumer.Shard, store consumer.Store, checkpoint pc.Checkpoint, envOrErr chan<- consumer.EnvelopeOrError) {
+func (f *FlowConsumer) StartReadingMessages(shard consumer.Shard, store consumer.Store, checkpoint *pc.Checkpoint, envOrErr chan<- consumer.EnvelopeOrError) {
 	f.timepoint.Mu.Lock()
 	var tp = f.timepoint.Now
 	f.timepoint.Mu.Unlock()

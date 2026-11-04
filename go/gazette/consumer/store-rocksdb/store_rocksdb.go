@@ -92,8 +92,8 @@ func (s *Store) Open() (err error) {
 }
 
 // RestoreCheckpoint implements consumer.Store.
-func (s *Store) RestoreCheckpoint(_ consumer.Shard) (pc.Checkpoint, error) {
-	var cp pc.Checkpoint
+func (s *Store) RestoreCheckpoint(_ consumer.Shard) (*pc.Checkpoint, error) {
+	var cp = new(pc.Checkpoint)
 
 	var slice, err = s.DB.Get(s.ReadOptions, checkpointKey)
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *Store) RestoreCheckpoint(_ consumer.Shard) (pc.Checkpoint, error) {
 	// Decode legacy offsets.
 	// TODO(johnny): Remove after migration to consumer checkpoints.
 	var prefix = appendOffsetKeyEncoding(nil, "")
-	cp.Sources = make(map[pb.Journal]pc.Checkpoint_Source)
+	cp.Sources = make(map[pb.Journal]*pc.Checkpoint_Source)
 
 	var it = s.DB.NewIterator(s.ReadOptions)
 	defer it.Close()
@@ -137,7 +137,7 @@ func (s *Store) RestoreCheckpoint(_ consumer.Shard) (pc.Checkpoint, error) {
 		if err != nil {
 			return cp, err
 		}
-		cp.Sources[name] = pc.Checkpoint_Source{ReadThrough: offset}
+		cp.Sources[name] = &pc.Checkpoint_Source{ReadThrough: offset}
 
 		log.WithFields(log.Fields{
 			"journal": name,
@@ -148,7 +148,7 @@ func (s *Store) RestoreCheckpoint(_ consumer.Shard) (pc.Checkpoint, error) {
 }
 
 // StartCommit implements consumer.Store.
-func (s *Store) StartCommit(_ consumer.Shard, cp pc.Checkpoint, waitFor client.OpFutures) client.OpFuture {
+func (s *Store) StartCommit(_ consumer.Shard, cp *pc.Checkpoint, waitFor client.OpFutures) client.OpFuture {
 	_ = s.recorder.Barrier(waitFor)
 
 	// Marshal checkpoint alongside other WriteBatch content.

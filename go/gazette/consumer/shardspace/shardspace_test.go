@@ -28,15 +28,15 @@ func (s *SetSuite) TestRoundTripHoistAndPushDown(c *gc.C) {
 			MaxTxnDuration:    time.Second,
 			MinTxnDuration:    time.Millisecond,
 			HotStandbys:       1,
-			LabelSet:          pb.MustLabelSet("name-1", "val-1"),
+			LabelSet:          *pb.MustLabelSet("name-1", "val-1"),
 			DisableWaitForAck: true,
 		},
 		Shards: []Shard{
 			{
 				Spec: pc.ShardSpec{
 					Id:       "shard-A",
-					Sources:  []pc.ShardSpec_Source{{Journal: "journal/A"}},
-					LabelSet: pb.MustLabelSet("name-2", "val-2"),
+					Sources:  []*pc.ShardSpec_Source{{Journal: "journal/A"}},
+					LabelSet: *pb.MustLabelSet("name-2", "val-2"),
 				},
 				Delete:   &boxedTrue,
 				Revision: 123,
@@ -45,9 +45,9 @@ func (s *SetSuite) TestRoundTripHoistAndPushDown(c *gc.C) {
 			{
 				Spec: pc.ShardSpec{
 					Id:       "shard-B",
-					Sources:  []pc.ShardSpec_Source{{Journal: "journal/B"}},
+					Sources:  []*pc.ShardSpec_Source{{Journal: "journal/B"}},
 					Disable:  true,
-					LabelSet: pb.MustLabelSet("name-3", "val-3"),
+					LabelSet: *pb.MustLabelSet("name-3", "val-3"),
 				},
 				Revision: 456,
 			},
@@ -82,14 +82,14 @@ func (s *SetSuite) TestPatchAndMarkForDeletion(c *gc.C) {
 	_ = set.Patch(Shard{
 		Spec: pc.ShardSpec{
 			Id:      "shard-C",
-			Sources: []pc.ShardSpec_Source{{Journal: "journal/C"}},
+			Sources: []*pc.ShardSpec_Source{{Journal: "journal/C"}},
 		},
 	})
 
 	// Expect shard-C is present with its combined updates.
 	c.Check(set.Shards, gc.HasLen, 3)
 	c.Check(set.Shards[2].Spec.Id, gc.Equals, pc.ShardID("shard-C"))
-	c.Check(set.Shards[2].Spec.Sources, gc.DeepEquals, []pc.ShardSpec_Source{{Journal: "journal/C"}})
+	c.Check(set.Shards[2].Spec.Sources, gc.DeepEquals, []*pc.ShardSpec_Source{{Journal: "journal/C"}})
 	c.Check(set.Shards[2].Spec.RecoveryLogPrefix, gc.Equals, "foo/bar")
 
 	// Expect shard-A was updated.
@@ -164,14 +164,14 @@ func buildFlatFixture() Set {
 			{
 				Spec: pc.ShardSpec{
 					Id:                "shard-A",
-					Sources:           []pc.ShardSpec_Source{{Journal: "journal/A"}},
+					Sources:           []*pc.ShardSpec_Source{{Journal: "journal/A"}},
 					RecoveryLogPrefix: "recovery/logs",
 					HintPrefix:        "/hints",
 					HintBackups:       2,
 					MaxTxnDuration:    time.Second,
 					MinTxnDuration:    time.Millisecond,
 					HotStandbys:       1,
-					LabelSet:          pb.MustLabelSet("name-1", "val-1", "name-2", "val-2"),
+					LabelSet:          *pb.MustLabelSet("name-1", "val-1", "name-2", "val-2"),
 					DisableWaitForAck: true,
 				},
 				Revision: 123,
@@ -181,7 +181,7 @@ func buildFlatFixture() Set {
 			{
 				Spec: pc.ShardSpec{
 					Id:                "shard-B",
-					Sources:           []pc.ShardSpec_Source{{Journal: "journal/B"}},
+					Sources:           []*pc.ShardSpec_Source{{Journal: "journal/B"}},
 					RecoveryLogPrefix: "recovery/logs",
 					HintPrefix:        "/hints",
 					HintBackups:       2,
@@ -189,7 +189,7 @@ func buildFlatFixture() Set {
 					MinTxnDuration:    time.Millisecond,
 					Disable:           true,
 					HotStandbys:       1,
-					LabelSet:          pb.MustLabelSet("name-1", "val-1", "name-3", "val-3"),
+					LabelSet:          *pb.MustLabelSet("name-1", "val-1", "name-3", "val-3"),
 					DisableWaitForAck: true,
 				},
 				Revision: 456,

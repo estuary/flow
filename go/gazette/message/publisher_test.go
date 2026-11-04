@@ -229,9 +229,9 @@ func readAllMsgs(t require.TestingT, bk *brokertest.Broker, spec *pb.JournalSpec
 }
 
 func newTestMsgSpec(name pb.Journal) *pb.JournalSpec {
-	return brokertest.Journal(pb.JournalSpec{
+	return brokertest.Journal(&pb.JournalSpec{
 		Name:     name,
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	})
 }
 

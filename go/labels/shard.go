@@ -12,7 +12,7 @@ import (
 
 // ParseShardLabels parses and validates ShardLabels from their defined
 // label names, and returns any encountered error in the representation.
-func ParseShardLabels(set pf.LabelSet) (ops.ShardLabeling, error) {
+func ParseShardLabels(set *pf.LabelSet) (ops.ShardLabeling, error) {
 	var out ops.ShardLabeling
 	var err error
 
@@ -93,7 +93,7 @@ func ParseShardLabels(set pf.LabelSet) (ops.ShardLabeling, error) {
 
 // ExpectOne extracts label |name| from the |set|.
 // The label is expected to exist with a single non-empty value.
-func ExpectOne(set pf.LabelSet, name string) (string, error) {
+func ExpectOne(set *pf.LabelSet, name string) (string, error) {
 	if v := set.ValuesOf(name); len(v) != 1 {
 		return "", fmt.Errorf("expected one label for %q (got %v)", name, v)
 	} else if len(v[0]) == 0 {
@@ -103,7 +103,7 @@ func ExpectOne(set pf.LabelSet, name string) (string, error) {
 	}
 }
 
-func maybeOne(set pf.LabelSet, name string) (string, error) {
+func maybeOne(set *pf.LabelSet, name string) (string, error) {
 	if v := set.ValuesOf(name); len(v) > 1 {
 		return "", fmt.Errorf("expected one label for %q (got %v)", name, v)
 	} else if len(v) == 0 {

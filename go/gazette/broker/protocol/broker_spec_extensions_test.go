@@ -30,7 +30,7 @@ func (s *BrokerSpecSuite) TestIDValidationCases(c *gc.C) {
 func (s *BrokerSpecSuite) TestSpecValidationCases(c *gc.C) {
 	var model = BrokerSpec{
 		ProcessSpec: ProcessSpec{
-			Id:       ProcessSpec_ID{Zone: "a-zone", Suffix: "a-name"},
+			Id:       &ProcessSpec_ID{Zone: "a-zone", Suffix: "a-name"},
 			Endpoint: "http://foo",
 		},
 		JournalLimit: 5,

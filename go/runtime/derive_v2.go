@@ -171,12 +171,12 @@ func (m *deriveAppV2) recv() (*pr.Derive, error) {
 	return r.resp, r.err
 }
 
-func (m *deriveAppV2) RestoreCheckpoint(shard consumer.Shard) (pf.Checkpoint, error) {
+func (m *deriveAppV2) RestoreCheckpoint(shard consumer.Shard) (*pf.Checkpoint, error) {
 	if err := shard.Context().Err(); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	} else if err := m.initTerm(shard); err != nil {
 		m.term.cancel()
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Fail the shard if its runtime-v2 flag has been turned off. NewStore is
@@ -186,16 +186,16 @@ func (m *deriveAppV2) RestoreCheckpoint(shard consumer.Shard) (pf.Checkpoint, er
 	// NewStore re-evaluates the flag and selects V1.
 	if !useRuntimeV2(shard.Spec().LabelSet) {
 		m.term.cancel()
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"runtime-v2 feature flag is unset but this shard is running the V2 derive runtime; failing to force a restart")
 	}
 
 	// The Rust runtime owns checkpoint persistence, recovery, ACK intent
 	// publishing, and the core transaction loop. Nothing to recover here.
-	return pf.Checkpoint{}, nil
+	return &pf.Checkpoint{}, nil
 }
 
-func (m *deriveAppV2) StartReadingMessages(shard consumer.Shard, _ pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
+func (m *deriveAppV2) StartReadingMessages(shard consumer.Shard, _ *pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
 	go m.runOneSession(shard, ch)
 }
 
@@ -354,7 +354,7 @@ func (m *deriveAppV2) ConsumeMessage(_ consumer.Shard, _ message.Envelope, _ *me
 func (m *deriveAppV2) FinalizeTxn(_ consumer.Shard, _ *message.Publisher) error {
 	panic("runtime-v2: FinalizeTxn unreachable (StartReadingMessages drains)")
 }
-func (m *deriveAppV2) StartCommit(_ consumer.Shard, _ pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
+func (m *deriveAppV2) StartCommit(_ consumer.Shard, _ *pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
 	panic("runtime-v2: StartCommit unreachable (StartReadingMessages drains)")
 }
 func (m *deriveAppV2) FinishedTxn(_ consumer.Shard, _ consumer.OpFuture) {}

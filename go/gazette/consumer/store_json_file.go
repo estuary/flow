@@ -22,7 +22,7 @@ type JSONFileStore struct {
 	// State is a user-provided instance which is un/marshal-able to JSON.
 	State interface{}
 
-	checkpoint pc.Checkpoint
+	checkpoint *pc.Checkpoint
 	fs         afero.Fs
 	recorder   *recoverylog.Recorder
 }
@@ -34,9 +34,10 @@ var _ Store = &JSONFileStore{} // JSONFileStore is-a Store.
 // as JSONFileState.State.
 func NewJSONFileStore(rec *recoverylog.Recorder, state interface{}) (*JSONFileStore, error) {
 	var store = &JSONFileStore{
-		State:    state,
-		fs:       recoverylog.RecordedAferoFS{Recorder: rec, Fs: afero.NewOsFs()},
-		recorder: rec,
+		State:      state,
+		fs:         recoverylog.RecordedAferoFS{Recorder: rec, Fs: afero.NewOsFs()},
+		recorder:   rec,
+		checkpoint: new(pc.Checkpoint),
 	}
 
 	var f, err = store.fs.Open(store.currentPath())
@@ -62,20 +63,23 @@ func NewJSONFileStore(rec *recoverylog.Recorder, state interface{}) (*JSONFileSt
 
 	// Legacy support for offset-only state files.
 	// TODO(johnny): Remove with next release.
+	if len(offsets) != 0 && store.checkpoint.Sources == nil {
+		store.checkpoint.Sources = make(map[pb.Journal]*pc.Checkpoint_Source)
+	}
 	for j, o := range offsets {
-		store.checkpoint.Sources[j] = pc.Checkpoint_Source{
+		store.checkpoint.Sources[j] = &pc.Checkpoint_Source{
 			ReadThrough: o,
-			Producers:   store.checkpoint.Sources[j].Producers,
+			Producers:   store.checkpoint.Sources[j].GetProducers(),
 		}
 	}
 	return store, nil
 }
 
 // RestoreCheckpoint returns the checkpoint encoded in the recovered JSON state file.
-func (s *JSONFileStore) RestoreCheckpoint(Shard) (pc.Checkpoint, error) { return s.checkpoint, nil }
+func (s *JSONFileStore) RestoreCheckpoint(Shard) (*pc.Checkpoint, error) { return s.checkpoint, nil }
 
 // StartCommit marshals the in-memory state and Checkpoint into a recorded JSON state file.
-func (s *JSONFileStore) StartCommit(_ Shard, cp pc.Checkpoint, waitFor OpFutures) OpFuture {
+func (s *JSONFileStore) StartCommit(_ Shard, cp *pc.Checkpoint, waitFor OpFutures) OpFuture {
 	_ = s.recorder.Barrier(waitFor)
 	s.checkpoint = cp
 

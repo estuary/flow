@@ -48,7 +48,7 @@ func (ps *ProxyServer) Proxy(claims pb.Claims, stream pf.NetworkProxy_ProxyServe
 	var opened = &pf.TaskNetworkProxyResponse{
 		OpenResponse: &pf.TaskNetworkProxyResponse_OpenResponse{
 			Status: pf.TaskNetworkProxyResponse_Status(resolution.Status),
-			Header: &resolution.Header,
+			Header: resolution.Header,
 		},
 	}
 	if resolution.Status != pc.Status_OK {

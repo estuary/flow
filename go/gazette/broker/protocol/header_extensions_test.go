@@ -27,9 +27,9 @@ func (s *HeaderSuite) TestEtcdValidationCases(c *gc.C) {
 
 func (s *HeaderSuite) TestHeaderValidationCases(c *gc.C) {
 	var model = Header{
-		ProcessId: ProcessSpec_ID{Zone: "no-suffix", Suffix: ""},
-		Route:     Route{Primary: 2, Members: []ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
-		Etcd: Header_Etcd{
+		ProcessId: &ProcessSpec_ID{Zone: "no-suffix", Suffix: ""},
+		Route:     &Route{Primary: 2, Members: []*ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
+		Etcd: &Header_Etcd{
 			ClusterId: 0,
 			MemberId:  34,
 			Revision:  56,
@@ -37,7 +37,7 @@ func (s *HeaderSuite) TestHeaderValidationCases(c *gc.C) {
 		},
 	}
 	c.Check(model.Validate(), gc.ErrorMatches, `ProcessId.Suffix: invalid length .*`)
-	model.ProcessId = ProcessSpec_ID{Zone: "zone", Suffix: "name"}
+	model.ProcessId = &ProcessSpec_ID{Zone: "zone", Suffix: "name"}
 	c.Check(model.Validate(), gc.ErrorMatches, `Route: invalid Primary .*`)
 	model.Route.Primary = 0
 	c.Check(model.Validate(), gc.ErrorMatches, `Etcd: invalid ClusterId .*`)
@@ -46,7 +46,7 @@ func (s *HeaderSuite) TestHeaderValidationCases(c *gc.C) {
 	c.Check(model.Validate(), gc.IsNil)
 
 	// Empty ProcessId is permitted.
-	model.ProcessId = ProcessSpec_ID{}
+	model.ProcessId = &ProcessSpec_ID{}
 	c.Check(model.Validate(), gc.IsNil)
 }
 

@@ -63,7 +63,7 @@ func fetchHints(ctx context.Context, spec *pc.ShardSpec, etcd *clientv3.Client) 
 
 		if err != nil {
 			// Pass.
-		} else if _, err = recoverylog.NewFSM(*h); err != nil {
+		} else if _, err = recoverylog.NewFSM(h); err != nil {
 			err = fmt.Errorf("validating FSMHints: %w", err)
 		} else if h.Log != out.log {
 			err = fmt.Errorf("hints.Log %s != ShardSpec.RecoveryLog %s", h.Log, out.log)
@@ -80,21 +80,21 @@ func fetchHints(ctx context.Context, spec *pc.ShardSpec, etcd *clientv3.Client) 
 // PickFirstHints retrieves the first hints from |hints|.
 // If there are no primary hints available the most recent backup hints will be returned.
 // If there are no hints available an empty set of hints is returned.
-func PickFirstHints(hints *pc.GetHintsResponse, log pb.Journal) recoverylog.FSMHints {
-	if hints.PrimaryHints.Hints != nil {
-		return *hints.PrimaryHints.Hints
+func PickFirstHints(hints *pc.GetHintsResponse, log pb.Journal) *recoverylog.FSMHints {
+	if h := hints.PrimaryHints.GetHints(); h != nil {
+		return h
 	}
 
 	for _, h := range hints.BackupHints {
 		if h.Hints != nil {
-			return *h.Hints
+			return h.Hints
 		}
 	}
-	return recoverylog.FSMHints{Log: log}
+	return &recoverylog.FSMHints{Log: log}
 }
 
 // storeRecordedHints writes FSMHints into the primary hint key of the spec.
-func storeRecordedHints(s *shard, hints recoverylog.FSMHints) error {
+func storeRecordedHints(s *shard, hints *recoverylog.FSMHints) error {
 	var key = s.Spec().HintPrimaryKey()
 	var asn = s.Assignment()
 
@@ -134,7 +134,7 @@ func storeRecordedHints(s *shard, hints recoverylog.FSMHints) error {
 // storeRecoveredHints writes the FSMHints into the first backup hint key of the spec,
 // rotating hints previously stored under that key to the second backup hint key,
 // and so on as a single transaction.
-func storeRecoveredHints(s *shard, hints recoverylog.FSMHints) error {
+func storeRecoveredHints(s *shard, hints *recoverylog.FSMHints) error {
 	var (
 		spec    = s.Spec()
 		asn     = s.Assignment()
@@ -239,10 +239,10 @@ func beginRecovery(s *shard) error {
 // completeRecovery injects a new AuthorID into the log to complete playback,
 // initializes an Application Store & restores its Checkpoint, and persists
 // recovered FSMHints.
-func completeRecovery(s *shard) (_ pc.Checkpoint, err error) {
+func completeRecovery(s *shard) (_ *pc.Checkpoint, err error) {
 	var (
-		recoveredHints recoverylog.FSMHints
-		cp             pc.Checkpoint
+		recoveredHints *recoverylog.FSMHints
+		cp             *pc.Checkpoint
 	)
 	if s.recovery.log != "" {
 

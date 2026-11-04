@@ -56,8 +56,8 @@ func (s *JournalSuite) TestSpecValidationCases(c *gc.C) {
 	var spec = JournalSpec{
 		Name:        "a/journal",
 		Replication: 3,
-		LabelSet:    MustLabelSet("aaa", "bbb"),
-		Fragment: JournalSpec_Fragment{
+		LabelSet:    *MustLabelSet("aaa", "bbb"),
+		Fragment: &JournalSpec_Fragment{
 			Length:              1 << 18,
 			CompressionCodec:    CompressionCodec_GZIP,
 			Stores:              []FragmentStore{"s3://bucket/path/", "gs://other-bucket/path/"},
@@ -107,19 +107,19 @@ func (s *JournalSuite) TestSpecValidationCases(c *gc.C) {
 	spec.Labels[0].Name = "prefix"
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels cannot include label "prefix"`)
 
-	spec.LabelSet = MustLabelSet(labels.MessageType, "a", labels.MessageType, "b")
+	spec.LabelSet = *MustLabelSet(labels.MessageType, "a", labels.MessageType, "b")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels: expected single-value Label has multiple values .*`)
-	spec.LabelSet = MustLabelSet(labels.ContentType, "invalid/content/type")
+	spec.LabelSet = *MustLabelSet(labels.ContentType, "invalid/content/type")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels: parsing `+labels.ContentType+`: mime: unexpected content after media subtype`)
-	spec.LabelSet = MustLabelSet(labels.ContentType, "")
+	spec.LabelSet = *MustLabelSet(labels.ContentType, "")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels: parsing `+labels.ContentType+`: mime: no media type`)
-	spec.LabelSet = MustLabelSet(labels.MessageSubType, "subtype")
+	spec.LabelSet = *MustLabelSet(labels.MessageSubType, "subtype")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels: expected `+labels.MessageType+` label alongside `+labels.MessageSubType)
-	spec.LabelSet = MustLabelSet(labels.MessageSubType, "subtype", labels.MessageType, "type")
+	spec.LabelSet = *MustLabelSet(labels.MessageSubType, "subtype", labels.MessageType, "type")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels: expected `+labels.ContentType+` label alongside `+labels.MessageType)
-	spec.LabelSet = MustLabelSet(labels.MessageType, "type", labels.ContentType, labels.ContentType_JSONLines)
+	spec.LabelSet = *MustLabelSet(labels.MessageType, "type", labels.ContentType, labels.ContentType_JSONLines)
 	c.Check(spec.Validate(), gc.IsNil)
-	spec.LabelSet = MustLabelSet(labels.MessageSubType, "subtype", labels.MessageType, "type", labels.ContentType, labels.ContentType_JSONLines)
+	spec.LabelSet = *MustLabelSet(labels.MessageSubType, "subtype", labels.MessageType, "type", labels.ContentType, labels.ContentType_JSONLines)
 	c.Check(spec.Validate(), gc.IsNil)
 
 	spec.Fragment.Length = 0
@@ -151,7 +151,7 @@ func (s *JournalSuite) TestSpecValidationCases(c *gc.C) {
 	spec.MaxAppendRate = 0
 
 	// Additional tests of JournalSpec_Fragment cases.
-	var f = &spec.Fragment
+	var f = spec.Fragment
 
 	f.Length = maxFragmentLen + 1
 	c.Check(f.Validate(), gc.ErrorMatches, `invalid Length \(\d+; expected 1024 <= length <= \d+\)`)
@@ -195,7 +195,7 @@ func (s *JournalSuite) TestSpecValidationCases(c *gc.C) {
 }
 
 func (s *JournalSuite) TestMetaLabelExtraction(c *gc.C) {
-	var spec = JournalSpec{Name: "path/to/my/journal", LabelSet: MustLabelSet("hello", "world")}
+	var spec = JournalSpec{Name: "path/to/my/journal", LabelSet: *MustLabelSet("hello", "world")}
 	c.Check(spec.LabelSetExt(MustLabelSet("label", "buffer")),
 		gc.DeepEquals, MustLabelSet("name", "path/to/my/journal", "hello", "world"))
 }
@@ -231,16 +231,16 @@ func (s *JournalSuite) TestFlagYAMLRoundTrip(c *gc.C) {
 }
 
 func (s *JournalSuite) TestSetOperations(c *gc.C) {
-	var model = JournalSpec{
+	var model = &JournalSpec{
 		Replication: 3,
 		LabelSet: LabelSet{
-			Labels: []Label{
+			Labels: []*Label{
 				{Name: "aaa", Value: "val"},
 				{Name: "bbb", Value: "val"},
 				{Name: "ccc", Value: "val"},
 			},
 		},
-		Fragment: JournalSpec_Fragment{
+		Fragment: &JournalSpec_Fragment{
 			Length:              1024,
 			CompressionCodec:    CompressionCodec_SNAPPY,
 			Stores:              []FragmentStore{"s3://bucket/"},
@@ -252,16 +252,16 @@ func (s *JournalSuite) TestSetOperations(c *gc.C) {
 		Flags:         JournalSpec_O_RDWR,
 		MaxAppendRate: 1e3,
 	}
-	var other = JournalSpec{
+	var other = &JournalSpec{
 		Replication: 1,
 		LabelSet: LabelSet{
-			Labels: []Label{
+			Labels: []*Label{
 				{Name: "aaa", Value: "other"},
 				{Name: "bbb", Value: "other"},
 				{Name: "ccc", Value: "other"},
 			},
 		},
-		Fragment: JournalSpec_Fragment{
+		Fragment: &JournalSpec_Fragment{
 			Length:              5678,
 			CompressionCodec:    CompressionCodec_NONE,
 			Stores:              []FragmentStore{"gs://other-bucket/"},
@@ -274,22 +274,22 @@ func (s *JournalSuite) TestSetOperations(c *gc.C) {
 		MaxAppendRate: 1e4,
 	}
 
-	c.Check(UnionJournalSpecs(JournalSpec{}, model), gc.DeepEquals, model)
-	c.Check(UnionJournalSpecs(model, JournalSpec{}), gc.DeepEquals, model)
+	c.Check(UnionJournalSpecs(&JournalSpec{}, model), gc.DeepEquals, model)
+	c.Check(UnionJournalSpecs(model, &JournalSpec{}), gc.DeepEquals, model)
 
 	c.Check(UnionJournalSpecs(other, model), gc.DeepEquals, other)
 	c.Check(UnionJournalSpecs(model, other), gc.DeepEquals, model)
 
 	c.Check(IntersectJournalSpecs(model, model), gc.DeepEquals, model)
-	c.Check(IntersectJournalSpecs(model, JournalSpec{}), gc.DeepEquals, JournalSpec{})
-	c.Check(IntersectJournalSpecs(JournalSpec{}, model), gc.DeepEquals, JournalSpec{})
+	c.Check(IntersectJournalSpecs(model, &JournalSpec{}), gc.DeepEquals, &JournalSpec{})
+	c.Check(IntersectJournalSpecs(&JournalSpec{}, model), gc.DeepEquals, &JournalSpec{})
 
-	c.Check(IntersectJournalSpecs(other, model), gc.DeepEquals, JournalSpec{})
-	c.Check(IntersectJournalSpecs(model, other), gc.DeepEquals, JournalSpec{})
+	c.Check(IntersectJournalSpecs(other, model), gc.DeepEquals, &JournalSpec{})
+	c.Check(IntersectJournalSpecs(model, other), gc.DeepEquals, &JournalSpec{})
 
-	c.Check(SubtractJournalSpecs(model, model), gc.DeepEquals, JournalSpec{})
-	c.Check(SubtractJournalSpecs(model, JournalSpec{}), gc.DeepEquals, model)
-	c.Check(SubtractJournalSpecs(JournalSpec{}, model), gc.DeepEquals, JournalSpec{})
+	c.Check(SubtractJournalSpecs(model, model), gc.DeepEquals, &JournalSpec{})
+	c.Check(SubtractJournalSpecs(model, &JournalSpec{}), gc.DeepEquals, model)
+	c.Check(SubtractJournalSpecs(&JournalSpec{}, model), gc.DeepEquals, &JournalSpec{})
 
 	c.Check(SubtractJournalSpecs(other, model), gc.DeepEquals, other)
 	c.Check(SubtractJournalSpecs(model, other), gc.DeepEquals, model)

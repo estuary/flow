@@ -28,8 +28,8 @@ const (
 // indicated Capability against resources matched by the corresponding
 // Selector.
 type Claims struct {
-	Capability Capability    `json:"cap"`
-	Selector   LabelSelector `json:"sel"`
+	Capability Capability     `json:"cap"`
+	Selector   *LabelSelector `json:"sel"`
 	jwt.RegisteredClaims
 }
 
@@ -101,7 +101,7 @@ func (a *AuthJournalClient) Read(ctx context.Context, in *ReadRequest, opts ...g
 	if !ok {
 		claims = Claims{
 			Capability: Capability_READ,
-			Selector: LabelSelector{
+			Selector: &LabelSelector{
 				Include: MustLabelSet("name", in.Journal.StripMeta().String()),
 			},
 		}
@@ -145,7 +145,7 @@ func (a *AuthJournalClient) ListFragments(ctx context.Context, in *FragmentsRequ
 	if !ok {
 		claims = Claims{
 			Capability: Capability_READ, // Allows direct fragment access.
-			Selector: LabelSelector{
+			Selector: &LabelSelector{
 				Include: MustLabelSet("name", in.Journal.StripMeta().String()),
 			},
 		}

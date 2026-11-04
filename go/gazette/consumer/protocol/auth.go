@@ -24,7 +24,7 @@ func (a *AuthShardClient) Stat(ctx context.Context, in *StatRequest, opts ...grp
 	if !ok {
 		claims = pb.Claims{
 			Capability: pb.Capability_READ,
-			Selector: pb.LabelSelector{
+			Selector: &pb.LabelSelector{
 				Include: pb.MustLabelSet("id", in.Shard.String()),
 			},
 		}
@@ -68,7 +68,7 @@ func (a *AuthShardClient) GetHints(ctx context.Context, in *GetHintsRequest, opt
 	if !ok {
 		claims = pb.Claims{
 			Capability: pb.Capability_READ,
-			Selector: pb.LabelSelector{
+			Selector: &pb.LabelSelector{
 				Include: pb.MustLabelSet("id", in.Shard.String()),
 			},
 		}
@@ -83,9 +83,13 @@ func (a *AuthShardClient) GetHints(ctx context.Context, in *GetHintsRequest, opt
 func (a *AuthShardClient) Unassign(ctx context.Context, in *UnassignRequest, opts ...grpc.CallOption) (*UnassignResponse, error) {
 	var claims, ok = pb.GetClaims(ctx)
 	if !ok {
-		claims = pb.Claims{Capability: pb.Capability_APPLY}
+		var include = new(pb.LabelSet)
 		for _, id := range in.Shards {
-			claims.Selector.Include.AddValue("id", id.String())
+			include.AddValue("id", id.String())
+		}
+		claims = pb.Claims{
+			Capability: pb.Capability_APPLY,
+			Selector:   &pb.LabelSelector{Include: include},
 		}
 	}
 	if ctx, err := a.Authorizer.Authorize(ctx, claims, time.Minute); err != nil {

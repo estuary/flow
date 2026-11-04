@@ -58,7 +58,7 @@ func TestMultiDBTxn(t *testing.T) {
 func TestStoreCommitAndRecover(t *testing.T) {
 	var bk, cleanup = newBrokerAndLog(t)
 	var ajc = client.NewAppendService(context.Background(), bk.Client())
-	var fsm, _ = recoverylog.NewFSM(recoverylog.FSMHints{Log: aRecoveryLog})
+	var fsm, _ = recoverylog.NewFSM(&recoverylog.FSMHints{Log: aRecoveryLog})
 	var tmpdir, err = ioutil.TempDir("", "store-sqlite")
 	require.NoError(t, err)
 
@@ -77,7 +77,7 @@ func TestStoreCommitAndRecover(t *testing.T) {
 	// New database => empty checkpoint.
 	checkpoint, err := store.RestoreCheckpoint(nil)
 	require.NoError(t, err)
-	require.Equal(t, pc.Checkpoint{}, checkpoint)
+	require.Equal(t, &pc.Checkpoint{}, checkpoint)
 
 	// Start a transaction, and write some data.
 	txn, err := store.Transaction(context.Background(), nil)
@@ -90,8 +90,8 @@ func TestStoreCommitAndRecover(t *testing.T) {
 
 	// Begin a commit which won't finish until |waitFor| resolves.
 	var waitFor = client.NewAsyncOperation()
-	var commitOp = store.StartCommit(nil, pc.Checkpoint{
-		Sources: map[pb.Journal]pc.Checkpoint_Source{
+	var commitOp = store.StartCommit(nil, &pc.Checkpoint{
+		Sources: map[pb.Journal]*pc.Checkpoint_Source{
 			"journal/A": {ReadThrough: 1234},
 		},
 	}, client.OpFutures{waitFor: {}})
@@ -106,8 +106,8 @@ func TestStoreCommitAndRecover(t *testing.T) {
 
 	checkpoint, err = store.RestoreCheckpoint(nil)
 	require.NoError(t, err)
-	require.Equal(t, pc.Checkpoint{
-		Sources: map[pb.Journal]pc.Checkpoint_Source{
+	require.Equal(t, &pc.Checkpoint{
+		Sources: map[pb.Journal]*pc.Checkpoint_Source{
 			"journal/A": {ReadThrough: 1234},
 		},
 	}, checkpoint)
@@ -139,7 +139,7 @@ func TestDestroyAfterFailedOpen(t *testing.T) {
 	defer cleanup()
 
 	var ajc = client.NewAppendService(context.Background(), bk.Client())
-	var fsm, _ = recoverylog.NewFSM(recoverylog.FSMHints{Log: aRecoveryLog})
+	var fsm, _ = recoverylog.NewFSM(&recoverylog.FSMHints{Log: aRecoveryLog})
 	var recorder = recoverylog.NewRecorder(aRecoveryLog, fsm, recoverylog.NewRandomAuthor(), t.TempDir(), ajc)
 	var store, err = NewStore(recorder)
 	require.NoError(t, err)
@@ -185,7 +185,7 @@ func TestParsingOfPageFileHeader(t *testing.T) {
 func TestFileBindingCases(t *testing.T) {
 	var bk, cleanup = newBrokerAndLog(t)
 	var ajc = client.NewAppendService(context.Background(), bk.Client())
-	var fsm, _ = recoverylog.NewFSM(recoverylog.FSMHints{Log: aRecoveryLog})
+	var fsm, _ = recoverylog.NewFSM(&recoverylog.FSMHints{Log: aRecoveryLog})
 	var tmpdir, err = ioutil.TempDir("", "store-sqlite")
 	require.NoError(t, err)
 
@@ -551,7 +551,7 @@ func runSequenceTest(t *testing.T, path string, uriArgs map[string]string) {
 	var (
 		store      *Store
 		prevCancel context.CancelFunc
-		hints      = recoverylog.FSMHints{Log: aRecoveryLog}
+		hints      = &recoverylog.FSMHints{Log: aRecoveryLog}
 	)
 	for {
 		var ctx, cancel = context.WithCancel(context.Background())
@@ -663,7 +663,7 @@ func newBrokerAndLog(t require.TestingT) (*brokertest.Broker, func()) {
 	var etcd = etcdtest.TestClient()
 	var broker = brokertest.NewBroker(t, etcd, "local", "broker")
 
-	brokertest.CreateJournals(t, broker, brokertest.Journal(pb.JournalSpec{Name: aRecoveryLog}))
+	brokertest.CreateJournals(t, broker, brokertest.Journal(&pb.JournalSpec{Name: aRecoveryLog}))
 
 	return broker, func() {
 		broker.Tasks.Cancel()

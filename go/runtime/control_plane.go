@@ -34,14 +34,9 @@ func newControlPlane(keyedAuth *auth.KeyedAuth, dataplaneFQDN string, controlAPI
 func (cp *controlPlane) signClaims(claims pb.Claims) (string, error) {
 	claims.Issuer = cp.dataplaneFQDN
 
-	// Go's `json` encoding is incorrect with respect to canonical
-	// protobuf JSON encoding (explicit `null` is not allowed).
-	// This patches the encoding so it's conformant.
-	if claims.Selector.Include.Labels == nil {
-		claims.Selector.Include.Labels = []pb.Label{}
-	}
-	if claims.Selector.Exclude.Labels == nil {
-		claims.Selector.Exclude.Labels = []pb.Label{}
+	// Encode an omitted Selector as an empty one, rather than `null`.
+	if claims.Selector == nil {
+		claims.Selector = new(pb.LabelSelector)
 	}
 
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(cp.keyedAuth.Keys[0])

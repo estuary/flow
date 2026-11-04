@@ -55,7 +55,7 @@ func (rc *RouteCache) UpdateRoute(item string, route *pb.Route) {
 }
 
 // Route queries for a cached Route of the item.
-func (rc *RouteCache) Route(_ context.Context, item string) pb.Route {
+func (rc *RouteCache) Route(_ context.Context, item string) *pb.Route {
 	if v, ok := rc.cache.Get(item); ok {
 		// If the TTL has elapsed, treat as a cache miss and remove.
 		if cr := v.(cachedRoute); cr.at.Add(rc.ttl).Before(timeNow()) {
@@ -64,14 +64,14 @@ func (rc *RouteCache) Route(_ context.Context, item string) pb.Route {
 			return cr.route
 		}
 	}
-	return pb.Route{Primary: -1}
+	return &pb.Route{Primary: -1}
 }
 
 // IsNoopRouter returns false.
 func (rc *RouteCache) IsNoopRouter() bool { return false }
 
 type cachedRoute struct {
-	route pb.Route
+	route *pb.Route
 	at    time.Time
 }
 

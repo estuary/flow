@@ -99,7 +99,7 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 
 		// Prefer a prior response header route, and fall back to the route cache.
 		if r.Response.Header != nil {
-			ctx = pb.WithDispatchRoute(r.ctx, r.Response.Header.Route, pb.ProcessSpec_ID{})
+			ctx = pb.WithDispatchRoute(r.ctx, r.Response.Header.Route, nil)
 		} else {
 			ctx = pb.WithDispatchItemRoute(r.ctx, r.client, r.Request.Journal.String(), false)
 		}
@@ -137,7 +137,7 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 	if err == nil {
 		// If a Header was sent, advise of its advertised journal Route.
 		if r.Response.Header != nil {
-			r.client.UpdateRoute(r.Request.Journal.String(), &r.Response.Header.Route)
+			r.client.UpdateRoute(r.Request.Journal.String(), r.Response.Header.Route)
 		}
 
 		if r.Request.Offset < r.Response.Offset {

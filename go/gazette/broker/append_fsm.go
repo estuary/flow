@@ -10,6 +10,7 @@ import (
 
 	"github.com/estuary/flow/go/gazette/broker/fragment"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
+	"github.com/golang/protobuf/proto"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 )
@@ -31,7 +32,7 @@ type appendFSM struct {
 	plnReturnCh         chan<- *pipeline        // If |pln| is owned, channel to which it must be returned. Else nil.
 	readThroughRev      int64                   // Etcd revision we must read through to proceed.
 	rollToOffset        int64                   // Journal write offset we must synchronize on to proceed.
-	registers           pb.LabelSet             // Effective journal registers.
+	registers           *pb.LabelSet            // Effective journal registers. Shared and not modified.
 	nextSuspend         *pb.JournalSpec_Suspend // Journal Suspend to apply.
 	clientCommit        bool                    // Did we see a commit chunk from the client?
 	clientFragment      *pb.Fragment            // Journal Fragment holding the client's content.
@@ -153,7 +154,7 @@ func (b *appendFSM) onResolve() {
 		b.state = stateUpdateSuspend
 	} else if b.resolved.status != pb.Status_OK {
 		b.state = stateError
-	} else if b.resolved.ProcessId != b.resolved.localID {
+	} else if !sameProcessID(b.resolved.ProcessId, b.resolved.localID) {
 		// If we hold the pipeline from a previous resolution but are no longer
 		// primary, we must release it.
 		b.returnPipeline()
@@ -220,8 +221,8 @@ func (b *appendFSM) onStartPipeline() {
 	// Do we have an extant pipeline matching our resolved Route? If so, by
 	// construction we also know that it's been synchronized. Otherwise tear
 	// down an older pipeline and start anew.
-	if b.pln != nil && b.pln.Route.Equivalent(&b.resolved.Route) {
-		b.registers.Assign(&b.pln.spool.Registers) // Init from spool registers.
+	if b.pln != nil && b.pln.Route.Equivalent(b.resolved.Route) {
+		b.registers = b.pln.spool.Registers // Init from spool registers.
 		b.state = stateUpdateAssignments
 		return
 	} else if b.pln != nil {
@@ -245,12 +246,12 @@ func (b *appendFSM) onStartPipeline() {
 		b.state = stateResolve
 		return
 	}
-	b.registers.Assign(&spool.Registers)
+	b.registers = spool.Registers
 
 	// The pipeline Context is bound to the replica (rather than our `b.args.ctx`).
 	// It will self-sign Claims to allow replication to the journal.
 	var plnCtx = pb.WithClaims(b.resolved.replica.ctx, pb.Claims{
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("name", b.req.Journal.StripMeta().String()),
 		},
 		Capability: pb.Capability_REPLICATE,
@@ -271,14 +272,14 @@ func (b *appendFSM) onSendPipelineSync() {
 
 	var proposal = maybeRollFragment(b.pln.spool, b.rollToOffset, b.resolved.journalSpec.Fragment)
 	var req = &pb.ReplicateRequest{
-		Proposal:    &proposal,
-		Registers:   &b.registers,
+		Proposal:    proposal,
+		Registers:   b.registers,
 		Acknowledge: true,
 	}
 	// Iff `plnHeader` then this is our first sync of this pipeline, and we must attach a Header.
 	// TODO: Remove DeprecatedJournal, which is sent for compatibility with last release.
 	if b.plnHeader {
-		req.Header = &b.pln.Header
+		req.Header = b.pln.Header
 		req.DeprecatedJournal = b.pln.spool.Journal
 		b.plnHeader = false
 	}
@@ -315,7 +316,7 @@ func (b *appendFSM) onRecvPipelineSync() {
 		b.state = stateSendPipelineSync
 
 		if rollToRegisters != nil {
-			b.registers.Assign(rollToRegisters) // Take peer registers.
+			b.registers = rollToRegisters // Take peer registers.
 		}
 	} else if b.readThroughRev != 0 {
 		// Peer has a non-equivalent Route at a later Etcd revision.
@@ -374,7 +375,7 @@ func (b *appendFSM) onAwaitDesiredReplicas() {
 	} else if n < d {
 		b.resolved.status = pb.Status_INSUFFICIENT_JOURNAL_BROKERS
 		b.state = stateError
-	} else if b.resolved.ProcessId != b.resolved.localID {
+	} else if !sameProcessID(b.resolved.ProcessId, b.resolved.localID) {
 		b.state = stateProxy
 	} else {
 		b.state = stateValidatePreconditions
@@ -638,10 +639,10 @@ func (b *appendFSM) onStreamContent(req *pb.AppendRequest, err error) {
 		// and don't ask for an acknowledgement.
 		var proposal = maybeRollFragment(b.pln.spool, b.rollToOffset, b.resolved.journalSpec.Fragment)
 
-		if b.pln.spool.Fragment.Fragment != proposal {
+		if !proto.Equal(b.pln.spool.Fragment.Fragment, proposal) {
 			b.pln.scatter(&pb.ReplicateRequest{
-				Proposal:    &proposal,
-				Registers:   &b.registers,
+				Proposal:    proposal,
+				Registers:   b.registers,
 				Acknowledge: false,
 			})
 		}
@@ -710,7 +711,7 @@ func (b *appendFSM) onStreamContent(req *pb.AppendRequest, err error) {
 		err = errRegisterUpdateWithEmptyAppend
 	}
 
-	var proposal pb.Fragment
+	var proposal *pb.Fragment
 
 	if err == io.EOF && b.pln.sendErr() == nil && b.resolved.status == pb.Status_OK {
 		if !b.clientCommit {
@@ -722,10 +723,10 @@ func (b *appendFSM) onStreamContent(req *pb.AppendRequest, err error) {
 		proposal = b.pln.spool.Next()
 
 		if b.req.SubtractRegisters != nil {
-			b.registers = pb.SubtractLabelSet(b.registers, *b.req.SubtractRegisters, pb.LabelSet{})
+			b.registers = pb.SubtractLabelSet(b.registers, b.req.SubtractRegisters, new(pb.LabelSet))
 		}
 		if b.req.UnionRegisters != nil {
-			b.registers = pb.UnionLabelSets(*b.req.UnionRegisters, b.registers, pb.LabelSet{})
+			b.registers = pb.UnionLabelSets(b.req.UnionRegisters, b.registers, new(pb.LabelSet))
 		}
 	} else {
 		// A client or peer error occurred. The pipeline is still in a good
@@ -735,8 +736,8 @@ func (b *appendFSM) onStreamContent(req *pb.AppendRequest, err error) {
 	}
 
 	b.pln.scatter(&pb.ReplicateRequest{
-		Proposal:    &proposal,
-		Registers:   &b.registers,
+		Proposal:    proposal,
+		Registers:   b.registers,
 		Acknowledge: true,
 	})
 	b.state = stateReadAcknowledgements

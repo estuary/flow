@@ -64,7 +64,7 @@ func NewConsumer(args Args) *Consumer {
 	require.NoError(args.C, err)
 
 	var (
-		id        = pb.ProcessSpec_ID{Zone: args.Zone, Suffix: args.Suffix}
+		id        = &pb.ProcessSpec_ID{Zone: args.Zone, Suffix: args.Suffix}
 		ks        = consumer.NewKeySpace(args.Root)
 		state     = allocator.NewObservedState(ks, allocator.MemberKey(ks, id.Zone, id.Suffix), consumer.ShardIsConsistent)
 		srv       = server.MustLoopback()
@@ -146,7 +146,7 @@ func (cmr *Consumer) WaitForPrimary(ctx context.Context, shard pc.ShardID, route
 func CreateShards(t require.TestingT, cmr *Consumer, specs ...*pc.ShardSpec) {
 	var req = new(pc.ApplyRequest)
 	for _, spec := range specs {
-		req.Changes = append(req.Changes, pc.ApplyRequest_Change{Upsert: spec})
+		req.Changes = append(req.Changes, &pc.ApplyRequest_Change{Upsert: spec})
 	}
 
 	var sc = pc.NewShardClient(cmr.Service.Loopback)
@@ -165,7 +165,7 @@ func CreateShards(t require.TestingT, cmr *Consumer, specs ...*pc.ShardSpec) {
 // the current write-heads of journals being consumed by matched shards, and
 // polls shards until each has caught up to the determined write-heads of its
 // consumed journals.
-func WaitForShards(t require.TestingT, cmr *Consumer, sel pb.LabelSelector) {
+func WaitForShards(t require.TestingT, cmr *Consumer, sel *pb.LabelSelector) {
 	var sc = pc.NewShardClient(cmr.Service.Loopback)
 	sc = pc.NewAuthShardClient(sc, cmr.Service.Authorizer)
 

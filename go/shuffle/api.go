@@ -51,7 +51,7 @@ func (api *API) Shuffle(claims pb.Claims, req *pr.ShuffleRequest, stream pr.Shuf
 	} else if res.Status != pc.Status_OK {
 		return stream.Send(&pr.ShuffleResponse{
 			Status: res.Status,
-			Header: &res.Header,
+			Header: res.Header,
 		})
 	}
 	defer res.Done()

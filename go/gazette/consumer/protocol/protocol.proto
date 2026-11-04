@@ -9,7 +9,6 @@ import "google/protobuf/duration.proto";
 
 option go_package = "github.com/estuary/flow/go/gazette/consumer/protocol";
 
-option (gogoproto.goproto_getters_all) = false;
 option (gogoproto.goproto_sizecache_all) = false;
 option (gogoproto.goproto_unkeyed_all) = false;
 option (gogoproto.goproto_unrecognized_all) = false;
@@ -94,7 +93,6 @@ message ShardSpec {
   }
   // Sources of the shard, uniquely ordered on Source journal.
   repeated Source sources = 2 [
-    (gogoproto.nullable) = false,
     (gogoproto.moretags) = "yaml:\",omitempty\""
   ];
 
@@ -285,9 +283,9 @@ message Checkpoint {
     // RFC 4122 v1 node identifiers (see message.ProducerID).
     message ProducerEntry {
       bytes id = 1;
-      ProducerState state = 2 [ (gogoproto.nullable) = false ];
+      ProducerState state = 2;
     }
-    repeated ProducerEntry producers = 2 [ (gogoproto.nullable) = false ];
+    repeated ProducerEntry producers = 2;
   }
   // ProducerState is metadata of a producer as-of a read-through journal
   // offset.
@@ -304,8 +302,7 @@ message Checkpoint {
 
   // Sources is metadata of journals consumed by the shard.
   map<string, Source> sources = 1 [
-    (gogoproto.castkey) = "github.com/estuary/flow/go/gazette/broker/protocol.Journal",
-    (gogoproto.nullable) = false
+    (gogoproto.castkey) = "github.com/estuary/flow/go/gazette/broker/protocol.Journal"
   ];
 
   // AckIntents is acknowledgement intents to be written to journals to which
@@ -321,7 +318,7 @@ message ListRequest {
   // matching the LabelSelector will be returned. One meta-label "id" is
   // additionally supported by the selector, where "id=example-shard-ID"
   // will match a ShardSpec with ID "example-shard-ID".
-  protocol.LabelSelector selector = 1 [ (gogoproto.nullable) = false ];
+  protocol.LabelSelector selector = 1;
   // Optional extension of the ListRequest.
   bytes extension = 100;
 }
@@ -330,20 +327,20 @@ message ListResponse {
   // Status of the List RPC.
   Status status = 1;
   // Header of the response.
-  protocol.Header header = 2 [ (gogoproto.nullable) = false ];
+  protocol.Header header = 2;
   // Shards of the response.
   message Shard {
-    ShardSpec spec = 1 [ (gogoproto.nullable) = false ];
+    ShardSpec spec = 1;
     // Current Etcd ModRevision of the ShardSpec.
     int64 mod_revision = 2;
     // Route of the shard, including endpoints.
-    protocol.Route route = 3 [ (gogoproto.nullable) = false ];
+    protocol.Route route = 3;
     // Status of each replica. Cardinality and ordering matches |route|.
-    repeated ReplicaStatus status = 4 [ (gogoproto.nullable) = false ];
+    repeated ReplicaStatus status = 4;
     // Etcd CreateRevision of the JournalSpec.
     int64 create_revision = 5;
   }
-  repeated Shard shards = 3 [ (gogoproto.nullable) = false ];
+  repeated Shard shards = 3;
   // Optional extension of the ListResponse.
   bytes extension = 100;
 }
@@ -366,7 +363,7 @@ message ApplyRequest {
     // If set, then this Change must be an upsert.
     recoverylog.FSMHints primary_hints = 4;
   }
-  repeated Change changes = 1 [ (gogoproto.nullable) = false ];
+  repeated Change changes = 1;
   // Optional extension of the ApplyRequest.
   bytes extension = 100;
 }
@@ -375,7 +372,7 @@ message ApplyResponse {
   // Status of the Apply RPC.
   Status status = 1;
   // Header of the response.
-  protocol.Header header = 2 [ (gogoproto.nullable) = false ];
+  protocol.Header header = 2;
   // Optional extension of the ApplyResponse.
   bytes extension = 100;
 }
@@ -400,7 +397,7 @@ message StatResponse {
   // Status of the Stat RPC.
   Status status = 1;
   // Header of the response.
-  protocol.Header header = 2 [ (gogoproto.nullable) = false ];
+  protocol.Header header = 2;
   // Journals and offsets read through by the most recent completed consumer
   // transaction.
   map<string, int64> read_through = 3 [
@@ -437,18 +434,18 @@ message GetHintsResponse {
   // Status of the Hints RPC.
   Status status = 1;
   // Header of the response.
-  protocol.Header header = 2 [ (gogoproto.nullable) = false ];
+  protocol.Header header = 2;
 
   message ResponseHints {
     // If the hints value does not exist Hints will be nil.
     recoverylog.FSMHints hints = 1;
   }
   // Primary hints for the shard.
-  ResponseHints primary_hints = 3 [ (gogoproto.nullable) = false ];
+  ResponseHints primary_hints = 3;
   // List of backup hints for a shard. The most recent recovery log hints will
   // be first, any subsequent hints are for historical backup. If there is no
   // value for a hint key the value corresponding hints will be nil.
-  repeated ResponseHints backup_hints = 4 [ (gogoproto.nullable) = false ];
+  repeated ResponseHints backup_hints = 4;
   // Optional extension of the GetHintsResponse.
   bytes extension = 100;
 }

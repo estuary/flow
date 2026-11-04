@@ -25,7 +25,7 @@ func (a *authShufflerClient) Shuffle(ctx context.Context, in *ShuffleRequest, op
 	if !ok {
 		claims = pb.Claims{
 			Capability: pf.Capability_SHUFFLE,
-			Selector: pb.LabelSelector{
+			Selector: &pb.LabelSelector{
 				Include: pb.MustLabelSet("id", in.Coordinator.String()),
 			},
 		}

@@ -49,7 +49,7 @@ func (svc *Service) ListFragments(ctx context.Context, claims pb.Claims, req *pb
 	} else if !res.journalSpec.Flags.MayRead() {
 		return &pb.FragmentsResponse{Status: pb.Status_NOT_ALLOWED, Header: res.Header}, nil
 	} else if res.replica == nil {
-		req.Header = &res.Header // Attach resolved Header to |req|, which we'll forward.
+		req.Header = res.Header // Attach resolved Header to |req|, which we'll forward.
 		ctx = pb.WithDispatchRoute(ctx, req.Header.Route, req.Header.ProcessId)
 		return svc.jc.ListFragments(ctx, req)
 	}
@@ -68,13 +68,13 @@ func (svc *Service) ListFragments(ctx context.Context, claims pb.Claims, req *pb
 // List FragmentsResponse__Fragment matching the query, and return the
 // NextPageToken to be used for subsequent requests. If NextPageToken is nil
 // there are no further Fragments to enumerate.
-func listFragments(req *pb.FragmentsRequest, set fragment.CoverSet) ([]pb.FragmentsResponse__Fragment, int64, error) {
+func listFragments(req *pb.FragmentsRequest, set fragment.CoverSet) ([]*pb.FragmentsResponse__Fragment, int64, error) {
 	// Determine |next| offset within |set| at which we begin or continue enumeration.
 	var next = sort.Search(len(set), func(i int) bool {
 		return set[i].Begin >= req.NextPageToken
 	})
 	// Request validation sanity-checked that PageLimit isn't absurdly large.
-	var out = make([]pb.FragmentsResponse__Fragment, 0, req.PageLimit)
+	var out = make([]*pb.FragmentsResponse__Fragment, 0, req.PageLimit)
 
 	for ; next != len(set) && len(out) != cap(out); next++ {
 		var f = set[next]
@@ -88,7 +88,7 @@ func listFragments(req *pb.FragmentsRequest, set fragment.CoverSet) ([]pb.Fragme
 		}
 
 		var err error
-		var frag = pb.FragmentsResponse__Fragment{Spec: f.Fragment}
+		var frag = &pb.FragmentsResponse__Fragment{Spec: f.Fragment}
 
 		if req.SignatureTTL != nil && f.BackingStore != "" {
 			if frag.SignedUrl, err = fragment.SignGetURL(frag.Spec, *req.SignatureTTL); err != nil {

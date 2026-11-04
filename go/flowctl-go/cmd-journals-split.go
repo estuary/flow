@@ -50,7 +50,7 @@ func (cmd cmdJournalsSplit) execute(ctx context.Context) error {
 
 	// List the identified journal.
 	journalsList, err := client.ListAllJournals(ctx, rjc, pb.ListRequest{
-		Selector: pf.LabelSelector{Include: pb.MustLabelSet("name", cmd.Journal)},
+		Selector: &pf.LabelSelector{Include: pb.MustLabelSet("name", cmd.Journal)},
 	})
 	if err != nil {
 		return err
@@ -60,11 +60,11 @@ func (cmd cmdJournalsSplit) execute(ctx context.Context) error {
 	var journalSpec = journalsList.Journals[0].Spec
 
 	// Load the collection definition from the build and collection labels.
-	buildID, err := labels.ExpectOne(journalSpec.LabelSet, labels.Build)
+	buildID, err := labels.ExpectOne(&journalSpec.LabelSet, labels.Build)
 	if err != nil {
 		return err
 	}
-	collection, err := labels.ExpectOne(journalSpec.LabelSet, labels.Collection)
+	collection, err := labels.ExpectOne(&journalSpec.LabelSet, labels.Collection)
 	if err != nil {
 		return err
 	}

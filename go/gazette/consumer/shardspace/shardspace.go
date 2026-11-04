@@ -44,7 +44,7 @@ func FromListResponse(resp *pc.ListResponse) Set {
 	var set Set
 	for _, s := range resp.Shards {
 		set.Shards = append(set.Shards, Shard{
-			Spec:     s.Spec,
+			Spec:     *s.Spec,
 			Revision: s.ModRevision,
 		})
 	}
@@ -62,12 +62,12 @@ func (s *Set) Hoist() {
 			s.Common = c.Spec
 			s.Common.Id = ""
 		} else {
-			s.Common = pc.IntersectShardSpecs(s.Common, c.Spec)
+			s.Common = *pc.IntersectShardSpecs(&s.Common, &c.Spec)
 		}
 	}
 	// Subtract portions of Shards covered by the common ShardSpec.
 	for i, c := range s.Shards {
-		s.Shards[i].Spec = pc.SubtractShardSpecs(c.Spec, s.Common)
+		s.Shards[i].Spec = *pc.SubtractShardSpecs(&c.Spec, &s.Common)
 	}
 }
 
@@ -75,7 +75,7 @@ func (s *Set) Hoist() {
 // into constituent ShardSpecs having corresponding zero-valued fields.
 func (s *Set) PushDown() {
 	for i := range s.Shards {
-		s.Shards[i].Spec = pc.UnionShardSpecs(s.Shards[i].Spec, s.Common)
+		s.Shards[i].Spec = *pc.UnionShardSpecs(&s.Shards[i].Spec, &s.Common)
 	}
 	s.Common = pc.ShardSpec{}
 }
@@ -98,7 +98,7 @@ func (s *Set) Patch(shard Shard) *Shard {
 		s.Shards[ind] = shard
 	} else {
 		// Patch in non-zero-valued fields of |shard|.
-		s.Shards[ind].Spec = pc.UnionShardSpecs(shard.Spec, s.Shards[ind].Spec)
+		s.Shards[ind].Spec = *pc.UnionShardSpecs(&shard.Spec, &s.Shards[ind].Spec)
 
 		if shard.Delete != nil {
 			s.Shards[ind].Delete = shard.Delete

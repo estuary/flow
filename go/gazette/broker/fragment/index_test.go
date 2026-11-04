@@ -355,7 +355,7 @@ func buildSet(t *testing.T, offsets ...int64) CoverSet {
 	var ok bool
 
 	for i := 0; i < len(offsets); i += 2 {
-		var frag = pb.Fragment{Begin: offsets[i], End: offsets[i+1]}
+		var frag = &pb.Fragment{Begin: offsets[i], End: offsets[i+1]}
 
 		if set, ok = set.Add(Fragment{Fragment: frag}); !ok {
 			t.Fatalf("invalid offset @%d (%d, %d)", i, offsets[i], offsets[i+1])

@@ -94,9 +94,9 @@ func TestShuffleResponse(t *testing.T) {
 
 func badHeaderFixture() *pb.Header {
 	return &pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "zone", Suffix: "name"},
-		Route:     pb.Route{Primary: 0, Members: []pb.ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
-		Etcd: pb.Header_Etcd{
+		ProcessId: &pb.ProcessSpec_ID{Zone: "zone", Suffix: "name"},
+		Route:     &pb.Route{Primary: 0, Members: []*pb.ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
+		Etcd: &pb.Header_Etcd{
 			ClusterId: 0, // ClusterId is invalid, but easily fixed up.
 			MemberId:  34,
 			Revision:  56,

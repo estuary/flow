@@ -24,7 +24,7 @@ func (s *RPCSuite) TestStatRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestStatResponseValidationCases(c *gc.C) {
 	var resp = StatResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
+		Header: badHeaderFixture(),
 		ReadThrough: pb.Offsets{
 			"a/journal": -123,
 		},
@@ -46,8 +46,8 @@ func (s *RPCSuite) TestStatResponseValidationCases(c *gc.C) {
 
 func (s *RPCSuite) TestListRequestValidationCases(c *gc.C) {
 	var req = ListRequest{
-		Selector: pb.LabelSelector{
-			Include: pb.LabelSet{Labels: []pb.Label{{Name: "a invalid name", Value: "foo"}}},
+		Selector: &pb.LabelSelector{
+			Include: &pb.LabelSet{Labels: []*pb.Label{{Name: "a invalid name", Value: "foo"}}},
 			Exclude: pb.MustLabelSet("id", "bar"),
 		},
 	}
@@ -61,18 +61,18 @@ func (s *RPCSuite) TestListRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestListResponseValidationCases(c *gc.C) {
 	var resp = ListResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
-		Shards: []ListResponse_Shard{
+		Header: badHeaderFixture(),
+		Shards: []*ListResponse_Shard{
 			{
 				ModRevision: 0,
-				Spec: ShardSpec{
+				Spec: &ShardSpec{
 					Id:                "a invalid id",
-					Sources:           []ShardSpec_Source{{Journal: "a/journal"}},
+					Sources:           []*ShardSpec_Source{{Journal: "a/journal"}},
 					RecoveryLogPrefix: "a/log/prefix",
 					HintPrefix:        "/a/hint/prefix",
 					MaxTxnDuration:    1,
 				},
-				Route:  pb.Route{Primary: 0},
+				Route:  &pb.Route{Primary: 0},
 				Status: nil,
 			},
 		},
@@ -87,21 +87,21 @@ func (s *RPCSuite) TestListResponseValidationCases(c *gc.C) {
 	c.Check(resp.Validate(), gc.ErrorMatches, `Shards\[0\]: invalid ModRevision \(0; expected > 0\)`)
 	resp.Shards[0].ModRevision = 1
 	c.Check(resp.Validate(), gc.ErrorMatches, `Shards\[0\].Route: invalid Primary .*`)
-	resp.Shards[0].Route.Members = []pb.ProcessSpec_ID{{Zone: "zone", Suffix: "suffix"}}
+	resp.Shards[0].Route.Members = []*pb.ProcessSpec_ID{{Zone: "zone", Suffix: "suffix"}}
 	c.Check(resp.Validate(), gc.ErrorMatches, `Shards\[0\]: length of Route.Members and Status are not equal \(1 vs 0\)`)
-	resp.Shards[0].Status = []ReplicaStatus{{Code: ReplicaStatus_STANDBY}}
+	resp.Shards[0].Status = []*ReplicaStatus{{Code: ReplicaStatus_STANDBY}}
 
 	c.Check(resp.Validate(), gc.IsNil)
 }
 
 func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 	var req = ApplyRequest{
-		Changes: []ApplyRequest_Change{
+		Changes: []*ApplyRequest_Change{
 			{
 				ExpectModRevision: -2,
 				Upsert: &ShardSpec{
 					Id:                "invalid id",
-					Sources:           []ShardSpec_Source{{Journal: "a/journal"}},
+					Sources:           []*ShardSpec_Source{{Journal: "a/journal"}},
 					RecoveryLogPrefix: "a/log/prefix",
 					HintPrefix:        "/a/hint/prefix",
 					MaxTxnDuration:    1,
@@ -109,9 +109,9 @@ func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 				Delete: "another-id",
 				PrimaryHints: &recoverylog.FSMHints{
 					Log: "valid",
-					LiveNodes: []recoverylog.FnodeSegments{{
+					LiveNodes: []*recoverylog.FnodeSegments{{
 						Fnode:    32,
-						Segments: []recoverylog.Segment{{Author: 0, FirstSeqNo: 1, LastSeqNo: 2}},
+						Segments: []*recoverylog.Segment{{Author: 0, FirstSeqNo: 1, LastSeqNo: 2}},
 					}},
 				},
 			},
@@ -149,7 +149,7 @@ func (s *RPCSuite) TestApplyRequestValidationCases(c *gc.C) {
 func (s *RPCSuite) TestApplyResponseValidationCases(c *gc.C) {
 	var resp = ApplyResponse{
 		Status: 9101,
-		Header: *badHeaderFixture(),
+		Header: badHeaderFixture(),
 	}
 
 	c.Check(resp.Validate(), gc.ErrorMatches, `Status: invalid status \(9101\)`)
@@ -185,9 +185,9 @@ func (s *RPCSuite) TestUnassignResponseValidationCases(c *gc.C) {
 
 func badHeaderFixture() *pb.Header {
 	return &pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "zone", Suffix: "name"},
-		Route:     pb.Route{Primary: 0, Members: []pb.ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
-		Etcd: pb.Header_Etcd{
+		ProcessId: &pb.ProcessSpec_ID{Zone: "zone", Suffix: "name"},
+		Route:     &pb.Route{Primary: 0, Members: []*pb.ProcessSpec_ID{{Zone: "zone", Suffix: "name"}}},
+		Etcd: &pb.Header_Etcd{
 			ClusterId: 0, // ClusterId is invalid, but easily fixed up.
 			MemberId:  34,
 			Revision:  56,

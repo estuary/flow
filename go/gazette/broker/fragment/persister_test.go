@@ -41,7 +41,7 @@ func TestSpoolCompleteNonPrimary(t *testing.T) {
 func TestSpoolCompletePrimary(t *testing.T) {
 	var wg sync.WaitGroup
 	var specFixture = &pb.JournalSpec{
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Stores: []pb.FragmentStore{"file:///root/"},
 		},
 	}
@@ -59,7 +59,7 @@ func TestSpoolCompletePrimary(t *testing.T) {
 
 	var persister = NewPersister(ks)
 	persister.persistFn = func(ctx context.Context, spool Spool, spec *pb.JournalSpec, isStopping bool) error {
-		require.Equal(t, pb.Fragment{
+		require.Equal(t, &pb.Fragment{
 			Journal:          "journal-1",
 			Begin:            0,
 			End:              12,
@@ -81,7 +81,7 @@ func TestSpoolCompletePrimary(t *testing.T) {
 
 func TestAttempPersistFragmentDropped(t *testing.T) {
 	var specFixture = &pb.JournalSpec{
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Stores: nil,
 		},
 	}
@@ -126,7 +126,7 @@ func TestAttempPersistFragmentDropped(t *testing.T) {
 
 func TestServeUpdateBackingStore(t *testing.T) {
 	var specFixture = &pb.JournalSpec{
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Stores: []pb.FragmentStore{"file:///root/invalid/"},
 		},
 	}
@@ -152,7 +152,7 @@ func TestServeUpdateBackingStore(t *testing.T) {
 			if spec.Fragment.Stores[0] == pb.FragmentStore("file:///root/invalid/") {
 				return errors.New("something has gone wrong")
 			}
-			require.Equal(t, pb.Fragment{
+			require.Equal(t, &pb.Fragment{
 				Journal:          "journal-1",
 				Begin:            0,
 				End:              12,

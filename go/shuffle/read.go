@@ -21,6 +21,7 @@ import (
 	pf "github.com/estuary/flow/go/protocols/flow"
 	"github.com/estuary/flow/go/protocols/ops"
 	pr "github.com/estuary/flow/go/protocols/runtime"
+	"github.com/gogo/protobuf/proto"
 )
 
 // ReadBuilder builds instances of shuffled reads.
@@ -153,7 +154,7 @@ func startWatches(ctx context.Context, jc pb.JournalClient, shuffles []shuffle) 
 // and it's important that this API block to await progress against that partition.
 func (rb *ReadBuilder) ReadThrough(offsets pb.Offsets) (pb.Offsets, error) {
 	var err = walkReads(rb.shardID, rb.members(), rb.shuffles,
-		func(_ pf.RangeSpec, spec pb.JournalSpec, shuffleIndex int, _ pc.ShardID, filtered, suspended bool) {
+		func(_ pf.RangeSpec, spec *pb.JournalSpec, shuffleIndex int, _ pc.ShardID, filtered, suspended bool) {
 			if _, ok := offsets[spec.Name]; ok && filtered {
 				delete(offsets, spec.Name)
 			}
@@ -165,7 +166,7 @@ type read struct {
 	publisher ops.Publisher
 	req       pr.ShuffleRequest
 	resp      pr.IndexedShuffleResponse
-	spec      pb.JournalSpec
+	spec      *pb.JournalSpec
 
 	// Fields used to order across *read instances.
 	priority  int32
@@ -187,7 +188,7 @@ type read struct {
 func (rb *ReadBuilder) buildReplayRead(journal pb.Journal, begin, end pb.Offset) (*read, error) {
 	var out *read
 	var err = walkReads(rb.shardID, rb.members(), rb.shuffles,
-		func(range_ pf.RangeSpec, spec pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
+		func(range_ pf.RangeSpec, spec *pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
 			if spec.Name != journal || filtered || suspended {
 				return
 			}
@@ -253,7 +254,7 @@ func (rb *ReadBuilder) buildReads(
 	}
 
 	err = walkReads(rb.shardID, rb.members(), rb.shuffles,
-		func(range_ pf.RangeSpec, spec pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
+		func(range_ pf.RangeSpec, spec *pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool) {
 			if filtered || suspended {
 				return
 			}
@@ -344,7 +345,7 @@ func (r *read) start(
 		r.sendReadResult(nil, fmt.Errorf("resolving coordinator: %w", err), wakeCh)
 		return
 	}
-	r.req.Resolution = &resolution.Header
+	r.req.Resolution = resolution.Header
 
 	if resolution.Store != nil {
 		// We're the primary for the coordinating shard. We can directly
@@ -515,7 +516,7 @@ func (r *read) onRead(p *pr.ShuffleResponse, ok bool) error {
 // There must be one, or dequeue panics.
 func (r *read) dequeue() message.Envelope {
 	var env = message.Envelope{
-		Journal: &r.spec,
+		Journal: r.spec,
 		Begin:   r.resp.Offsets[2*r.resp.Index],
 		End:     r.resp.Offsets[2*r.resp.Index+1],
 		Message: r.resp,
@@ -578,7 +579,7 @@ func (h *readHeap) Pop() interface{} {
 }
 
 func walkReads(id pc.ShardID, shardSpecs []*pc.ShardSpec, shuffles []shuffle,
-	cb func(_ pf.RangeSpec, _ pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool)) error {
+	cb func(_ pf.RangeSpec, _ *pb.JournalSpec, shuffleIndex int, coordinator pc.ShardID, filtered, suspended bool)) error {
 
 	var members, err = newShuffleMembers(shardSpecs)
 	if err != nil {
@@ -595,11 +596,11 @@ func walkReads(id pc.ShardID, shardSpecs []*pc.ShardSpec, shuffles []shuffle,
 	}
 
 	// Scratch LabelSet which holds extended metadata labels of each journal.
-	var sourceLabels pb.LabelSet
+	var sourceLabels = new(pb.LabelSet)
 
 	for shuffleIndex, shuffle := range shuffles {
 		for _, listing := range shuffle.listing().Journals {
-			var source pb.JournalSpec = listing.Spec // Shallow by-value copy.
+			var source = listing.Spec
 			// LabelSetExt() truncates `sourceLabels` while re-using its storage.
 			sourceLabels = source.LabelSetExt(sourceLabels)
 
@@ -618,7 +619,7 @@ func walkReads(id pc.ShardID, shardSpecs []*pc.ShardSpec, shuffles []shuffle,
 				// This means we can statically determine the (singular) shuffle key hash
 				// that we will encounter for every document within the journal.
 
-				var key, err = labels.DecodePartitionLabels(shuffle.shuffleKeyPartitionFields, source.LabelSet)
+				var key, err = labels.DecodePartitionLabels(shuffle.shuffleKeyPartitionFields, &source.LabelSet)
 				if err != nil {
 					return fmt.Errorf("parsing shuffle key from partition fields: %w", err)
 				}
@@ -641,11 +642,11 @@ func walkReads(id pc.ShardID, shardSpecs []*pc.ShardSpec, shuffles []shuffle,
 				// history over time.
 
 				// Extract owned key range from journal labels.
-				sourceBegin, err := labels.ParseHexU32Label(labels.KeyBegin, source.LabelSet)
+				sourceBegin, err := labels.ParseHexU32Label(labels.KeyBegin, &source.LabelSet)
 				if err != nil {
 					return fmt.Errorf("shuffle JournalSpec: %w", err)
 				}
-				sourceEnd, err := labels.ParseHexU32Label(labels.KeyEnd, source.LabelSet)
+				sourceEnd, err := labels.ParseHexU32Label(labels.KeyEnd, &source.LabelSet)
 				if err != nil {
 					return fmt.Errorf("shuffle JournalSpec: %w", err)
 				}
@@ -662,8 +663,8 @@ func walkReads(id pc.ShardID, shardSpecs []*pc.ShardSpec, shuffles []shuffle,
 			}
 
 			// Augment JournalSpec to included the shuffle's read suffix as a metadata path segment.
-			// Note `source` is a shallow by-value copy, so we're not mutating the internals
-			// of the journal listing.
+			// Clone `source` so we're not mutating the journal listing.
+			source = proto.Clone(source).(*pb.JournalSpec)
 			source.Name = pb.Journal(fmt.Sprintf("%s;%s", source.Name.String(), shuffle.journalReadSuffix))
 
 			var m = pickHRW(hrwHash(source.Name.String()), members, start, stop)
@@ -689,7 +690,7 @@ func newShuffleMembers(specs []*pc.ShardSpec) ([]shuffleMember, error) {
 			continue // Ignore shards which are splitting from parents.
 		}
 
-		var range_, err = labels.ParseRangeSpec(spec.LabelSet)
+		var range_, err = labels.ParseRangeSpec(&spec.LabelSet)
 		if err != nil {
 			return nil, fmt.Errorf("shard %s: %w", spec.Id, err)
 		}

@@ -52,13 +52,13 @@ func (s *CheckpointSuite) TestRoundTrip(c *gc.C) {
 		"baz":  []byte("intent"),
 		"bing": []byte("other-intent"),
 	})
-	c.Check(cp.Sources, gc.DeepEquals, map[pb.Journal]Checkpoint_Source{
+	c.Check(cp.Sources, gc.DeepEquals, map[pb.Journal]*Checkpoint_Source{
 		"foo": {
 			ReadThrough: 111,
-			Producers: []Checkpoint_Source_ProducerEntry{
+			Producers: []*Checkpoint_Source_ProducerEntry{
 				{
 					Id: []byte{1, 2, 3, 4, 5, 6},
-					State: Checkpoint_ProducerState{
+					State: &Checkpoint_ProducerState{
 						LastAck: 456,
 						Begin:   789,
 					},
@@ -67,10 +67,10 @@ func (s *CheckpointSuite) TestRoundTrip(c *gc.C) {
 		},
 		"bar": {
 			ReadThrough: 222,
-			Producers: []Checkpoint_Source_ProducerEntry{
+			Producers: []*Checkpoint_Source_ProducerEntry{
 				{
 					Id: []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff},
-					State: Checkpoint_ProducerState{
+					State: &Checkpoint_ProducerState{
 						LastAck: 789,
 						Begin:   101,
 					},
@@ -109,7 +109,7 @@ func (s *CheckpointSuite) TestProducerIDMapRegression(c *gc.C) {
 		0x65, 0x6e, 0x74, 0x12, 0x14, 0xa, 0x4, 0x62, 0x69, 0x6e, 0x67, 0x12, 0xc, 0x6f, 0x74, 0x68,
 		0x65, 0x72, 0x2d, 0x69, 0x6e, 0x74, 0x65, 0x6e, 0x74,
 	}
-	var cp Checkpoint
+	var cp = new(Checkpoint)
 	c.Check(cp.Unmarshal(fixture), gc.IsNil)
 
 	var states = FlattenProducerStates(cp)

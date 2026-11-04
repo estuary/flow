@@ -109,7 +109,7 @@ func TestResolveSNIMapping(t *testing.T) {
 		}
 		shard = &pc.ShardSpec{
 			Id: "capture/AcmeCo/My/Capture/source-http-ingest/0f05593ad1800023/00000000-00000000",
-			LabelSet: pb.MustLabelSet(
+			LabelSet: *pb.MustLabelSet(
 				labels.PortProtoPrefix+"8080", "leet",
 				labels.PortPublicPrefix+"8080", "true",
 			),

@@ -58,7 +58,7 @@ func TestRangeSpecParsingCases(t *testing.T) {
 	require.Contains(t, err.Error(), "expected "+RClockBegin+" to be a 4-byte, hex encoded integer; got 0000000000")
 
 	// Case: missing labels.
-	_, err = ParseRangeSpec(pb.LabelSet{})
+	_, err = ParseRangeSpec(&pb.LabelSet{})
 	require.EqualError(t, err, "expected one label for \"estuary.dev/key-begin\" (got [])")
 
 	// Case: parses okay, but invalid range.

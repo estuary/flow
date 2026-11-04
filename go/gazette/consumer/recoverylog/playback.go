@@ -47,7 +47,7 @@ func NewPlayer() *Player {
 // Play uses the prepared Player to play back the FSMHints. It returns on the
 // first encountered unrecoverable error, including context cancellation, or
 // upon a successful FinishAtWriteHead or InjectHandoff.
-func (p *Player) Play(ctx context.Context, hints FSMHints, dir string, ajc client.AsyncJournalClient) error {
+func (p *Player) Play(ctx context.Context, hints *FSMHints, dir string, ajc client.AsyncJournalClient) error {
 	defer close(p.doneCh)
 
 	if fsm, err := playLog(ctx, hints, dir, ajc, p.tailingCh, p.handoffCh); err != nil {
@@ -225,7 +225,7 @@ const (
 // with a zero-valued Author, playLog exits upon reaching the log head. Otherwise,
 // playLog exits upon injecting a properly sequenced no-op RecordedOp which encodes
 // the provided Author. The recovered FSM is returned on success.
-func playLog(ctx context.Context, hints FSMHints, dir string, ajc client.AsyncJournalClient,
+func playLog(ctx context.Context, hints *FSMHints, dir string, ajc client.AsyncJournalClient,
 	tailingCh chan<- struct{}, handoffCh <-chan Author) (fsm *FSM, err error) {
 
 	var state = playerStateBackfill

@@ -20,7 +20,7 @@ func linkedTestCollection(name string) pf.CollectionSpec {
 		PartitionTemplate: &pb.JournalSpec{
 			Name:        pb.Journal(name + "/0000000000000000"),
 			Replication: 1,
-			Fragment: pb.JournalSpec_Fragment{
+			Fragment: &pb.JournalSpec_Fragment{
 				Length:           1 << 24,
 				CompressionCodec: pb.CompressionCodec_GZIP,
 				RefreshInterval:  5 * 60 * 1000000000,

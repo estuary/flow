@@ -33,7 +33,7 @@ func (s *SpecSuite) TestShardValidationCases(c *gc.C) {
 func (s *SpecSuite) TestShardSpecValidationCases(c *gc.C) {
 	var spec = ShardSpec{
 		Id: "bad id",
-		Sources: []ShardSpec_Source{
+		Sources: []*ShardSpec_Source{
 			{Journal: "journal 2"},
 			{Journal: "journal/1", MinOffset: -1},
 		},
@@ -42,7 +42,7 @@ func (s *SpecSuite) TestShardSpecValidationCases(c *gc.C) {
 		HintBackups:       -1,
 		MaxTxnDuration:    +0,
 		MinTxnDuration:    -1,
-		LabelSet:          pb.LabelSet{Labels: []pb.Label{{Name: "bad label", Value: "value"}}},
+		LabelSet:          pb.LabelSet{Labels: []*pb.Label{{Name: "bad label", Value: "value"}}},
 	}
 
 	c.Check(spec.Validate(), gc.ErrorMatches, `Id: not a valid token \(bad id\)`)
@@ -66,13 +66,13 @@ func (s *SpecSuite) TestShardSpecValidationCases(c *gc.C) {
 	c.Check(spec.Validate(), gc.ErrorMatches, `invalid MaxTxnDuration \(0; expected > 0\)`)
 	spec.MaxTxnDuration = 1
 	c.Check(spec.Validate(), gc.ErrorMatches, `LabelSet.Labels\[0\].Name: not a valid token \(bad label\)`)
-	spec.LabelSet = pb.MustLabelSet(labels.Instance, "a", labels.Instance, "b")
+	spec.LabelSet = *pb.MustLabelSet(labels.Instance, "a", labels.Instance, "b")
 	c.Check(spec.Validate(), gc.ErrorMatches, `LabelSet: expected single-value Label has multiple values \(index 1; label `+labels.Instance+` value b\)`)
-	spec.LabelSet = pb.MustLabelSet("id", "an-id")
+	spec.LabelSet = *pb.MustLabelSet("id", "an-id")
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels cannot include label "id"`)
-	spec.LabelSet = pb.MustLabelSet("id", "") // Label is rejected even if empty.
+	spec.LabelSet = *pb.MustLabelSet("id", "") // Label is rejected even if empty.
 	c.Check(spec.Validate(), gc.ErrorMatches, `Labels cannot include label "id"`)
-	spec.LabelSet = pb.MustLabelSet(labels.Instance, "an-instance", labels.ManagedBy, "a-tool")
+	spec.LabelSet = *pb.MustLabelSet(labels.Instance, "an-instance", labels.ManagedBy, "a-tool")
 
 	c.Check(spec.Validate(), gc.ErrorMatches, `Sources\[0\].Journal: not a valid token \(journal 2\)`)
 	spec.Sources[0].Journal = "journal/2"
@@ -88,7 +88,7 @@ func (s *SpecSuite) TestShardSpecRoutines(c *gc.C) {
 	var spec = ShardSpec{
 		Id:          "shard-id",
 		HotStandbys: 4,
-		LabelSet:    pb.MustLabelSet("hello", "world"),
+		LabelSet:    *pb.MustLabelSet("hello", "world"),
 		Disable:     false,
 		HintPrefix:  "/a/path",
 		HintBackups: 2,
@@ -116,8 +116,8 @@ func (s *SpecSuite) TestShardSpecRoutines(c *gc.C) {
 }
 
 func (s *SpecSuite) TestSetOperations(c *gc.C) {
-	var model = ShardSpec{
-		Sources: []ShardSpec_Source{
+	var model = &ShardSpec{
+		Sources: []*ShardSpec_Source{
 			{Journal: "a/source", MinOffset: 1234},
 		},
 		RecoveryLogPrefix: "log/prefix",
@@ -128,7 +128,7 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 		Disable:           true,
 		HotStandbys:       2,
 		LabelSet: pb.LabelSet{
-			Labels: []pb.Label{
+			Labels: []*pb.Label{
 				{Name: "aaa", Value: "val"},
 				{Name: "bbb", Value: "val"},
 				{Name: "ccc", Value: "val"},
@@ -138,8 +138,8 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 		RingBufferSize:    123,
 		ReadChannelSize:   456,
 	}
-	var other = ShardSpec{
-		Sources: []ShardSpec_Source{
+	var other = &ShardSpec{
+		Sources: []*ShardSpec_Source{
 			{Journal: "other/source", MinOffset: 5678},
 		},
 		RecoveryLogPrefix: "other/log/prefix",
@@ -150,7 +150,7 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 		Disable:           false,
 		HotStandbys:       1,
 		LabelSet: pb.LabelSet{
-			Labels: []pb.Label{
+			Labels: []*pb.Label{
 				{Name: "aaa", Value: "other"},
 				{Name: "bbb", Value: "other"},
 				{Name: "ccc", Value: "other"},
@@ -161,8 +161,8 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 		ReadChannelSize:   789,
 	}
 
-	c.Check(UnionShardSpecs(ShardSpec{}, model), gc.DeepEquals, model)
-	c.Check(UnionShardSpecs(model, ShardSpec{}), gc.DeepEquals, model)
+	c.Check(UnionShardSpecs(&ShardSpec{}, model), gc.DeepEquals, model)
+	c.Check(UnionShardSpecs(model, &ShardSpec{}), gc.DeepEquals, model)
 
 	other.Disable = true // Disable == true dominates in union operation.
 	other.DisableWaitForAck = true
@@ -172,15 +172,15 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 	c.Check(UnionShardSpecs(model, other), gc.DeepEquals, model)
 
 	c.Check(IntersectShardSpecs(model, model), gc.DeepEquals, model)
-	c.Check(IntersectShardSpecs(model, ShardSpec{}), gc.DeepEquals, ShardSpec{})
-	c.Check(IntersectShardSpecs(ShardSpec{}, model), gc.DeepEquals, ShardSpec{})
+	c.Check(IntersectShardSpecs(model, &ShardSpec{}), gc.DeepEquals, &ShardSpec{})
+	c.Check(IntersectShardSpecs(&ShardSpec{}, model), gc.DeepEquals, &ShardSpec{})
 
-	c.Check(IntersectShardSpecs(other, model), gc.DeepEquals, ShardSpec{})
-	c.Check(IntersectShardSpecs(model, other), gc.DeepEquals, ShardSpec{})
+	c.Check(IntersectShardSpecs(other, model), gc.DeepEquals, &ShardSpec{})
+	c.Check(IntersectShardSpecs(model, other), gc.DeepEquals, &ShardSpec{})
 
-	c.Check(SubtractShardSpecs(model, model), gc.DeepEquals, ShardSpec{})
-	c.Check(SubtractShardSpecs(model, ShardSpec{}), gc.DeepEquals, model)
-	c.Check(SubtractShardSpecs(ShardSpec{}, model), gc.DeepEquals, ShardSpec{})
+	c.Check(SubtractShardSpecs(model, model), gc.DeepEquals, &ShardSpec{})
+	c.Check(SubtractShardSpecs(model, &ShardSpec{}), gc.DeepEquals, model)
+	c.Check(SubtractShardSpecs(&ShardSpec{}, model), gc.DeepEquals, &ShardSpec{})
 
 	c.Check(SubtractShardSpecs(other, model), gc.DeepEquals, other)
 	c.Check(SubtractShardSpecs(model, other), gc.DeepEquals, model)
@@ -189,7 +189,7 @@ func (s *SpecSuite) TestSetOperations(c *gc.C) {
 func (s *SpecSuite) TestConsumerSpecValidationCases(c *gc.C) {
 	var spec = ConsumerSpec{
 		ProcessSpec: pb.ProcessSpec{
-			Id:       pb.ProcessSpec_ID{Zone: "not valid", Suffix: "name"},
+			Id:       &pb.ProcessSpec_ID{Zone: "not valid", Suffix: "name"},
 			Endpoint: "http://foo",
 		},
 		ShardLimit: 5,

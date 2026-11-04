@@ -62,7 +62,7 @@ func TestPersistAuthErrorFallback(t *testing.T) {
 		}}, true)
 
 	var spec = &pb.JournalSpec{
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Stores: []pb.FragmentStore{"s3://first/", "s3://second/", "azure://third/"},
 		},
 	}
@@ -128,7 +128,7 @@ func TestIsAuthError(t *testing.T) {
 		},
 	})
 
-	var frag = pb.Fragment{
+	var frag = &pb.Fragment{
 		Journal:          "test/journal",
 		Begin:            0,
 		End:              12,
@@ -144,7 +144,7 @@ func TestIsAuthError(t *testing.T) {
 	require.False(t, IsAuthError(frag, otherError))
 
 	// A store which failed to initialize never reports an auth error (and does not panic).
-	var uninitFrag = pb.Fragment{
+	var uninitFrag = &pb.Fragment{
 		Journal:          "test/journal",
 		CompressionCodec: pb.CompressionCodec_NONE,
 		BackingStore:     "gs://bucket/",

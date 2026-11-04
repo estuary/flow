@@ -6,6 +6,7 @@ import (
 	"path"
 
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
+	"github.com/gogo/protobuf/proto"
 )
 
 // ShardID uniquely identifies a shard processed by a Gazette consumer.
@@ -58,7 +59,7 @@ func (m *ShardSpec) Validate() error {
 		return pb.NewValidationError("invalid MaxTxnDuration (%d; expected > 0)", m.MaxTxnDuration)
 	} else if err = m.LabelSet.Validate(); err != nil {
 		return pb.ExtendContext(err, "LabelSet")
-	} else if err = pb.ValidateSingleValueLabels(m.LabelSet); err != nil {
+	} else if err = pb.ValidateSingleValueLabels(&m.LabelSet); err != nil {
 		return pb.ExtendContext(err, "LabelSet")
 	} else if len(m.LabelSet.ValuesOf("id")) != 0 {
 		return pb.NewValidationError(`Labels cannot include label "id"`)
@@ -132,136 +133,142 @@ func (m *ShardSpec) HintBackupKeys() []string {
 // UnionShardSpecs returns a ShardSpec combining all non-zero-valued fields
 // across |a| and |b|. Where both |a| and |b| provide a non-zero value for
 // a field, the value of |a| is retained.
-func UnionShardSpecs(a, b ShardSpec) ShardSpec {
-	if len(a.Sources) == 0 {
-		a.Sources = append(a.Sources, b.Sources...)
-	}
-	if a.RecoveryLogPrefix == "" {
-		a.RecoveryLogPrefix = b.RecoveryLogPrefix
-	}
-	if a.HintPrefix == "" {
-		a.HintPrefix = b.HintPrefix
-	}
-	if a.HintBackups == 0 {
-		a.HintBackups = b.HintBackups
-	}
-	if a.MaxTxnDuration == 0 {
-		a.MaxTxnDuration = b.MaxTxnDuration
-	}
-	if a.MinTxnDuration == 0 {
-		a.MinTxnDuration = b.MinTxnDuration
-	}
-	if !a.Disable {
-		a.Disable = b.Disable
-	}
-	if a.HotStandbys == 0 {
-		a.HotStandbys = b.HotStandbys
-	}
-	a.LabelSet = pb.UnionLabelSets(a.LabelSet, b.LabelSet, pb.LabelSet{})
+func UnionShardSpecs(a, b *ShardSpec) *ShardSpec {
+	var out = proto.Clone(a).(*ShardSpec)
 
-	if !a.DisableWaitForAck {
-		a.DisableWaitForAck = b.DisableWaitForAck
+	if len(out.Sources) == 0 {
+		out.Sources = append(out.Sources, b.Sources...)
 	}
-	if a.RingBufferSize == 0 {
-		a.RingBufferSize = b.RingBufferSize
+	if out.RecoveryLogPrefix == "" {
+		out.RecoveryLogPrefix = b.RecoveryLogPrefix
 	}
-	if a.ReadChannelSize == 0 {
-		a.ReadChannelSize = b.ReadChannelSize
+	if out.HintPrefix == "" {
+		out.HintPrefix = b.HintPrefix
 	}
-	return a
+	if out.HintBackups == 0 {
+		out.HintBackups = b.HintBackups
+	}
+	if out.MaxTxnDuration == 0 {
+		out.MaxTxnDuration = b.MaxTxnDuration
+	}
+	if out.MinTxnDuration == 0 {
+		out.MinTxnDuration = b.MinTxnDuration
+	}
+	if !out.Disable {
+		out.Disable = b.Disable
+	}
+	if out.HotStandbys == 0 {
+		out.HotStandbys = b.HotStandbys
+	}
+	out.LabelSet = *pb.UnionLabelSets(&out.LabelSet, &b.LabelSet, new(pb.LabelSet))
+
+	if !out.DisableWaitForAck {
+		out.DisableWaitForAck = b.DisableWaitForAck
+	}
+	if out.RingBufferSize == 0 {
+		out.RingBufferSize = b.RingBufferSize
+	}
+	if out.ReadChannelSize == 0 {
+		out.ReadChannelSize = b.ReadChannelSize
+	}
+	return out
 }
 
 // IntersectShardSpecs returns a ShardSpec having a non-zero-valued field
 // for each field value which is shared between |a| and |b|.
-func IntersectShardSpecs(a, b ShardSpec) ShardSpec {
-	if !sourcesEq(a.Sources, b.Sources) {
-		a.Sources = nil
-	}
-	if a.RecoveryLogPrefix != b.RecoveryLogPrefix {
-		a.RecoveryLogPrefix = ""
-	}
-	if a.HintPrefix != b.HintPrefix {
-		a.HintPrefix = ""
-	}
-	if a.HintBackups != b.HintBackups {
-		a.HintBackups = 0
-	}
-	if a.MaxTxnDuration != b.MaxTxnDuration {
-		a.MaxTxnDuration = 0
-	}
-	if a.MinTxnDuration != b.MinTxnDuration {
-		a.MinTxnDuration = 0
-	}
-	if a.Disable != b.Disable {
-		a.Disable = false
-	}
-	if a.HotStandbys != b.HotStandbys {
-		a.HotStandbys = 0
-	}
-	a.LabelSet = pb.IntersectLabelSets(a.LabelSet, b.LabelSet, pb.LabelSet{})
+func IntersectShardSpecs(a, b *ShardSpec) *ShardSpec {
+	var out = proto.Clone(a).(*ShardSpec)
 
-	if a.DisableWaitForAck != b.DisableWaitForAck {
-		a.DisableWaitForAck = false
+	if !sourcesEq(out.Sources, b.Sources) {
+		out.Sources = nil
 	}
-	if a.RingBufferSize != b.RingBufferSize {
-		a.RingBufferSize = 0
+	if out.RecoveryLogPrefix != b.RecoveryLogPrefix {
+		out.RecoveryLogPrefix = ""
 	}
-	if a.ReadChannelSize != b.ReadChannelSize {
-		a.ReadChannelSize = 0
+	if out.HintPrefix != b.HintPrefix {
+		out.HintPrefix = ""
 	}
-	return a
+	if out.HintBackups != b.HintBackups {
+		out.HintBackups = 0
+	}
+	if out.MaxTxnDuration != b.MaxTxnDuration {
+		out.MaxTxnDuration = 0
+	}
+	if out.MinTxnDuration != b.MinTxnDuration {
+		out.MinTxnDuration = 0
+	}
+	if out.Disable != b.Disable {
+		out.Disable = false
+	}
+	if out.HotStandbys != b.HotStandbys {
+		out.HotStandbys = 0
+	}
+	out.LabelSet = *pb.IntersectLabelSets(&out.LabelSet, &b.LabelSet, new(pb.LabelSet))
+
+	if out.DisableWaitForAck != b.DisableWaitForAck {
+		out.DisableWaitForAck = false
+	}
+	if out.RingBufferSize != b.RingBufferSize {
+		out.RingBufferSize = 0
+	}
+	if out.ReadChannelSize != b.ReadChannelSize {
+		out.ReadChannelSize = 0
+	}
+	return out
 }
 
 // SubtractShardSpecs returns a ShardSpec derived from |a| but having a
 // zero-valued field for each field which is matched by |b|.
-func SubtractShardSpecs(a, b ShardSpec) ShardSpec {
-	if sourcesEq(a.Sources, b.Sources) {
-		a.Sources = nil
-	}
-	if a.RecoveryLogPrefix == b.RecoveryLogPrefix {
-		a.RecoveryLogPrefix = ""
-	}
-	if a.HintPrefix == b.HintPrefix {
-		a.HintPrefix = ""
-	}
-	if a.HintBackups == b.HintBackups {
-		a.HintBackups = 0
-	}
-	if a.MaxTxnDuration == b.MaxTxnDuration {
-		a.MaxTxnDuration = 0
-	}
-	if a.MinTxnDuration == b.MinTxnDuration {
-		a.MinTxnDuration = 0
-	}
-	if a.Disable == b.Disable {
-		a.Disable = false
-	}
-	if a.HotStandbys == b.HotStandbys {
-		a.HotStandbys = 0
-	}
-	a.LabelSet = pb.SubtractLabelSet(a.LabelSet, b.LabelSet, pb.LabelSet{})
+func SubtractShardSpecs(a, b *ShardSpec) *ShardSpec {
+	var out = proto.Clone(a).(*ShardSpec)
 
-	if a.DisableWaitForAck == b.DisableWaitForAck {
-		a.DisableWaitForAck = false
+	if sourcesEq(out.Sources, b.Sources) {
+		out.Sources = nil
 	}
-	if a.RingBufferSize == b.RingBufferSize {
-		a.RingBufferSize = 0
+	if out.RecoveryLogPrefix == b.RecoveryLogPrefix {
+		out.RecoveryLogPrefix = ""
 	}
-	if a.ReadChannelSize == b.ReadChannelSize {
-		a.ReadChannelSize = 0
+	if out.HintPrefix == b.HintPrefix {
+		out.HintPrefix = ""
 	}
-	return a
+	if out.HintBackups == b.HintBackups {
+		out.HintBackups = 0
+	}
+	if out.MaxTxnDuration == b.MaxTxnDuration {
+		out.MaxTxnDuration = 0
+	}
+	if out.MinTxnDuration == b.MinTxnDuration {
+		out.MinTxnDuration = 0
+	}
+	if out.Disable == b.Disable {
+		out.Disable = false
+	}
+	if out.HotStandbys == b.HotStandbys {
+		out.HotStandbys = 0
+	}
+	out.LabelSet = *pb.SubtractLabelSet(&out.LabelSet, &b.LabelSet, new(pb.LabelSet))
+
+	if out.DisableWaitForAck == b.DisableWaitForAck {
+		out.DisableWaitForAck = false
+	}
+	if out.RingBufferSize == b.RingBufferSize {
+		out.RingBufferSize = 0
+	}
+	if out.ReadChannelSize == b.ReadChannelSize {
+		out.ReadChannelSize = 0
+	}
+	return out
 }
 
 // LabelSetExt adds additional metadata labels to the LabelSet of the ShardSpec,
 // returning the result. The result is built by truncating `buf` and then appending
 // the merged LabelSet.
-func (m *ShardSpec) LabelSetExt(buf pb.LabelSet) pb.LabelSet {
-	return pb.UnionLabelSets(pb.LabelSet{
-		Labels: []pb.Label{
+func (m *ShardSpec) LabelSetExt(buf *pb.LabelSet) *pb.LabelSet {
+	return pb.UnionLabelSets(&pb.LabelSet{
+		Labels: []*pb.Label{
 			{Name: "id", Value: m.Id.String()},
 		},
-	}, m.LabelSet, buf)
+	}, &m.LabelSet, buf)
 }
 
 // Validate returns an error if the ConsumerSpec is not well-formed.
@@ -343,13 +350,14 @@ func (x Status) Validate() error {
 	return nil
 }
 
-func sourcesEq(a, b []ShardSpec_Source) bool {
+func sourcesEq(a, b []*ShardSpec_Source) bool {
 	if len(a) != len(b) {
 		return false
 	}
 
 	for i := range a {
-		if a[i] != b[i] {
+		// Compare fields directly: gogo's proto.Equal panics on casttype strings.
+		if a[i].Journal != b[i].Journal || a[i].MinOffset != b[i].MinOffset {
 			return false
 		}
 	}

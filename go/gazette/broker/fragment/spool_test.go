@@ -17,8 +17,9 @@ func TestNextCases(t *testing.T) {
 	var spool = NewSpool("a/journal", &obv)
 
 	// Case: Newly-initialized spool.
-	require.Equal(t, pb.Fragment{
+	require.Equal(t, &pb.Fragment{
 		Journal:          "a/journal",
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_NONE,
 	}, spool.Next())
 
@@ -28,14 +29,16 @@ func TestNextCases(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            100,
 			End:              100,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 		},
-		Registers: &regEmpty,
+		Registers: regEmpty,
 	})
-	require.Equal(t, pb.Fragment{
+	require.Equal(t, &pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            100,
 		End:              100,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_SNAPPY,
 	}, spool.Next())
 
@@ -52,7 +55,7 @@ func TestNextCases(t *testing.T) {
 	}, false)
 	require.NoError(t, err)
 
-	require.Equal(t, pb.Fragment{
+	require.Equal(t, &pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            100,
 		End:              112,
@@ -126,10 +129,11 @@ func TestGzipBatcherMultipleMembers(t *testing.T) {
 	var obv testSpoolObserver
 	var spool = NewSpool("a/journal", &obv)
 
-	var resp, err = spool.Apply(newProposal(pb.Fragment{
+	var resp, err = spool.Apply(newProposal(&pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            0,
 		End:              0,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_GZIP,
 	}, regEmpty), true)
 	require.NoError(t, err)
@@ -157,10 +161,11 @@ func TestGzipBatcherMultipleMembers(t *testing.T) {
 	}
 
 	// Complete the spool.
-	resp, err = spool.Apply(newProposal(pb.Fragment{
+	resp, err = spool.Apply(newProposal(&pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            spool.Fragment.End,
 		End:              spool.Fragment.End,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_GZIP,
 	}, regEmpty), true)
 	require.NoError(t, err)
@@ -227,10 +232,11 @@ func TestGzipBatcherMultipleMembers(t *testing.T) {
 	}
 
 	// Complete the second spool.
-	resp, err = spool.Apply(newProposal(pb.Fragment{
+	resp, err = spool.Apply(newProposal(&pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            spool.Fragment.End,
 		End:              spool.Fragment.End,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_GZIP,
 	}, regEmpty), true)
 	require.NoError(t, err)
@@ -250,10 +256,11 @@ func TestGzipBatcherMultipleMembers(t *testing.T) {
 	require.Equal(t, pb.ReplicateResponse{Status: pb.Status_OK}, resp)
 
 	// Complete the third spool.
-	resp, err = spool.Apply(newProposal(pb.Fragment{
+	resp, err = spool.Apply(newProposal(&pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            spool.Fragment.End,
 		End:              spool.Fragment.End,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_GZIP,
 	}, regEmpty), true)
 	require.NoError(t, err)
@@ -264,10 +271,11 @@ func TestGzipBatcherMultipleMembers(t *testing.T) {
 
 	// Empty fragments don't trigger completion events (no ContentLength), so
 	// completes stays at 3.
-	resp, err = spool.Apply(newProposal(pb.Fragment{
+	resp, err = spool.Apply(newProposal(&pb.Fragment{
 		Journal:          "a/journal",
 		Begin:            spool.Fragment.End,
 		End:              spool.Fragment.End,
+		Sum:              &pb.SHA1Sum{},
 		CompressionCodec: pb.CompressionCodec_GZIP,
 	}, regEmpty), true)
 	require.NoError(t, err)
@@ -287,15 +295,16 @@ func TestRejectRollBeforeCurrentEnd(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            17 + 11 - 1,
 			End:              17 + 11 - 1,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
-		Registers: &regBar,
+		Registers: regBar,
 	}, false)
 
 	require.Equal(t, pb.ReplicateResponse{
 		Status:    pb.Status_PROPOSAL_MISMATCH,
-		Fragment:  &spool.Fragment.Fragment,
-		Registers: &regBar,
+		Fragment:  spool.Fragment.Fragment,
+		Registers: regBar,
 	}, resp)
 	require.NoError(t, err)
 
@@ -305,9 +314,10 @@ func TestRejectRollBeforeCurrentEnd(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            17 + 11 + 1,
 			End:              17 + 11 + 1,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
-		Registers: &regBaz,
+		Registers: regBaz,
 	}, false)
 
 	require.Equal(t, pb.ReplicateResponse{Status: pb.Status_OK}, resp)
@@ -322,9 +332,10 @@ func TestMoreMismatchCases(t *testing.T) {
 	spool.MustApply(&pb.ReplicateRequest{
 		Proposal: &pb.Fragment{
 			Journal:          "a/journal",
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_GZIP,
 		},
-		Registers: &regEmpty,
+		Registers: regEmpty,
 	})
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("abcd")})
 	var proposal = spool.Next()
@@ -336,7 +347,7 @@ func TestMoreMismatchCases(t *testing.T) {
 	// Case: However if registers do not match, it's refused.
 	var resp, _ = spool.Apply(newProposal(proposal, regBar), false)
 	require.Equal(t, pb.Status_PROPOSAL_MISMATCH, resp.Status)
-	require.Equal(t, &regFoo, resp.Registers)
+	require.Equal(t, regFoo, resp.Registers)
 
 	// Apply 4 uncommitted bytes
 	spool.MustApply(&pb.ReplicateRequest{Content: []byte("efgh")})
@@ -408,16 +419,16 @@ func TestRejectNextMismatch(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            0,
 			End:              5,
-			Sum:              pb.SHA1Sum{Part1: 0x8843d7f92416211d, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
+			Sum:              &pb.SHA1Sum{Part1: 0x8843d7f92416211d, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
-		Registers: &regFoo,
+		Registers: regFoo,
 	}, false)
 
 	require.Equal(t, pb.ReplicateResponse{
 		Status:    pb.Status_PROPOSAL_MISMATCH,
-		Fragment:  &spool.Fragment.Fragment,
-		Registers: &regEmpty,
+		Fragment:  spool.Fragment.Fragment,
+		Registers: regEmpty,
 	}, resp)
 	require.NoError(t, err)
 
@@ -427,16 +438,16 @@ func TestRejectNextMismatch(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            0,
 			End:              6,
-			Sum:              pb.SHA1Sum{Part1: 0xFFFFFFFFFFFFFFFF, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
+			Sum:              &pb.SHA1Sum{Part1: 0xFFFFFFFFFFFFFFFF, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
-		Registers: &regFoo,
+		Registers: regFoo,
 	}, false)
 
 	require.Equal(t, pb.ReplicateResponse{
 		Status:    pb.Status_PROPOSAL_MISMATCH,
-		Fragment:  &spool.Fragment.Fragment,
-		Registers: &regEmpty,
+		Fragment:  spool.Fragment.Fragment,
+		Registers: regEmpty,
 	}, resp)
 	require.NoError(t, err)
 
@@ -446,10 +457,10 @@ func TestRejectNextMismatch(t *testing.T) {
 			Journal:          "a/journal",
 			Begin:            0,
 			End:              6,
-			Sum:              pb.SHA1Sum{Part1: 0x8843d7f92416211d, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
+			Sum:              &pb.SHA1Sum{Part1: 0x8843d7f92416211d, Part2: 0xe9ebb963ff4ce281, Part3: 0x25932878},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		},
-		Registers: &regFoo,
+		Registers: regFoo,
 	}, false)
 
 	require.Equal(t, pb.ReplicateResponse{Status: pb.Status_OK}, resp)
@@ -488,7 +499,7 @@ func TestFileErrorRetries(t *testing.T) {
 	var proposal = spool.Next()
 
 	injectNewSpoolFileFailure() // First open of spool.compressedFile fails.
-	_, err = spool.Apply(&pb.ReplicateRequest{Proposal: &proposal}, true)
+	_, err = spool.Apply(&pb.ReplicateRequest{Proposal: proposal}, true)
 	require.NoError(t, err)
 
 	injectFileError(&spool.File) // Next spool WriteAt attempt fails.
@@ -499,7 +510,7 @@ func TestFileErrorRetries(t *testing.T) {
 	injectFileError(&spool.compressedFile) // Next Seek-start attempt fails.
 
 	proposal = spool.Next()
-	_, err = spool.Apply(&pb.ReplicateRequest{Proposal: &proposal}, true)
+	_, err = spool.Apply(&pb.ReplicateRequest{Proposal: proposal}, true)
 	require.NoError(t, err)
 
 	injectFileError(&spool.compressedFile) // Next Write or Seek fails, forcing rebuild of compressor.
@@ -586,10 +597,10 @@ func runReplicateSequence(t *testing.T, s *Spool, codec pb.CompressionCodec, pri
 				Journal:          "a/journal",
 				Begin:            0,
 				End:              0,
-				Sum:              pb.SHA1Sum{},
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: codec,
 			},
-			Registers: &regEmpty,
+			Registers: regEmpty,
 		},
 		{
 			Content:      []byte("an init"),
@@ -608,7 +619,7 @@ func runReplicateSequence(t *testing.T, s *Spool, codec pb.CompressionCodec, pri
 				Sum:              pb.SHA1SumOf("an initial write "),
 				CompressionCodec: codec,
 			},
-			Registers: &regFoo,
+			Registers: regFoo,
 		},
 		// Content which is rolled back.
 		{
@@ -628,7 +639,7 @@ func runReplicateSequence(t *testing.T, s *Spool, codec pb.CompressionCodec, pri
 				Sum:              pb.SHA1SumOf("an initial write "),
 				CompressionCodec: codec,
 			},
-			Registers: &regFoo,
+			Registers: regFoo,
 		},
 		{
 			Content:      []byte("final write"),
@@ -643,7 +654,7 @@ func runReplicateSequence(t *testing.T, s *Spool, codec pb.CompressionCodec, pri
 				Sum:              pb.SHA1SumOf("an initial write final write"),
 				CompressionCodec: codec,
 			},
-			Registers: &regBar,
+			Registers: regBar,
 		},
 		// Content which is streamed but never committed.
 		{
@@ -660,10 +671,10 @@ func runReplicateSequence(t *testing.T, s *Spool, codec pb.CompressionCodec, pri
 				Journal:          "a/journal",
 				Begin:            17 + 11,
 				End:              17 + 11,
-				Sum:              pb.SHA1Sum{},
+				Sum:              &pb.SHA1Sum{},
 				CompressionCodec: codec,
 			},
-			Registers: &regBar,
+			Registers: regBar,
 		},
 	}
 	for _, req := range seq {
@@ -692,10 +703,10 @@ func (o *testSpoolObserver) SpoolComplete(s Spool, _ bool) { o.completes = appen
 
 // newProposal is a convenience which returns a ReplicateRequest with
 // proposed, boxed |fragment| and |registers|.
-func newProposal(fragment pb.Fragment, registers pb.LabelSet) *pb.ReplicateRequest {
+func newProposal(fragment *pb.Fragment, registers *pb.LabelSet) *pb.ReplicateRequest {
 	return &pb.ReplicateRequest{
-		Proposal:  &fragment,
-		Registers: &registers,
+		Proposal:  fragment,
+		Registers: registers,
 	}
 }
 

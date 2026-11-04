@@ -38,26 +38,26 @@ func TestPartitionPicking(t *testing.T) {
 		require.Equal(t, tc.expectKey, string(hexKey))
 	}
 
-	var journals = []pb.ListResponse_Journal{
-		{Spec: pb.JournalSpec{
+	var journals = []*pb.ListResponse_Journal{
+		{Spec: &pb.JournalSpec{
 			Name:     "a/collection/bar=32/foo=A/pivot=00",
-			LabelSet: pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "77"),
+			LabelSet: *pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "77"),
 		}},
-		{Spec: pb.JournalSpec{
+		{Spec: &pb.JournalSpec{
 			Name:     "a/collection/bar=32/foo=A/pivot=77",
-			LabelSet: pb.MustLabelSet(flowLabels.KeyBegin, "78", flowLabels.KeyEnd, "dd"),
+			LabelSet: *pb.MustLabelSet(flowLabels.KeyBegin, "78", flowLabels.KeyEnd, "dd"),
 		}},
-		{Spec: pb.JournalSpec{
+		{Spec: &pb.JournalSpec{
 			Name:     "a/collection/bar=42/foo=A/pivot=00",
-			LabelSet: pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
+			LabelSet: *pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
 		}},
-		{Spec: pb.JournalSpec{
+		{Spec: &pb.JournalSpec{
 			Name:     "b/collection/qib=abcabcabcabcabcabcabc/pivot=00",
-			LabelSet: pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
+			LabelSet: *pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
 		}},
-		{Spec: pb.JournalSpec{
+		{Spec: &pb.JournalSpec{
 			Name:     "b/collection/qib=d/pivot=00",
-			LabelSet: pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
+			LabelSet: *pb.MustLabelSet(flowLabels.KeyBegin, "00", flowLabels.KeyEnd, "dd"),
 		}},
 	}
 
@@ -152,7 +152,7 @@ func TestPublisherMappingIntegration(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.ApplyJournals(ctx, ajc, &pb.ApplyRequest{
-		Changes: []pb.ApplyRequest_Change{
+		Changes: []*pb.ApplyRequest_Change{
 			{
 				Upsert:            applySpec,
 				ExpectModRevision: 0,

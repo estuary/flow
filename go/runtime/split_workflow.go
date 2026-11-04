@@ -228,21 +228,21 @@ func CompleteSplit(svc *consumer.Service, shard consumer.Shard, rec *recoverylog
 	// Narrow the LHS RangeSpec from the parent range to the split LHS child range.
 	if lhsLabels.ValueOf(labels.KeyBegin) != rhsLabels.ValueOf(labels.KeyBegin) {
 		// KeyBegin is different, use that to split
-		rhsKeyBegin, err := labels.ParseHexU32Label(labels.KeyBegin, *rhsLabels)
+		rhsKeyBegin, err := labels.ParseHexU32Label(labels.KeyBegin, rhsLabels)
 		if err != nil {
 			return fmt.Errorf("parse label KeyBegin: %w", err)
 		}
 		// Use rhsKeyBegin-1 as lhsKeyEnd.
-		*lhsLabels = labels.EncodeHexU32Label(labels.KeyEnd, rhsKeyBegin-1, *lhsLabels)
+		labels.EncodeHexU32Label(labels.KeyEnd, rhsKeyBegin-1, lhsLabels)
 
 	} else if lhsLabels.ValueOf(labels.RClockBegin) != rhsLabels.ValueOf(labels.RClockBegin) {
 		// RClock is different, use that to split
-		rhsRClockBegin, err := labels.ParseHexU32Label(labels.RClockBegin, *rhsLabels)
+		rhsRClockBegin, err := labels.ParseHexU32Label(labels.RClockBegin, rhsLabels)
 		if err != nil {
 			return fmt.Errorf("parse label RClockBegin: %w", err)
 		}
 		// Use rhsRClockBegin-1 as lhsRClockEnd.
-		*lhsLabels = labels.EncodeHexU32Label(labels.RClockEnd, rhsRClockBegin-1, *lhsLabels)
+		labels.EncodeHexU32Label(labels.RClockEnd, rhsRClockBegin-1, lhsLabels)
 
 	} else {
 		return fmt.Errorf("expect parent and child to differ on key or r-clock range")

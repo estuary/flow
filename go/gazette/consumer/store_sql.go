@@ -64,7 +64,8 @@ func (s *SQLStore) Transaction(ctx context.Context, txOpts *sql.TxOptions) (_ *s
 
 // RestoreCheckpoint issues a SQL transaction which SELECTS the most recent
 // Checkpoint of this shard FQN and also increments its "fence" column.
-func (s *SQLStore) RestoreCheckpoint(shard Shard) (cp pc.Checkpoint, _ error) {
+func (s *SQLStore) RestoreCheckpoint(shard Shard) (cp *pc.Checkpoint, _ error) {
+	cp = new(pc.Checkpoint)
 	var b []byte
 	var txn, err = s.Transaction(shard.Context(), nil)
 
@@ -92,7 +93,7 @@ func (s *SQLStore) RestoreCheckpoint(shard Shard) (cp pc.Checkpoint, _ error) {
 // runs, a new transaction may be started. The returned OpFuture will fail if
 // the "fence" column has been further modified from the result previously read
 // and updated by RestoreCheckpoint.
-func (s *SQLStore) StartCommit(shard Shard, cp pc.Checkpoint, waitFor OpFutures) OpFuture {
+func (s *SQLStore) StartCommit(shard Shard, cp *pc.Checkpoint, waitFor OpFutures) OpFuture {
 	var b, err = cp.Marshal()
 	if err != nil {
 		return client.FinishedOperation(err)

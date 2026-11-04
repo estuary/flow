@@ -21,7 +21,7 @@ func (s *RecorderSuite) TestNewFile(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -43,12 +43,12 @@ func (s *RecorderSuite) TestNewFile(c *gc.C) {
 
 	// Expect two LiveNodes, with increasing FirstOffset (as the commit completed between operations).
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 1, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 1, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 1, FirstOffset: offset, FirstChecksum: 0x00000000, LastSeqNo: 1}}},
-			{Fnode: 2, Segments: []Segment{
+			{Fnode: 2, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 2, FirstOffset: offset + 32, FirstChecksum: 0x568e8e4e, LastSeqNo: 2}}},
 		},
 	})
@@ -58,7 +58,7 @@ func (s *RecorderSuite) TestDeleteFile(c *gc.C) {
 	var ajc, _, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 
 	rec.RecordCreate("/strip/path/to/file")
@@ -72,7 +72,7 @@ func (s *RecorderSuite) TestDeleteFile(c *gc.C) {
 
 	// Expect no LiveNodes remain.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
 	})
 }
@@ -81,7 +81,7 @@ func (s *RecorderSuite) TestOverwriteExistingFile(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -104,10 +104,10 @@ func (s *RecorderSuite) TestOverwriteExistingFile(c *gc.C) {
 
 	// Expect one LiveNode of Fnode 3.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 3, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 3, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 3, FirstOffset: offset + 32, FirstChecksum: 0x8ee45505, LastSeqNo: 3}}},
 		},
 	})
@@ -117,7 +117,7 @@ func (s *RecorderSuite) TestLinkFile(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -134,10 +134,10 @@ func (s *RecorderSuite) TestLinkFile(c *gc.C) {
 
 	// Expect one LiveNode.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 1, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 1, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 1, FirstOffset: offset, FirstChecksum: 0x00000000, LastSeqNo: 2}}},
 		},
 	})
@@ -147,7 +147,7 @@ func (s *RecorderSuite) TestRenameTargetExists(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -181,10 +181,10 @@ func (s *RecorderSuite) TestRenameTargetExists(c *gc.C) {
 
 	// Expect only Fnode 2 in LiveNodes.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 2, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 2, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 2, FirstOffset: offset + 31, FirstChecksum: 0x5ccbeeaa, LastSeqNo: 5}}},
 		},
 	})
@@ -194,7 +194,7 @@ func (s *RecorderSuite) TestRenameTargetIsNew(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -217,10 +217,10 @@ func (s *RecorderSuite) TestRenameTargetIsNew(c *gc.C) {
 	c.Check(op.Unlink.Path, gc.Equals, "/source/path")
 
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 1, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 1, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 1, FirstOffset: offset, FirstChecksum: 0x00000000, LastSeqNo: 3}}},
 		},
 	})
@@ -230,7 +230,7 @@ func (s *RecorderSuite) TestFileAppends(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -266,10 +266,10 @@ func (s *RecorderSuite) TestFileAppends(c *gc.C) {
 	c.Check(s.readLen(c, op.Write.Length, br), gc.Equals, "second-write")
 
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 1, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 1, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 1, FirstOffset: offset, FirstChecksum: 0x00000000, LastSeqNo: 4}}},
 		},
 	})
@@ -283,7 +283,7 @@ func (s *RecorderSuite) TestPropertyUpdate(c *gc.C) {
 	c.Assert(err, gc.IsNil)
 	defer os.RemoveAll(dir)
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, dir, ajc)
 
 	// Properties are updated when a file is renamed to a property path.
@@ -308,10 +308,10 @@ func (s *RecorderSuite) TestPropertyUpdate(c *gc.C) {
 
 	// Property is tracked under fsm.Properties and produced into FSMHints.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log:       aRecoveryLog,
 		LiveNodes: nil,
-		Properties: []Property{
+		Properties: []*Property{
 			{
 				Path:    "/IDENTITY",
 				Content: "value",
@@ -324,7 +324,7 @@ func (s *RecorderSuite) TestMixedNewFileWriteAndDelete(c *gc.C) {
 	var ajc, r, br, cleanup = newBrokerLogAndReader(c)
 	defer cleanup()
 
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	var offset = r.AdjustedOffset(br)
 
@@ -343,10 +343,10 @@ func (s *RecorderSuite) TestMixedNewFileWriteAndDelete(c *gc.C) {
 
 	// Expect Fnode 2 (only) is included in LiveNodes, with its write.
 	var hints, _ = rec.BuildHints()
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 2, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 2, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 2, FirstChecksum: 0x950c2859, FirstOffset: offset + 31, LastSeqNo: 3}}}},
 	})
 }
@@ -357,7 +357,7 @@ func (s *RecorderSuite) TestContextCancellation(c *gc.C) {
 		ctx, cancel     = context.WithCancel(context.Background())
 		rjc             = pb.NewRoutedJournalClient(broker.Client(), pb.NoopDispatchRouter{})
 		ajc             = client.NewAppendService(ctx, rjc)
-		fsm, _          = NewFSM(FSMHints{Log: aRecoveryLog})
+		fsm, _          = NewFSM(&FSMHints{Log: aRecoveryLog})
 		rec             = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	)
 	defer cleanup()
@@ -397,14 +397,14 @@ func (s *RecorderSuite) TestUpdatingRecordedLog(c *gc.C) {
 	}()
 
 	// Initial recorder populates a fixture in first log.
-	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var fsm, _ = NewFSM(&FSMHints{Log: aRecoveryLog})
 	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
 	rec.DisableRegisterChecks()
 	rec.RecordCreate("/strip/file1")
 	<-rec.Barrier(nil).Done()
 
 	brokertest.CreateJournals(c, broker,
-		brokertest.Journal(pb.JournalSpec{Name: otherLog}))
+		brokertest.Journal(&pb.JournalSpec{Name: otherLog}))
 
 	// Second recorder uses a different log log.
 	var rec2 = NewRecorder(otherLog, rec.fsm, otherAuthor, "/strip", ajc)
@@ -414,13 +414,13 @@ func (s *RecorderSuite) TestUpdatingRecordedLog(c *gc.C) {
 	var hints, err = rec2.BuildHints()
 	c.Check(err, gc.IsNil)
 
-	c.Check(hints, gc.DeepEquals, FSMHints{
+	c.Check(hints, gc.DeepEquals, &FSMHints{
 		Log: otherLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 1, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 1, Segments: []*Segment{
 				{Author: anAuthor, FirstSeqNo: 1, FirstOffset: 0, FirstChecksum: 0x00000000, LastSeqNo: 1, Log: aRecoveryLog}}},
 			// Operation 2 is a sequenced no-op.
-			{Fnode: 3, Segments: []Segment{
+			{Fnode: 3, Segments: []*Segment{
 				{Author: otherAuthor, FirstSeqNo: 3, FirstOffset: 0, FirstChecksum: 0x61669370, LastSeqNo: 3}}},
 		},
 	})

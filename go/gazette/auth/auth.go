@@ -56,6 +56,10 @@ func (k *KeyedAuth) Authorize(ctx context.Context, claims pb.Claims, exp time.Du
 	var now = time.Now()
 	claims.IssuedAt = &jwt.NumericDate{Time: now}
 	claims.ExpiresAt = &jwt.NumericDate{Time: now.Add(exp)}
+	// Encode an omitted Selector as an empty one, rather than `null`.
+	if claims.Selector == nil {
+		claims.Selector = new(pb.LabelSelector)
+	}
 	var token, err = jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(k.Keys[0])
 
 	if err != nil {
@@ -175,7 +179,7 @@ var (
 	// errClaims is a defense-in-depth sentinel LabelSelector that won't match anything,
 	// just in case a caller fails to properly error-check a verification result.
 	errClaims = pb.Claims{
-		Selector: pb.LabelSelector{
+		Selector: &pb.LabelSelector{
 			Include: pb.MustLabelSet("this-label-will", "never-match"),
 		},
 	}

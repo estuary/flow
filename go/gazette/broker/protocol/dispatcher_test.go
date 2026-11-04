@@ -17,10 +17,10 @@ type DispatcherSuite struct{}
 
 func (s *DispatcherSuite) TestContextAdapters(c *gc.C) {
 	// WithDispatchRoute attaches Route & ID.
-	var ctx = WithDispatchRoute(context.Background(), buildRouteFixture(), ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
+	var ctx = WithDispatchRoute(context.Background(), buildRouteFixture(), &ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
 	c.Check(ctx.Value(dispatchRouteCtxKey{}), gc.DeepEquals, dispatchRoute{
 		route: buildRouteFixture(),
-		id:    ProcessSpec_ID{Zone: "remote", Suffix: "primary"},
+		id:    &ProcessSpec_ID{Zone: "remote", Suffix: "primary"},
 	})
 
 	var mr = new(mockRouter)
@@ -37,7 +37,7 @@ func (s *DispatcherSuite) TestContextAdapters(c *gc.C) {
 	ctx = WithDispatchItemRoute(ctx, mr, "item/to/route", true)
 	c.Check(ctx.Value(dispatchRouteCtxKey{}), gc.DeepEquals, dispatchRoute{
 		route:          buildRouteFixture(),
-		id:             ProcessSpec_ID{Zone: "remote", Suffix: "primary"},
+		id:             &ProcessSpec_ID{Zone: "remote", Suffix: "primary"},
 		item:           "item/to/route",
 		DispatchRouter: mr,
 	})
@@ -54,7 +54,7 @@ func (s *DispatcherSuite) TestDispatchCases(c *gc.C) {
 		disp.Pick(balancer.PickInfo{Ctx: context.Background()})
 	}, gc.PanicMatches, `expected dispatchRoute on Context; check for missing WithDispatchRoute \?`)
 
-	var ctx = WithDispatchRoute(context.Background(), Route{Primary: -1}, ProcessSpec_ID{})
+	var ctx = WithDispatchRoute(context.Background(), &Route{Primary: -1}, nil)
 
 	// Case: Called from initial state with an empty dispatchRoute. Expect a new
 	// SubConn to the default service address is started.
@@ -73,7 +73,7 @@ func (s *DispatcherSuite) TestDispatchCases(c *gc.C) {
 
 	// Case: Specific remote peer is dispatched to.
 	ctx = WithDispatchRoute(context.Background(),
-		buildRouteFixture(), ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
+		buildRouteFixture(), &ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
 
 	result, err = disp.Pick(balancer.PickInfo{Ctx: ctx})
 	c.Check(err, gc.Equals, balancer.ErrNoSubConnAvailable)
@@ -88,7 +88,7 @@ func (s *DispatcherSuite) TestDispatchCases(c *gc.C) {
 	c.Check(result.SubConn.(*testSubConnWrapper).name, gc.Equals, "remote.addr:80")
 
 	// Case: Route allows for multiple members. A local one is now dialed.
-	ctx = WithDispatchRoute(context.Background(), buildRouteFixture(), ProcessSpec_ID{})
+	ctx = WithDispatchRoute(context.Background(), buildRouteFixture(), nil)
 
 	_, err = disp.Pick(balancer.PickInfo{Ctx: ctx})
 	c.Check(err, gc.Equals, balancer.ErrNoSubConnAvailable)
@@ -131,7 +131,7 @@ func (s *DispatcherSuite) TestDispatchCases(c *gc.C) {
 	mockSubConn{Name: "remote.addr:80", disp: disp}.UpdateState(balancer.SubConnState{ConnectivityState: connectivity.TransientFailure})
 
 	ctx = WithDispatchRoute(context.Background(),
-		buildRouteFixture(), ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
+		buildRouteFixture(), &ProcessSpec_ID{Zone: "remote", Suffix: "primary"})
 
 	_, err = disp.Pick(balancer.PickInfo{Ctx: ctx})
 	c.Check(err, gc.Equals, balancer.ErrTransientFailure)
@@ -170,8 +170,8 @@ func (s *DispatcherSuite) TestDispatchMarkAndSweep(c *gc.C) {
 	defer disp.Close()
 
 	var err error
-	var localID = ProcessSpec_ID{Zone: "local", Suffix: "replica"}
-	var remoteID = ProcessSpec_ID{Zone: "remote", Suffix: "primary"}
+	var localID = &ProcessSpec_ID{Zone: "local", Suffix: "replica"}
+	var remoteID = &ProcessSpec_ID{Zone: "remote", Suffix: "primary"}
 	var localCtx = WithDispatchRoute(context.Background(), buildRouteFixture(), localID)
 	var remoteCtx = WithDispatchRoute(context.Background(), buildRouteFixture(), remoteID)
 
@@ -196,8 +196,8 @@ func (s *DispatcherSuite) TestDispatchMarkAndSweep(c *gc.C) {
 	c.Check(err, gc.Equals, balancer.ErrNoSubConnAvailable)
 
 	// Expect the mark of both were updated to the current sweepMark.
-	c.Check(disp.idConn[ProcessSpec_ID{Zone: "remote", Suffix: "primary"}].mark, gc.Equals, disp.sweepMark)
-	c.Check(disp.idConn[ProcessSpec_ID{Zone: "local", Suffix: "replica"}].mark, gc.Equals, disp.sweepMark)
+	c.Check(disp.idConn[dispatchKey{zone: "remote", suffix: "primary"}].mark, gc.Equals, disp.sweepMark)
+	c.Check(disp.idConn[dispatchKey{zone: "local", suffix: "replica"}].mark, gc.Equals, disp.sweepMark)
 
 	disp.sweep()
 	c.Check(cc.removed, gc.IsNil) // Expect sweep does nothing.
@@ -269,18 +269,18 @@ func (c *mockClientConn) NewSubConn(a []resolver.Address, opts balancer.NewSubCo
 	if c.err != nil {
 		return nil, c.err
 	}
-	
+
 	name := a[0].Addr
 	sc := &testSubConnWrapper{
 		name: name,
 		disp: c.disp,
 	}
-	
+
 	c.subConns[name] = sc
 	c.created = append(c.created, mockSubConn{Name: name, disp: c.disp})
-	
+
 	// StateListener is handled by the gRPC framework
-	
+
 	return sc, nil
 }
 
@@ -335,8 +335,8 @@ func (m mockSubConn) UpdateState(state balancer.SubConnState) {
 
 type mockRouter struct{ invalidated string }
 
-func (r *mockRouter) Route(_ context.Context, _ string) Route { return buildRouteFixture() }
-func (r *mockRouter) IsNoopRouter() bool                      { return false }
+func (r *mockRouter) Route(_ context.Context, _ string) *Route { return buildRouteFixture() }
+func (r *mockRouter) IsNoopRouter() bool                       { return false }
 
 func (r *mockRouter) UpdateRoute(item string, rt *Route) {
 	if rt != nil {
@@ -345,10 +345,10 @@ func (r *mockRouter) UpdateRoute(item string, rt *Route) {
 	r.invalidated = item
 }
 
-func buildRouteFixture() Route {
-	return Route{
+func buildRouteFixture() *Route {
+	return &Route{
 		Primary: 0,
-		Members: []ProcessSpec_ID{
+		Members: []*ProcessSpec_ID{
 			{Zone: "remote", Suffix: "primary"},
 			{Zone: "local", Suffix: "replica"},
 			{Zone: "local", Suffix: "other-replica"},

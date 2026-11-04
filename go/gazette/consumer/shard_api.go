@@ -39,7 +39,7 @@ func ShardStat(ctx context.Context, claims pb.Claims, srv *Service, req *pc.Stat
 		return resp, err
 	} else if res.Store == nil {
 		// Non-local Shard. Proxy to the resolved primary peer.
-		req.Header = &res.Header
+		req.Header = res.Header
 		return pc.NewShardClient(srv.Loopback).Stat(
 			pb.WithDispatchRoute(ctx, req.Header.Route, req.Header.ProcessId), req)
 	}
@@ -64,7 +64,7 @@ func ShardList(ctx context.Context, claims pb.Claims, srv *Service, req *pc.List
 		Status: pc.Status_OK,
 		Header: pbx.NewUnroutedHeader(s),
 	}
-	var scratch pb.LabelSet
+	var scratch = new(pb.LabelSet)
 
 	var it = allocator.LeftJoin{
 		LenL: len(s.Items),
@@ -76,8 +76,10 @@ func ShardList(ctx context.Context, claims pb.Claims, srv *Service, req *pc.List
 		},
 	}
 	for cur, ok := it.Next(); ok; cur, ok = it.Next() {
-		var shard = pc.ListResponse_Shard{
-			Spec: *s.Items[cur.Left].Decoded.(allocator.Item).ItemValue.(*pc.ShardSpec)}
+		var shard = &pc.ListResponse_Shard{
+			Spec:  s.Items[cur.Left].Decoded.(allocator.Item).ItemValue.(*pc.ShardSpec),
+			Route: new(pb.Route),
+		}
 
 		// LabelSetExt() truncates `scratch` while re-using its storage.
 		scratch = shard.Spec.LabelSetExt(scratch)
@@ -87,12 +89,12 @@ func ShardList(ctx context.Context, claims pb.Claims, srv *Service, req *pc.List
 		}
 		shard.ModRevision = s.Items[cur.Left].Raw.ModRevision
 		shard.CreateRevision = s.Items[cur.Left].Raw.CreateRevision
-		pbx.Init(&shard.Route, s.Assignments[cur.RightBegin:cur.RightEnd])
-		pbx.AttachEndpoints(&shard.Route, s.KS)
+		pbx.Init(shard.Route, s.Assignments[cur.RightBegin:cur.RightEnd])
+		pbx.AttachEndpoints(shard.Route, s.KS)
 
 		for _, asn := range s.Assignments[cur.RightBegin:cur.RightEnd] {
 			shard.Status = append(shard.Status,
-				*asn.Decoded.(allocator.Assignment).AssignmentValue.(*pc.ReplicaStatus))
+				asn.Decoded.(allocator.Assignment).AssignmentValue.(*pc.ReplicaStatus))
 		}
 
 		resp.Shards = append(resp.Shards, shard)
@@ -110,7 +112,7 @@ func ShardApply(ctx context.Context, claims pb.Claims, srv *Service, req *pc.App
 
 	var cmp []clientv3.Cmp
 	var ops []clientv3.Op
-	var scratch pb.LabelSet
+	var scratch = new(pb.LabelSet)
 
 	for _, change := range req.Changes {
 		var key string
@@ -185,7 +187,7 @@ func ShardGetHints(ctx context.Context, claims pb.Claims, srv *Service, req *pc.
 	}
 	var spec = item.ItemValue.(*pc.ShardSpec)
 
-	if !claims.Selector.Matches(spec.LabelSetExt(pb.LabelSet{})) {
+	if !claims.Selector.Matches(spec.LabelSetExt(&pb.LabelSet{})) {
 		resp.Status = pc.Status_SHARD_NOT_FOUND
 		return resp, nil
 	}
@@ -196,14 +198,14 @@ func ShardGetHints(ctx context.Context, claims pb.Claims, srv *Service, req *pc.
 	}
 
 	if h.hints[0] != nil {
-		resp.PrimaryHints = pc.GetHintsResponse_ResponseHints{
+		resp.PrimaryHints = &pc.GetHintsResponse_ResponseHints{
 			Hints: h.hints[0],
 		}
 	}
 
 	if len(h.hints) > 1 {
 		for _, hints := range h.hints[1:] {
-			resp.BackupHints = append(resp.BackupHints, pc.GetHintsResponse_ResponseHints{
+			resp.BackupHints = append(resp.BackupHints, &pc.GetHintsResponse_ResponseHints{
 				Hints: hints,
 			})
 		}

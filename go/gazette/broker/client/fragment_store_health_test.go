@@ -20,7 +20,7 @@ func TestCheckFragmentStoreHealth(t *testing.T) {
 	broker.FragmentStoreHealthFunc = func(ctx context.Context, req *pb.FragmentStoreHealthRequest) (*pb.FragmentStoreHealthResponse, error) {
 		return &pb.FragmentStoreHealthResponse{
 			Status: pb.Status_OK,
-			Header: *buildHeaderFixture(broker),
+			Header: buildHeaderFixture(broker),
 		}, nil
 	}
 
@@ -34,7 +34,7 @@ func TestCheckFragmentStoreHealth(t *testing.T) {
 		return &pb.FragmentStoreHealthResponse{
 			Status:           pb.Status_FRAGMENT_STORE_UNHEALTHY,
 			StoreHealthError: "store is unhealthy: connection timeout",
-			Header:           *buildHeaderFixture(broker),
+			Header:           buildHeaderFixture(broker),
 		}, nil
 	}
 
@@ -57,7 +57,7 @@ func TestCheckFragmentStoreHealth(t *testing.T) {
 	broker.FragmentStoreHealthFunc = func(ctx context.Context, req *pb.FragmentStoreHealthRequest) (*pb.FragmentStoreHealthResponse, error) {
 		return &pb.FragmentStoreHealthResponse{
 			Status: pb.Status_JOURNAL_NOT_FOUND,
-			Header: *buildHeaderFixture(broker),
+			Header: buildHeaderFixture(broker),
 		}, nil
 	}
 
@@ -72,7 +72,7 @@ func TestCheckFragmentStoreHealth(t *testing.T) {
 		gotReq = req
 		return &pb.FragmentStoreHealthResponse{
 			Status: pb.Status_OK,
-			Header: *buildHeaderFixture(broker),
+			Header: buildHeaderFixture(broker),
 		}, nil
 	}
 

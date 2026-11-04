@@ -131,7 +131,7 @@ func (tc *taskControl) syncNow(
 // shards before deleting the old, so both can briefly appear here and we take
 // the older. Sync-now during a reset is meaningless either way: the task is
 // being backfilled from scratch.
-func taskShardZero(state *allocator.State, claims pb.Claims, taskName string) (*pc.ShardSpec, pb.Route, error) {
+func taskShardZero(state *allocator.State, claims pb.Claims, taskName string) (*pc.ShardSpec, *pb.Route, error) {
 	state.KS.Mu.RLock()
 	defer state.KS.Mu.RUnlock()
 
@@ -153,24 +153,24 @@ func taskShardZero(state *allocator.State, claims pb.Claims, taskName string) (*
 		}
 	}
 	// Act as if an unauthorized shard doesn't exist, as Resolve does.
-	if spec == nil || !claims.Selector.Matches(spec.LabelSetExt(pb.LabelSet{})) {
-		return nil, pb.Route{}, status.Errorf(codes.NotFound,
+	if spec == nil || !claims.Selector.Matches(spec.LabelSetExt(&pb.LabelSet{})) {
+		return nil, nil, status.Errorf(codes.NotFound,
 			"task %s was not found in this data plane (or your authorization does not cover it)", taskName)
 	}
 
 	var asn, _, ok = primaryAssignment(state, spec.Id)
 	if !ok || state.LocalMemberInd == -1 {
-		return nil, pb.Route{}, status.Errorf(codes.Unavailable,
+		return nil, nil, status.Errorf(codes.Unavailable,
 			"task shard %s has no ready primary", spec.Id)
 	}
-	var id = pb.ProcessSpec_ID{Zone: asn.MemberZone, Suffix: asn.MemberSuffix}
+	var id = &pb.ProcessSpec_ID{Zone: asn.MemberZone, Suffix: asn.MemberSuffix}
 	var endpoint, found = memberEndpoint(state, id)
 	if !found {
-		return nil, pb.Route{}, status.Errorf(codes.Unavailable,
-			"primary reactor %s of task shard %s is not present in Etcd", &id, spec.Id)
+		return nil, nil, status.Errorf(codes.Unavailable,
+			"primary reactor %s of task shard %s is not present in Etcd", id, spec.Id)
 	}
-	var route = pb.Route{Members: []pb.ProcessSpec_ID{id}, Endpoints: []pb.Endpoint{endpoint}, Primary: -1}
-	if id == state.Members[state.LocalMemberInd].Decoded.(allocator.Member).MemberValue.(*pc.ConsumerSpec).Id {
+	var route = &pb.Route{Members: []*pb.ProcessSpec_ID{id}, Endpoints: []pb.Endpoint{endpoint}, Primary: -1}
+	if local := state.Members[state.LocalMemberInd].Decoded.(allocator.Member).MemberValue.(*pc.ConsumerSpec).Id; id.Zone == local.Zone && id.Suffix == local.Suffix {
 		route.Primary = 0
 	}
 	return spec, route, nil

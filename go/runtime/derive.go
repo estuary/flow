@@ -77,7 +77,7 @@ func newDeriveApp(host *FlowConsumer, shard consumer.Shard, recorder *recoverylo
 	}, nil
 }
 
-func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _err error) {
+func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ *pf.Checkpoint, _err error) {
 	defer func() {
 		if _err != nil {
 			d.term.cancel()
@@ -85,7 +85,7 @@ func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _e
 	}()
 
 	if err := d.initTerm(shard); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 
 	// Fail the shard if its runtime-v2 flag has been turned on. NewStore is
@@ -94,7 +94,7 @@ func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _e
 	// surface a functional error so the controller restarts the shard,
 	// at which point NewStore re-evaluates the flag and selects V2.
 	if useRuntimeV2(shard.Spec().LabelSet) {
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"runtime-v2 feature flag is set but this shard is running the V1 derivation runtime; failing to force a restart")
 	}
 
@@ -113,10 +113,10 @@ func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _e
 	select {
 	case err := <-d.watch.UpdateCh():
 		if err != nil {
-			return pf.Checkpoint{}, fmt.Errorf("initializing journal watch: %w", err)
+			return nil, fmt.Errorf("initializing journal watch: %w", err)
 		}
 	case <-d.term.ctx.Done():
-		return pf.Checkpoint{}, d.term.ctx.Err()
+		return nil, d.term.ctx.Err()
 	}
 
 	var requestExt = &pr.DeriveRequestExt{
@@ -141,12 +141,12 @@ func (d *deriveApp) RestoreCheckpoint(shard consumer.Shard) (_ pf.Checkpoint, _e
 
 	var opened, err = doRecv[pd.Response](d.client)
 	if err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 	var openedExt = pr.FromInternal[pr.DeriveResponseExt](opened.Internal)
 	d.container.Store(openedExt.Container)
 
-	return *opened.Opened.RuntimeCheckpoint, nil
+	return opened.Opened.RuntimeCheckpoint, nil
 }
 
 // ConsumeMessage forwards a Read to the derive runtime.
@@ -204,7 +204,7 @@ func (d *deriveApp) FinalizeTxn(shard consumer.Shard, pub *message.Publisher) er
 	}
 }
 
-func (d *deriveApp) StartCommit(_ consumer.Shard, cp pf.Checkpoint, waitFor client.OpFutures) client.OpFuture {
+func (d *deriveApp) StartCommit(_ consumer.Shard, cp *pf.Checkpoint, waitFor client.OpFutures) client.OpFuture {
 	ops.PublishLog(d.opsPublisher, ops.Log_debug,
 		"StartCommit",
 		"derivation", d.term.labels.TaskName,
@@ -217,7 +217,7 @@ func (d *deriveApp) StartCommit(_ consumer.Shard, cp pf.Checkpoint, waitFor clie
 
 	// Tell derive runtime we're starting to commit.
 	if err := doSend[pd.Response](d.client, &pd.Request{
-		StartCommit: &pd.Request_StartCommit{RuntimeCheckpoint: &cp},
+		StartCommit: &pd.Request_StartCommit{RuntimeCheckpoint: cp},
 	}); err != nil {
 		return client.FinishedOperation(err)
 	}

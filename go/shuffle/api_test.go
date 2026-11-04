@@ -55,9 +55,9 @@ func TestAPIIntegrationWithFixtures(t *testing.T) {
 	defer etcdtest.Cleanup()
 
 	var bk = brokertest.NewBroker(t, etcd, "local", "broker")
-	var journalSpec = brokertest.Journal(pb.JournalSpec{
+	var journalSpec = brokertest.Journal(&pb.JournalSpec{
 		Name:     "a/journal",
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	})
 	brokertest.CreateJournals(t, bk, journalSpec)
 
@@ -95,7 +95,7 @@ func TestAPIIntegrationWithFixtures(t *testing.T) {
 		EndOffset:    0,
 		Range:        range_,
 		Coordinator:  "the-coordinator",
-		Resolution:   &mockHeader,
+		Resolution:   mockHeader,
 		ShuffleIndex: 0,
 		Derivation:   derivation,
 	}
@@ -150,7 +150,7 @@ func TestAPIIntegrationWithFixtures(t *testing.T) {
 
 	var replayRead = &read{
 		publisher: localPublisher,
-		spec:      *journalSpec,
+		spec:      journalSpec,
 		req:       req,
 	}
 	replayRead.start(backgroundCtx, 0, mockResolveFn, shuffler, nil)
@@ -195,7 +195,7 @@ func TestAPIIntegrationWithFixtures(t *testing.T) {
 
 	var badRead = &read{
 		publisher: localPublisher,
-		spec:      *journalSpec,
+		spec:      journalSpec,
 		req:       req,
 	}
 	badRead.start(backgroundCtx, 0, mockResolveFn, shuffler, nil)
@@ -250,9 +250,9 @@ var localPublisher = ops.NewLocalPublisher(
 	},
 )
 
-var mockHeader = pb.Header{
-	Route: pb.Route{Primary: -1},
-	Etcd: pb.Header_Etcd{
+var mockHeader = &pb.Header{
+	Route: &pb.Route{Primary: -1},
+	Etcd: &pb.Header_Etcd{
 		ClusterId: 1234,
 		MemberId:  1234,
 		Revision:  1234,

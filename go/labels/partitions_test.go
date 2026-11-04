@@ -96,7 +96,7 @@ func TestJournalSuffixGeneration(t *testing.T) {
 	require.Equal(t, "bar=hi%20there/foo=%_32/pivot=005de0f0", suffix)
 
 	// Case: No partitions.
-	set = EncodeHexU32Label(KeyBegin, 6152432, pb.LabelSet{})
+	set = EncodeHexU32Label(KeyBegin, 6152432, &pb.LabelSet{})
 	set = EncodeHexU32Label(KeyEnd, 7891011, set)
 
 	suffix, err = PartitionSuffix(set)
@@ -115,7 +115,7 @@ func TestShardSuffixGeneration(t *testing.T) {
 		KeyEnd:      123456,
 		RClockBegin: 0,
 		RClockEnd:   78910,
-	}, pf.LabelSet{})
+	}, &pf.LabelSet{})
 
 	var suffix, err = ShardSuffix(labels)
 	require.NoError(t, err)

@@ -21,8 +21,8 @@ func TestReadMessages(t *testing.T) {
 	var aa, _ = tf.pub.PublishCommitted(toSourceB, &testMessage{Key: "skipped"})
 	<-aa.Done()
 
-	var cp = pc.Checkpoint{
-		Sources: map[pb.Journal]pc.Checkpoint_Source{
+	var cp = &pc.Checkpoint{
+		Sources: map[pb.Journal]*pc.Checkpoint_Source{
 			sourceB.Name: {ReadThrough: aa.Response().Commit.End},
 		},
 	}
@@ -52,7 +52,7 @@ func TestReadMessagesFailsWithUnknownJournal(t *testing.T) {
 	shard.resolved.spec.Sources[1].Journal = "yyy/zzz"
 
 	// Error is detected on first attempt at reading a message.
-	startReadingMessages(shard, pc.Checkpoint{}, ch)
+	startReadingMessages(shard, &pc.Checkpoint{}, ch)
 	require.EqualError(t, (<-ch).Error,
 		"fetching journal spec: named journal does not exist (yyy/zzz)")
 }
@@ -65,7 +65,7 @@ func TestReadMessagesFailsWithBadFraming(t *testing.T) {
 	shard.resolved.spec.Sources[1].Journal = shard.Spec().RecoveryLog()
 
 	// Error is detected on first attempt at reading a message.
-	startReadingMessages(shard, pc.Checkpoint{}, ch)
+	startReadingMessages(shard, &pc.Checkpoint{}, ch)
 	require.EqualError(t, (<-ch).Error, "determining framing: unrecognized "+labels.ContentType+
 		" ("+labels.ContentType_RecoveryLog+")")
 }

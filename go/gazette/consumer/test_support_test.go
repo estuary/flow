@@ -25,20 +25,20 @@ import (
 )
 
 var (
-	localID  = pb.ProcessSpec_ID{Zone: "local", Suffix: "consumer"}
-	remoteID = pb.ProcessSpec_ID{Zone: "remote", Suffix: "consumer"}
+	localID  = &pb.ProcessSpec_ID{Zone: "local", Suffix: "consumer"}
+	remoteID = &pb.ProcessSpec_ID{Zone: "remote", Suffix: "consumer"}
 
-	sourceA = brokertest.Journal(pb.JournalSpec{
+	sourceA = brokertest.Journal(&pb.JournalSpec{
 		Name:     "source/A",
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	})
-	sourceB = brokertest.Journal(pb.JournalSpec{
+	sourceB = brokertest.Journal(&pb.JournalSpec{
 		Name:     "source/B",
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	})
-	echoOut = brokertest.Journal(pb.JournalSpec{
+	echoOut = brokertest.Journal(&pb.JournalSpec{
 		Name:     "echo/out",
-		LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
+		LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_JSONLines),
 	})
 )
 
@@ -64,12 +64,12 @@ func (m *testMessage) NewAcknowledgement(pb.Journal) message.Message { return ne
 // errStore is a Store that errors.
 type errStore struct{ app *testApplication }
 
-func (s *errStore) StartCommit(Shard, pc.Checkpoint, OpFutures) OpFuture {
+func (s *errStore) StartCommit(Shard, *pc.Checkpoint, OpFutures) OpFuture {
 	return client.FinishedOperation(s.app.startCommitErr)
 }
 
-func (s *errStore) RestoreCheckpoint(Shard) (pc.Checkpoint, error) {
-	return pc.Checkpoint{}, s.app.restoreCheckpointErr
+func (s *errStore) RestoreCheckpoint(Shard) (*pc.Checkpoint, error) {
+	return new(pc.Checkpoint), s.app.restoreCheckpointErr
 }
 
 func (s *errStore) Destroy() {}
@@ -182,17 +182,17 @@ func newTestFixture(t require.TestingT) (*testFixture, func()) {
 	var bk = brokertest.NewBroker(t, etcd, "local", "broker")
 
 	brokertest.CreateJournals(t, bk,
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:     pb.Journal(aRecoveryLogPrefix + "/" + shardA),
-			LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
 		}),
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:     pb.Journal(aRecoveryLogPrefix + "/" + shardB),
-			LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
 		}),
-		brokertest.Journal(pb.JournalSpec{
+		brokertest.Journal(&pb.JournalSpec{
 			Name:     pb.Journal(aRecoveryLogPrefix + "/" + shardC),
-			LabelSet: pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
+			LabelSet: *pb.MustLabelSet(labels.ContentType, labels.ContentType_RecoveryLog),
 		}),
 		sourceA,
 		sourceB,
@@ -284,7 +284,7 @@ func disableShardTransitions() (reset func()) {
 	}
 }
 
-func (f *testFixture) allocateShard(spec *pc.ShardSpec, assignments ...pb.ProcessSpec_ID) {
+func (f *testFixture) allocateShard(spec *pc.ShardSpec, assignments ...*pb.ProcessSpec_ID) {
 	var revision = f.allocateShardNoWait(spec, assignments...)
 
 	// Wait for the Etcd revision to be read-through by the fixture's KeySpace.
@@ -293,11 +293,11 @@ func (f *testFixture) allocateShard(spec *pc.ShardSpec, assignments ...pb.Proces
 	f.ks.Mu.RUnlock()
 }
 
-func (f *testFixture) allocateShardNoWait(spec *pc.ShardSpec, assignments ...pb.ProcessSpec_ID) int64 {
+func (f *testFixture) allocateShardNoWait(spec *pc.ShardSpec, assignments ...*pb.ProcessSpec_ID) int64 {
 	var ops []clientv3.Op
 
 	// Upsert ConsumerSpec fixtures.
-	for _, id := range []pb.ProcessSpec_ID{localID, remoteID} {
+	for _, id := range []*pb.ProcessSpec_ID{localID, remoteID} {
 		var key = allocator.MemberKey(f.ks, id.Zone, id.Suffix)
 		ops = append(ops, clientv3.OpPut(key, makeConsumer(id).MarshalString()))
 	}
@@ -318,7 +318,7 @@ func (f *testFixture) allocateShardNoWait(spec *pc.ShardSpec, assignments ...pb.
 
 	// Set updated |assignments|.
 	for slot, id := range assignments {
-		if id == (pb.ProcessSpec_ID{}) {
+		if id == nil {
 			continue
 		}
 
@@ -346,7 +346,7 @@ func (f *testFixture) allocateShardNoWait(spec *pc.ShardSpec, assignments ...pb.
 	return resp.Header.Revision
 }
 
-func (f *testFixture) setReplicaStatus(spec *pc.ShardSpec, assignment pb.ProcessSpec_ID, slot int, code pc.ReplicaStatus_Code) {
+func (f *testFixture) setReplicaStatus(spec *pc.ShardSpec, assignment *pb.ProcessSpec_ID, slot int, code pc.ReplicaStatus_Code) {
 	var errors []string
 	if code == pc.ReplicaStatus_FAILED {
 		// ReplicaStatus will validate that Errors is set for FAILED replicas.
@@ -387,7 +387,7 @@ func (f *testFixture) writeTxnPubACKs() []*client.AsyncAppend {
 func makeShard(id pc.ShardID) *pc.ShardSpec {
 	return &pc.ShardSpec{
 		Id: id,
-		Sources: []pc.ShardSpec_Source{
+		Sources: []*pc.ShardSpec_Source{
 			{Journal: sourceA.Name, MinOffset: int64(len(sourceAWriteFixture))},
 			{Journal: sourceB.Name},
 		},
@@ -402,7 +402,7 @@ func makeShard(id pc.ShardID) *pc.ShardSpec {
 func makeRemoteShard(id pc.ShardID) *pc.ShardSpec {
 	return &pc.ShardSpec{
 		Id: id,
-		Sources: []pc.ShardSpec_Source{
+		Sources: []*pc.ShardSpec_Source{
 			{Journal: sourceA.Name, MinOffset: int64(len(sourceAWriteFixture))},
 			{Journal: sourceB.Name},
 		},
@@ -411,7 +411,7 @@ func makeRemoteShard(id pc.ShardID) *pc.ShardSpec {
 	}
 }
 
-func makeConsumer(id pb.ProcessSpec_ID) *pc.ConsumerSpec {
+func makeConsumer(id *pb.ProcessSpec_ID) *pc.ConsumerSpec {
 	return &pc.ConsumerSpec{
 		ProcessSpec: pb.ProcessSpec{
 			Id:       id,
@@ -450,7 +450,7 @@ func expectStatusCode(t require.TestingT, state *allocator.State, code pc.Replic
 	}
 }
 
-func playAndComplete(t require.TestingT, shard *shard) pc.Checkpoint {
+func playAndComplete(t require.TestingT, shard *shard) *pc.Checkpoint {
 	go func() { require.NoError(t, beginRecovery(shard)) }()
 
 	// This steps are ordinarily done by servePrimary(),

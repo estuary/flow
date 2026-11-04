@@ -128,8 +128,8 @@ func (s *ReaderSuite) TestReaderCases(c *gc.C) {
 	c.Check(err, gc.IsNil)
 
 	// And that the Route is cached.
-	c.Check(rjc.Route(ctx, "a/journal"), gc.DeepEquals, pb.Route{
-		Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+	c.Check(rjc.Route(ctx, "a/journal"), gc.DeepEquals, &pb.Route{
+		Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 		Endpoints: []pb.Endpoint{broker.Endpoint()},
 		Primary:   0,
 	})
@@ -451,13 +451,13 @@ func buildFragmentFixture(c *gc.C) (frag pb.Fragment, url string, dir string, cl
 
 func buildHeaderFixture(ep interface{ Endpoint() pb.Endpoint }) *pb.Header {
 	return &pb.Header{
-		ProcessId: pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
-		Route: pb.Route{
-			Members:   []pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
+		ProcessId: &pb.ProcessSpec_ID{Zone: "a", Suffix: "broker"},
+		Route: &pb.Route{
+			Members:   []*pb.ProcessSpec_ID{{Zone: "a", Suffix: "broker"}},
 			Endpoints: []pb.Endpoint{ep.Endpoint()},
 			Primary:   0,
 		},
-		Etcd: pb.Header_Etcd{
+		Etcd: &pb.Header_Etcd{
 			ClusterId: 12,
 			MemberId:  34,
 			Revision:  56,

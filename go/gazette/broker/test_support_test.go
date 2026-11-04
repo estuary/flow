@@ -29,7 +29,7 @@ import (
 //     as needed.
 type testBroker struct {
 	t     require.TestingT
-	id    pb.ProcessSpec_ID
+	id    *pb.ProcessSpec_ID
 	tasks *task.Group
 	ks    *keyspace.KeySpace
 	svc   *Service
@@ -39,13 +39,13 @@ type testBroker struct {
 
 // mockBroker pairs a teststub.Broker with that broker's announcement to Etcd.
 type mockBroker struct {
-	id pb.ProcessSpec_ID
+	id *pb.ProcessSpec_ID
 	*teststub.Broker
 }
 
 // newTestBroker returns a local testBroker of |id|. |newReplicaFn| should be
 // either |newReadyReplica| or |newReplica|.
-func newTestBroker(t require.TestingT, etcd *clientv3.Client, id pb.ProcessSpec_ID) *testBroker {
+func newTestBroker(t require.TestingT, etcd *clientv3.Client, id *pb.ProcessSpec_ID) *testBroker {
 	var auth, err = auth.NewKeyedAuth("c3VwZXIgc2VjcmV0")
 	require.NoError(t, err)
 
@@ -117,7 +117,7 @@ func (bk *testBroker) resolve(journal pb.Journal) *resolution {
 
 // header returns the broker's current protocol.Header of the journal.
 // It's a convenience for populating response expectations.
-func (bk *testBroker) header(journal pb.Journal) *pb.Header { return &bk.resolve(journal).Header }
+func (bk *testBroker) header(journal pb.Journal) *pb.Header { return bk.resolve(journal).Header }
 
 // replica returns the broker's *replica instance for the |journal|.
 func (bk *testBroker) replica(journal pb.Journal) *replica { return bk.resolve(journal).replica }
@@ -135,7 +135,7 @@ func (bk *testBroker) catchUpKeySpace() {
 }
 
 // newMockBroker returns a *teststub.Broker with an established member key.
-func newMockBroker(t require.TestingT, etcd clientv3.KV, id pb.ProcessSpec_ID) mockBroker {
+func newMockBroker(t require.TestingT, etcd clientv3.KV, id *pb.ProcessSpec_ID) mockBroker {
 	var key = allocator.MemberKey(&keyspace.KeySpace{Root: "/broker.test"}, id.Zone, id.Suffix)
 	var stub = teststub.NewBroker(t)
 
@@ -148,13 +148,13 @@ func newMockBroker(t require.TestingT, etcd clientv3.KV, id pb.ProcessSpec_ID) m
 }
 
 // setTestJournal creates or updates |spec| with the given assigned broker |ids|
-// via a single Etcd transaction. A zero-valued ProcessSpec_ID means the
+// via a single Etcd transaction. A nil ProcessSpec_ID means the
 // allocation slot at that index is left empty. Any other journal assignments
 // are removed.
-func setTestJournal(bk *testBroker, spec pb.JournalSpec, ids ...pb.ProcessSpec_ID) {
-	spec = pb.UnionJournalSpecs(spec, pb.JournalSpec{
+func setTestJournal(bk *testBroker, spec *pb.JournalSpec, ids ...*pb.ProcessSpec_ID) {
+	spec = pb.UnionJournalSpecs(spec, &pb.JournalSpec{
 		Replication: 0, // Must be provided by caller.
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Length:           1024,
 			RefreshInterval:  time.Second,
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
@@ -178,7 +178,7 @@ func setTestJournal(bk *testBroker, spec pb.JournalSpec, ids ...pb.ProcessSpec_I
 
 	// Set updated broker assignments.
 	for slot, id := range ids {
-		if id == (pb.ProcessSpec_ID{}) {
+		if id == nil {
 			continue
 		}
 		var key = allocator.AssignmentKey(bk.ks, allocator.Assignment{

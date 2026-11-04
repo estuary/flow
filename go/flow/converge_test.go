@@ -16,6 +16,7 @@ import (
 	"github.com/estuary/flow/go/protocols/catalog"
 	"github.com/estuary/flow/go/protocols/fdb/tuple"
 	pf "github.com/estuary/flow/go/protocols/flow"
+	"github.com/gogo/protobuf/proto"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 )
@@ -78,7 +79,7 @@ func TestConvergence(t *testing.T) {
 			KeyEnd:      0x2fffffff,
 			RClockBegin: 0x60000000,
 			RClockEnd:   0x9fffffff,
-		}, pf.LabelSet{}),
+		}, &pf.LabelSet{}),
 	)
 	require.NoError(t, err)
 	logSpec1 := BuildRecoverySpec(derivation.Derivation.RecoveryLogTemplate, shardSpec1)
@@ -89,7 +90,7 @@ func TestConvergence(t *testing.T) {
 			KeyEnd:      0x3fffffff,
 			RClockBegin: 0x60000000,
 			RClockEnd:   0x7fffffff,
-		}, pf.LabelSet{}),
+		}, &pf.LabelSet{}),
 	)
 	require.NoError(t, err)
 	logSpec2 := BuildRecoverySpec(derivation.Derivation.RecoveryLogTemplate, shardSpec2)
@@ -100,25 +101,25 @@ func TestConvergence(t *testing.T) {
 			KeyEnd:      0x3fffffff,
 			RClockBegin: 0x80000000,
 			RClockEnd:   0x9fffffff,
-		}, pf.LabelSet{}),
+		}, &pf.LabelSet{}),
 	)
 	require.NoError(t, err)
 	logSpec3 := BuildRecoverySpec(derivation.Derivation.RecoveryLogTemplate, shardSpec3)
 
-	var allPartitions = []pb.ListResponse_Journal{
-		{Spec: *partitionSpec1, ModRevision: 11},
-		{Spec: *partitionSpec2, ModRevision: 22},
-		{Spec: *partitionSpec3, ModRevision: 33},
+	var allPartitions = []*pb.ListResponse_Journal{
+		{Spec: partitionSpec1, ModRevision: 11},
+		{Spec: partitionSpec2, ModRevision: 22},
+		{Spec: partitionSpec3, ModRevision: 33},
 	}
-	var allShards = []pc.ListResponse_Shard{
-		{Spec: *shardSpec1, ModRevision: 44},
-		{Spec: *shardSpec2, ModRevision: 55},
-		{Spec: *shardSpec3, ModRevision: 66},
+	var allShards = []*pc.ListResponse_Shard{
+		{Spec: shardSpec1, ModRevision: 44},
+		{Spec: shardSpec2, ModRevision: 55},
+		{Spec: shardSpec3, ModRevision: 66},
 	}
-	var allLogs = []pb.ListResponse_Journal{
-		{Spec: *logSpec1, ModRevision: 77},
-		{Spec: *logSpec2, ModRevision: 88},
-		{Spec: *logSpec3, ModRevision: 99},
+	var allLogs = []*pb.ListResponse_Journal{
+		{Spec: logSpec1, ModRevision: 77},
+		{Spec: logSpec2, ModRevision: 88},
+		{Spec: logSpec3, ModRevision: 99},
 	}
 
 	t.Run("list-shards-request", func(t *testing.T) {
@@ -168,12 +169,12 @@ func TestConvergence(t *testing.T) {
 			labels.EncodeRange(pf.RangeSpec{
 				KeyEnd:    0x10000000,
 				RClockEnd: 0x10000000,
-			}, pf.LabelSet{}))
+			}, &pf.LabelSet{}))
 		require.NoError(t, err)
 
 		// Case: already has a split-source.
 		shard.LabelSet.SetValue(labels.SplitSource, "whoops")
-		_, err = MapShardToSplit(derivation, []pc.ListResponse_Shard{{Spec: *shard}}, false)
+		_, err = MapShardToSplit(derivation, []*pc.ListResponse_Shard{{Spec: shard}}, false)
 		require.EqualError(t, err,
 			"shard derivation/example/derivation/ffffffffffffffff/00000000-00000000 is already splitting from source whoops")
 
@@ -181,7 +182,7 @@ func TestConvergence(t *testing.T) {
 		shard.LabelSet.Remove(labels.SplitSource)
 		shard.LabelSet.SetValue(labels.SplitTarget, "whoops")
 
-		_, err = MapShardToSplit(derivation, []pc.ListResponse_Shard{{Spec: *shard}}, false)
+		_, err = MapShardToSplit(derivation, []*pc.ListResponse_Shard{{Spec: shard}}, false)
 		require.EqualError(t, err,
 			"shard derivation/example/derivation/ffffffffffffffff/00000000-00000000 is already splitting into target whoops")
 
@@ -222,8 +223,8 @@ func TestConvergence(t *testing.T) {
 
 	// aj & as are empty fixtures which verify that routines are correctly
 	// appending into the passed-in values.
-	var aj = []pb.ApplyRequest_Change{{Delete: "journal-prelude"}}
-	var as = []pc.ApplyRequest_Change{{Delete: "shard-prelude"}}
+	var aj = []*pb.ApplyRequest_Change{{Delete: "journal-prelude"}}
+	var as = []*pc.ApplyRequest_Change{{Delete: "shard-prelude"}}
 
 	t.Run("collection-has-no-changes", func(t *testing.T) {
 		var out, err = CollectionChanges(collection, allPartitions, desiredPartitions, aj[:1])
@@ -244,7 +245,8 @@ func TestConvergence(t *testing.T) {
 	})
 
 	t.Run("collection-update", func(t *testing.T) {
-		var modified = append([]pb.ListResponse_Journal(nil), allPartitions...)
+		var modified = append([]*pb.ListResponse_Journal(nil), allPartitions...)
+		modified[0] = proto.Clone(modified[0]).(*pb.ListResponse_Journal)
 		modified[0].Spec.Replication = 42
 
 		var out, err = CollectionChanges(collection, modified, desiredPartitions, aj[:1])
@@ -293,7 +295,8 @@ func TestConvergence(t *testing.T) {
 	})
 
 	t.Run("task-shard-update", func(t *testing.T) {
-		var modified = append([]pc.ListResponse_Shard(nil), allShards...)
+		var modified = append([]*pc.ListResponse_Shard(nil), allShards...)
+		modified[0] = proto.Clone(modified[0]).(*pc.ListResponse_Shard)
 		modified[0].Spec.HotStandbys = 42
 
 		var shards, journals, err = TaskChanges(derivation, modified, allLogs, desiredTasks, as[:1], aj[:1])
@@ -302,7 +305,8 @@ func TestConvergence(t *testing.T) {
 	})
 
 	t.Run("task-log-update", func(t *testing.T) {
-		var modified = append([]pb.ListResponse_Journal(nil), allLogs...)
+		var modified = append([]*pb.ListResponse_Journal(nil), allLogs...)
+		modified[0] = proto.Clone(modified[0]).(*pb.ListResponse_Journal)
 		modified[0].Spec.Replication = 42
 
 		var shards, journals, err = TaskChanges(derivation, allShards, modified, desiredTasks, as[:1], aj[:1])
@@ -418,12 +422,12 @@ func (jc *mockJournals) List(ctx context.Context, in *pb.ListRequest, opts ...gr
 		return nil, fmt.Errorf("bad request")
 	}
 
-	out.Header = pb.Header{
-		Etcd:  pb.Header_Etcd{ClusterId: 1, MemberId: 2, Revision: 3, RaftTerm: 4},
-		Route: pb.Route{Primary: -1},
+	out.Header = &pb.Header{
+		Etcd:  &pb.Header_Etcd{ClusterId: 1, MemberId: 2, Revision: 3, RaftTerm: 4},
+		Route: &pb.Route{Primary: -1},
 	}
 	for i := range out.Journals {
-		out.Journals[i].Route = pb.Route{Primary: -1}
+		out.Journals[i].Route = &pb.Route{Primary: -1}
 	}
 	return &mockJournalsListStream{out, nil}, nil
 }
@@ -455,12 +459,12 @@ func (sc *mockShards) List(ctx context.Context, in *pc.ListRequest, opts ...grpc
 		return nil, fmt.Errorf("bad request")
 	}
 
-	out.Header = pb.Header{
-		Etcd:  pb.Header_Etcd{ClusterId: 1, MemberId: 2, Revision: 3, RaftTerm: 4},
-		Route: pb.Route{Primary: -1},
+	out.Header = &pb.Header{
+		Etcd:  &pb.Header_Etcd{ClusterId: 1, MemberId: 2, Revision: 3, RaftTerm: 4},
+		Route: &pb.Route{Primary: -1},
 	}
 	for i := range out.Shards {
-		out.Shards[i].Route = pb.Route{Primary: -1}
+		out.Shards[i].Route = &pb.Route{Primary: -1}
 	}
 	return out, nil
 }

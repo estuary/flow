@@ -233,7 +233,7 @@ func (p *Frontend) getTLSConfigForClient(hello *tls.ClientHelloInfo) (*tls.Confi
 	} else if conn.resolved, ok = p.sniCache.Get(conn.parsed); !ok {
 		// We didn't hit cache while resolving the parsed SNI.
 		// We must fetch matching shard specs to inspect their shard ID prefix and port config.
-		var shards []pc.ListResponse_Shard
+		var shards []*pc.ListResponse_Shard
 		shards, conn.sniErr = listShards(hello.Context(), p.shardClient, conn.parsed, "")
 
 		if conn.sniErr != nil {
@@ -241,7 +241,7 @@ func (p *Frontend) getTLSConfigForClient(hello *tls.ClientHelloInfo) (*tls.Confi
 		} else if len(shards) == 0 {
 			conn.sniErr = errors.New("the requested subdomain does not match a known task and port combination")
 		} else {
-			conn.resolved = newResolvedSNI(conn.parsed, &shards[0].Spec)
+			conn.resolved = newResolvedSNI(conn.parsed, shards[0].Spec)
 			p.sniCache.Add(conn.parsed, conn.resolved)
 		}
 	}

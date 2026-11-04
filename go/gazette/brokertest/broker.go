@@ -28,7 +28,7 @@ import (
 // Broker is a lightweight, embedded Gazette broker suitable for testing client
 // functionality which depends on the availability of the Gazette service.
 type Broker struct {
-	ID         pb.ProcessSpec_ID
+	ID         *pb.ProcessSpec_ID
 	Authorizer pb.Authorizer
 	Tasks      *task.Group
 	Server     *server.Server
@@ -52,7 +52,7 @@ func NewBrokerWithKeys(t require.TestingT, etcd *clientv3.Client, zone, suffix, 
 	require.NoError(t, err)
 
 	var (
-		id    = pb.ProcessSpec_ID{Zone: zone, Suffix: suffix}
+		id    = &pb.ProcessSpec_ID{Zone: zone, Suffix: suffix}
 		ks    = broker.NewKeySpace("/broker.test")
 		state = allocator.NewObservedState(ks,
 			allocator.MemberKey(ks, id.Zone, id.Suffix),
@@ -153,17 +153,16 @@ func (b *Broker) WaitForConsistency(ctx context.Context, journal pb.Journal, rou
 
 // Journal returns |spec| after applying reasonable test defaults for fields
 // which are not already set.
-func Journal(spec pb.JournalSpec) *pb.JournalSpec {
-	spec = pb.UnionJournalSpecs(spec, pb.JournalSpec{
+func Journal(spec *pb.JournalSpec) *pb.JournalSpec {
+	return pb.UnionJournalSpecs(spec, &pb.JournalSpec{
 		Replication: 1,
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Length:           1 << 24, // 16MB.
 			CompressionCodec: pb.CompressionCodec_SNAPPY,
 			RefreshInterval:  time.Minute,
 			Retention:        time.Hour,
 		},
 	})
-	return &spec
 }
 
 // CreateJournals using the Broker Apply API, and wait for them to be allocated.
@@ -172,7 +171,7 @@ func CreateJournals(t require.TestingT, bk *Broker, specs ...*pb.JournalSpec) {
 
 	var req = new(pb.ApplyRequest)
 	for _, spec := range specs {
-		req.Changes = append(req.Changes, pb.ApplyRequest_Change{Upsert: spec})
+		req.Changes = append(req.Changes, &pb.ApplyRequest_Change{Upsert: spec})
 	}
 
 	var resp, err = client.ApplyJournals(ctx, bk.Client(), req)

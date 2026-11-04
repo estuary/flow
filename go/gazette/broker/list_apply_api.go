@@ -40,10 +40,10 @@ func (svc *Service) List(claims pb.Claims, req *pb.ListRequest, stream pb.Journa
 	// slash-terminated prefixes of a journal name. Today, it's implemented in
 	// terms of a LabelSelector prefix match.
 	for _, set := range []*pb.LabelSet{
-		&req.Selector.Include,
-		&req.Selector.Exclude,
-		&claims.Selector.Include,
-		&claims.Selector.Exclude,
+		req.Selector.GetInclude(),
+		req.Selector.GetExclude(),
+		claims.Selector.GetInclude(),
+		claims.Selector.GetExclude(),
 	} {
 		if prefix := set.ValuesOf("prefix"); len(prefix) != 0 {
 			for _, val := range prefix {
@@ -70,7 +70,7 @@ func (svc *Service) List(claims pb.Claims, req *pb.ListRequest, stream pb.Journa
 		var resp, err = listRound(
 			stream.Context(),
 			&claims,
-			&req.Selector,
+			req.Selector,
 			svc.resolver.state,
 			&minEtcdRevision,
 			&lastMatchedItems,
@@ -139,12 +139,12 @@ func listRound(
 		assignments    = state.Assignments
 		matchedItems   keyspace.KeyValues
 		maxModRevision int64 = -1
-		scratch        pb.LabelSet
+		scratch              = new(pb.LabelSet)
 	)
 
 	// If we're matching over a single name (or name prefix), then leverage
 	// the fact that Items and Assignments are naturally ordered on name.
-	if name := selector.Include.ValuesOf("name"); len(name) == 1 {
+	if name := selector.GetInclude().ValuesOf("name"); len(name) == 1 {
 		allItems = allItems.Prefixed(state.KS.Root + allocator.ItemsPrefix + name[0])
 		assignments = assignments.Prefixed(state.KS.Root + allocator.AssignmentsPrefix + name[0])
 	}
@@ -187,13 +187,14 @@ func listRound(
 		},
 	}
 	for cur, ok := it.Next(); ok; cur, ok = it.Next() {
-		var journal = pb.ListResponse_Journal{
-			Spec:           *matchedItems[cur.Left].Decoded.(allocator.Item).ItemValue.(*pb.JournalSpec),
+		var journal = &pb.ListResponse_Journal{
+			Spec:           matchedItems[cur.Left].Decoded.(allocator.Item).ItemValue.(*pb.JournalSpec),
 			ModRevision:    matchedItems[cur.Left].Raw.ModRevision,
 			CreateRevision: matchedItems[cur.Left].Raw.CreateRevision,
+			Route:          new(pb.Route),
 		}
-		pbx.Init(&journal.Route, assignments[cur.RightBegin:cur.RightEnd])
-		pbx.AttachEndpoints(&journal.Route, state.KS)
+		pbx.Init(journal.Route, assignments[cur.RightBegin:cur.RightEnd])
+		pbx.AttachEndpoints(journal.Route, state.KS)
 		resp.Journals = append(resp.Journals, journal)
 	}
 
@@ -222,7 +223,7 @@ func (svc *Service) Apply(ctx context.Context, claims pb.Claims, req *pb.ApplyRe
 	var cmp []clientv3.Cmp
 	var ops []clientv3.Op
 	var s = svc.resolver.state
-	var scratch pb.LabelSet
+	var scratch = new(pb.LabelSet)
 
 	for _, change := range req.Changes {
 		var key string

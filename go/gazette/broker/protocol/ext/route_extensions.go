@@ -8,7 +8,7 @@ import (
 
 // Init Initializes Route with the provided allocator Assignments.
 func Init(route *pb.Route, assignments keyspace.KeyValues) {
-	*route = pb.Route{Primary: -1, Members: route.Members[:0]}
+	route.Primary, route.Members, route.Endpoints = -1, route.Members[:0], nil
 
 	for _, kv := range assignments {
 		var a = kv.Decoded.(allocator.Assignment)
@@ -16,7 +16,7 @@ func Init(route *pb.Route, assignments keyspace.KeyValues) {
 			route.Primary = int32(len(route.Members))
 		}
 
-		route.Members = append(route.Members, pb.ProcessSpec_ID{
+		route.Members = append(route.Members, &pb.ProcessSpec_ID{
 			Zone:   a.MemberZone,
 			Suffix: a.MemberSuffix,
 		})

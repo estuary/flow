@@ -18,8 +18,8 @@ func TestAppendSingle(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_APPEND})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	var stream, _ = broker.client().Append(ctx)
@@ -35,7 +35,7 @@ func TestAppendSingle(t *testing.T) {
 
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_OK,
-		Header: *broker.header("a/journal"),
+		Header: broker.header("a/journal"),
 		Commit: &pb.Fragment{
 			Journal:          "a/journal",
 			Begin:            0,
@@ -56,13 +56,13 @@ func TestAppendRegisterCheckAndUpdateSequence(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_APPEND})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	var selector = func(s string) *pb.LabelSelector {
 		var sel = pb.MustLabelSelector(s)
-		return &sel
+		return sel
 	}
 	// Run a sequence of appends, where each confirms and modifies registers.
 	var cases = []struct {
@@ -117,7 +117,7 @@ func TestAppendRegisterCheckAndUpdateSequence(t *testing.T) {
 		resp, err := stream.CloseAndRecv()
 		require.NoError(t, err)
 		require.Equal(t, tc.status, resp.Status)
-		require.Equal(t, *broker.header("a/journal"), resp.Header)
+		require.Equal(t, broker.header("a/journal"), resp.Header)
 		require.Equal(t, tc.expect, resp.Registers)
 	}
 
@@ -129,8 +129,8 @@ func TestAppendBadlyBehavedClientCases(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_APPEND})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
 	broker.initialFragmentLoad()
 
 	// Case: client explicitly rolls back by closing the stream without first
@@ -197,7 +197,7 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_APPEND})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 
 	// Case: AppendRequest which fails to validate.
 	var stream, _ = broker.client().Append(ctx)
@@ -214,12 +214,12 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_JOURNAL_NOT_FOUND,
-		Header: *broker.header("does/not/exist"),
+		Header: broker.header("does/not/exist"),
 	}, resp)
 
 	// Case: Journal with no assigned primary.
 	// Arrange Journal assignment fixture such that R=1, but the broker has Slot=1 (and is not primary).
-	setTestJournal(broker, pb.JournalSpec{Name: "no/primary", Replication: 1}, pb.ProcessSpec_ID{}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "no/primary", Replication: 1}, nil, broker.id)
 	stream, _ = broker.client().Append(ctx)
 	require.NoError(t, stream.Send(&pb.AppendRequest{Journal: "no/primary"}))
 
@@ -227,11 +227,11 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_NO_JOURNAL_PRIMARY_BROKER,
-		Header: *broker.header("no/primary"),
+		Header: broker.header("no/primary"),
 	}, resp)
 
 	// Case: Journal with a primary but not enough replication peers.
-	setTestJournal(broker, pb.JournalSpec{Name: "not/enough/peers", Replication: 2}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "not/enough/peers", Replication: 2}, broker.id)
 	stream, _ = broker.client().Append(ctx)
 	require.NoError(t, stream.Send(&pb.AppendRequest{Journal: "not/enough/peers"}))
 
@@ -239,11 +239,11 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_INSUFFICIENT_JOURNAL_BROKERS,
-		Header: *broker.header("not/enough/peers"),
+		Header: broker.header("not/enough/peers"),
 	}, resp)
 
 	// Case: Journal which is marked as read-only.
-	setTestJournal(broker, pb.JournalSpec{Name: "read/only", Replication: 1, Flags: pb.JournalSpec_O_RDONLY}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "read/only", Replication: 1, Flags: pb.JournalSpec_O_RDONLY}, broker.id)
 	broker.initialFragmentLoad()
 	stream, _ = broker.client().Append(ctx)
 	require.NoError(t, stream.Send(&pb.AppendRequest{Journal: "read/only"}))
@@ -253,14 +253,14 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_NOT_ALLOWED,
-		Header: *broker.header("read/only"),
+		Header: broker.header("read/only"),
 	}, resp)
 
 	// Case: incorrect request Offset.
-	setTestJournal(broker, pb.JournalSpec{Name: "valid/journal", Replication: 1}, broker.id)
+	setTestJournal(broker, &pb.JournalSpec{Name: "valid/journal", Replication: 1}, broker.id)
 	// Initial fragment index load with a non-empty Fragment fixture.
 	broker.replica("valid/journal").index.ReplaceRemote(fragment.CoverSet{
-		fragment.Fragment{Fragment: pb.Fragment{End: 1024}},
+		fragment.Fragment{Fragment: &pb.Fragment{End: 1024}},
 	})
 	stream, _ = broker.client().Append(ctx)
 	require.NoError(t, stream.Send(&pb.AppendRequest{Journal: "valid/journal", Offset: 512}))
@@ -269,7 +269,7 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, &pb.AppendResponse{
 		Status: pb.Status_WRONG_APPEND_OFFSET,
-		Header: *broker.header("read/only"),
+		Header: broker.header("read/only"),
 	}, resp)
 
 	// Case: Insufficient claimed capability.
@@ -290,10 +290,10 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	require.Len(t, resp.Header.Route.Endpoints, 0)
 
 	// Case: Fragment store is unhealthy.
-	setTestJournal(broker, pb.JournalSpec{
+	setTestJournal(broker, &pb.JournalSpec{
 		Name:        "unhealthy/store",
 		Replication: 1,
-		Fragment: pb.JournalSpec_Fragment{
+		Fragment: &pb.JournalSpec_Fragment{
 			Stores: []pb.FragmentStore{"file:///tmp/unhealthy/"},
 		},
 	}, broker.id)
@@ -311,7 +311,7 @@ func TestAppendRequestErrorCases(t *testing.T) {
 	resp, err = stream.CloseAndRecv()
 	require.NoError(t, err)
 	require.Equal(t, pb.Status_FRAGMENT_STORE_UNHEALTHY, resp.Status)
-	require.Equal(t, *broker.header("unhealthy/store"), resp.Header)
+	require.Equal(t, broker.header("unhealthy/store"), resp.Header)
 	require.Contains(t, resp.StoreHealthError, "fragment store file:///tmp/unhealthy/ unhealthy")
 	require.Contains(t, resp.StoreHealthError, "persistent store failure")
 
@@ -323,9 +323,9 @@ func TestAppendProxyCases(t *testing.T) {
 	defer etcdtest.Cleanup()
 	ctx = pb.WithClaims(ctx, pb.Claims{Capability: pb.Capability_APPEND})
 
-	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
-	var peer = newMockBroker(t, etcd, pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
-	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
+	var broker = newTestBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
+	var peer = newMockBroker(t, etcd, &pb.ProcessSpec_ID{Zone: "peer", Suffix: "broker"})
+	setTestJournal(broker, &pb.JournalSpec{Name: "a/journal", Replication: 1}, peer.id)
 
 	var expectHeader = broker.header("a/journal")
 	expectHeader.ProcessId = peer.id

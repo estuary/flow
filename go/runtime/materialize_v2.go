@@ -142,12 +142,12 @@ func (m *materializeAppV2) recv() (*pr.Materialize, error) {
 	return r.resp, r.err
 }
 
-func (m *materializeAppV2) RestoreCheckpoint(shard consumer.Shard) (pf.Checkpoint, error) {
+func (m *materializeAppV2) RestoreCheckpoint(shard consumer.Shard) (*pf.Checkpoint, error) {
 	if err := shard.Context().Err(); err != nil {
-		return pf.Checkpoint{}, err
+		return nil, err
 	} else if err := m.initTerm(shard); err != nil {
 		m.term.cancel()
-		return pf.Checkpoint{}, err
+		return nil, err
 	}
 	// Note that RestoreCheckpoint is called at the transition from
 	// STANDBY to PRIMARY: the shard is updated to PRIMARY only after its
@@ -160,16 +160,16 @@ func (m *materializeAppV2) RestoreCheckpoint(shard consumer.Shard) (pf.Checkpoin
 	// at which point NewStore re-evaluates the flag and selects V1.
 	if !useRuntimeV2(shard.Spec().LabelSet) {
 		m.term.cancel()
-		return pf.Checkpoint{}, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"runtime-v2 feature flag is unset but this shard is running the V2 materialize runtime; failing to force a restart")
 	}
 
 	// The Rust runtime owns checkpoint persistence, recovery, ACK intent
 	// publishing, and the core transaction loop. Nothing to recover here.
-	return pf.Checkpoint{}, nil
+	return &pf.Checkpoint{}, nil
 }
 
-func (m *materializeAppV2) StartReadingMessages(shard consumer.Shard, _ pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
+func (m *materializeAppV2) StartReadingMessages(shard consumer.Shard, _ *pc.Checkpoint, _ *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
 	go m.runOneSession(shard, ch)
 }
 
@@ -345,7 +345,7 @@ func (m *materializeAppV2) ConsumeMessage(_ consumer.Shard, _ message.Envelope, 
 func (m *materializeAppV2) FinalizeTxn(_ consumer.Shard, _ *message.Publisher) error {
 	panic("runtime-v2: FinalizeTxn unreachable (StartReadingMessages drains)")
 }
-func (m *materializeAppV2) StartCommit(_ consumer.Shard, _ pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
+func (m *materializeAppV2) StartCommit(_ consumer.Shard, _ *pf.Checkpoint, _ consumer.OpFutures) consumer.OpFuture {
 	panic("runtime-v2: StartCommit unreachable (StartReadingMessages drains)")
 }
 func (m *materializeAppV2) FinishedTxn(_ consumer.Shard, _ consumer.OpFuture) {}
@@ -391,7 +391,7 @@ func buildLeaderfulJoin(host *FlowConsumer, shardSpec *pf.ShardSpec, shuffleDir 
 		if !ok {
 			return nil, rev, nil
 		}
-		var labeling, err = labels.ParseShardLabels(spec.LabelSet)
+		var labeling, err = labels.ParseShardLabels(&spec.LabelSet)
 		if err != nil {
 			return nil, rev, fmt.Errorf("parsing labels for %s: %w", spec.Id, err)
 		}
@@ -412,7 +412,7 @@ func buildLeaderfulJoin(host *FlowConsumer, shardSpec *pf.ShardSpec, shuffleDir 
 		return nil, rev, fmt.Errorf("local shard %s not in topology", shardSpec.Id)
 	}
 
-	var leaderEndpoint, ok = memberEndpoint(state, *shards[0].Reactor)
+	var leaderEndpoint, ok = memberEndpoint(state, shards[0].Reactor)
 	if !ok {
 		return nil, rev, fmt.Errorf("leader reactor %+v not present in Etcd state", shards[0].Reactor)
 	}
@@ -441,7 +441,7 @@ func taskShardPrefix(id pc.ShardID) string {
 
 // memberEndpoint returns the ConsumerSpec endpoint for `id`. Caller must hold
 // `state.KS.Mu` for read.
-func memberEndpoint(state *allocator.State, id pb.ProcessSpec_ID) (pb.Endpoint, bool) {
+func memberEndpoint(state *allocator.State, id *pb.ProcessSpec_ID) (pb.Endpoint, bool) {
 	for _, kv := range state.Members {
 		var member = kv.Decoded.(allocator.Member)
 		if member.Zone != id.Zone || member.Suffix != id.Suffix {

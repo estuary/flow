@@ -92,12 +92,12 @@ func (m *Mapper) Map(mappable message.Mappable) (pb.Journal, string, error) {
 
 		var ctx = pb.WithClaims(pb.WithDispatchDefault(m.ctx), pb.Claims{
 			Capability: pb.Capability_APPLY,
-			Selector: pb.LabelSelector{
+			Selector: &pb.LabelSelector{
 				Include: pb.MustLabelSet("name", applySpec.Name.String()),
 			},
 		})
 		resp, err := m.jc.Apply(ctx, &pb.ApplyRequest{
-			Changes: []pb.ApplyRequest_Change{
+			Changes: []*pb.ApplyRequest_Change{
 				{
 					Upsert:            applySpec,
 					ExpectModRevision: 0, // Expect it's created by this Apply.
@@ -164,7 +164,7 @@ func appendHex32(b []byte, n uint32) []byte {
 	return strconv.AppendUint(b, uint64(n), 16)
 }
 
-func pickPartition(logicalPrefix []byte, hexKey []byte, journals []pb.ListResponse_Journal) *pb.JournalSpec {
+func pickPartition(logicalPrefix []byte, hexKey []byte, journals []*pb.ListResponse_Journal) *pb.JournalSpec {
 	// Find the first physical partition having `logicalPrefix` as its Name prefix
 	// and label KeyEnd > `hexKey`. Note we're performing the latter comparison in
 	// a hex-encoded space.
@@ -189,7 +189,7 @@ func pickPartition(logicalPrefix []byte, hexKey []byte, journals []pb.ListRespon
 
 	if ind == len(journals) {
 		return nil
-	} else if p := &journals[ind].Spec; len(p.Name) < len(logicalPrefix) {
+	} else if p := journals[ind].Spec; len(p.Name) < len(logicalPrefix) {
 		return nil
 	} else if !bytes.Equal([]byte(p.Name[:len(logicalPrefix)]), logicalPrefix) {
 		return nil

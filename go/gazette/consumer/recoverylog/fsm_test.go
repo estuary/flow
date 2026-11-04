@@ -23,7 +23,7 @@ func (s *FSMSuite) SetUpTest(c *gc.C) {
 }
 
 func (s *FSMSuite) TestInitFromSeqNoZero(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{Log: aRecoveryLog})
+	s.fsm = s.newFSM(c, &FSMHints{Log: aRecoveryLog})
 
 	// Expect that operations starting from SeqNo 1 apply correctly.
 	c.Check(s.create(1, 0x00000000, 100, "/path/A"), gc.IsNil)
@@ -35,16 +35,16 @@ func (s *FSMSuite) TestInitFromSeqNoZero(c *gc.C) {
 }
 
 func (s *FSMSuite) TestFlatteningLiveLogSegments(c *gc.C) {
-	var hints = FSMHints{
+	var hints = &FSMHints{
 		Log: "other/log",
-		LiveNodes: []FnodeSegments{
-			{Fnode: 2, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 2, Segments: []*Segment{
 				{Author: 0x1, FirstSeqNo: 2, LastSeqNo: 7, FirstOffset: 200, LastOffset: 700, FirstChecksum: 0x22, Log: aRecoveryLog},
 			}},
-			{Fnode: 4, Segments: []Segment{
+			{Fnode: 4, Segments: []*Segment{
 				{Author: 0x1, FirstSeqNo: 4, LastSeqNo: 9, FirstOffset: 400, LastOffset: 901, FirstChecksum: 0x44, Log: aRecoveryLog},
 			}},
-			{Fnode: 10, Segments: []Segment{
+			{Fnode: 10, Segments: []*Segment{
 				{Author: 0x2, FirstSeqNo: 10, LastSeqNo: 10, FirstOffset: 1000, LastOffset: 1001, FirstChecksum: 0x10},
 			}},
 		},
@@ -64,7 +64,7 @@ func (s *FSMSuite) TestFlatteningLiveLogSegments(c *gc.C) {
 	c.Check(err, gc.ErrorMatches, "expected hints.Log other/log to equal the last Segment Log whoops")
 
 	// Or if Fnode != FirstSeqNo.
-	hints.LiveNodes = append(hints.LiveNodes, FnodeSegments{Fnode: 13, Segments: []Segment{{FirstSeqNo: 14}}})
+	hints.LiveNodes = append(hints.LiveNodes, &FnodeSegments{Fnode: 13, Segments: []*Segment{{FirstSeqNo: 14}}})
 	_, _, err = hints.LiveLogSegments()
 	c.Check(err, gc.ErrorMatches, "expected Fnode to match Segment FirstSeqNo: .*")
 
@@ -80,10 +80,10 @@ func (s *FSMSuite) TestFlatteningLiveLogSegments(c *gc.C) {
 }
 
 func (s *FSMSuite) TestInitializationFromHints(c *gc.C) {
-	var hints = FSMHints{
+	var hints = &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				{
 					Author:        100,
 					FirstChecksum: 0xfeedbeef,
@@ -92,7 +92,7 @@ func (s *FSMSuite) TestInitializationFromHints(c *gc.C) {
 					LastSeqNo:     43,
 				}}},
 		},
-		Properties: []Property{{Path: "/IDENTITY", Content: "foo-bar-baz"}},
+		Properties: []*Property{{Path: "/IDENTITY", Content: "foo-bar-baz"}},
 	}
 	s.fsm = s.newFSM(c, hints)
 
@@ -120,9 +120,9 @@ func (s *FSMSuite) TestInitializationFromHints(c *gc.C) {
 }
 
 func (s *FSMSuite) TestFnodeCreation(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{
+	s.fsm = s.newFSM(c, &FSMHints{
 		Log:        aRecoveryLog,
-		Properties: []Property{{Path: "/property/path", Content: "content"}},
+		Properties: []*Property{{Path: "/property/path", Content: "content"}},
 	})
 	s.fsm.NextSeqNo, s.fsm.NextChecksum = 42, 0xfeedbeef
 
@@ -146,29 +146,29 @@ func (s *FSMSuite) TestFnodeCreation(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.DeepEquals, map[Fnode]*fnodeState{
 		42: {
 			Links: map[string]struct{}{"/path/A": {}},
-			Segments: []Segment{{Author: 100, FirstSeqNo: 42, FirstOffset: 1,
+			Segments: []*Segment{{Author: 100, FirstSeqNo: 42, FirstOffset: 1,
 				FirstChecksum: 0xfeedbeef, LastSeqNo: 42, LastOffset: 2, Log: aRecoveryLog}},
 		},
 		43: {
 			Links: map[string]struct{}{"/another/path": {}},
-			Segments: []Segment{{Author: 100, FirstSeqNo: 43, FirstOffset: 2,
+			Segments: []*Segment{{Author: 100, FirstSeqNo: 43, FirstOffset: 2,
 				FirstChecksum: 0x2d28e063, LastSeqNo: 43, LastOffset: 3, Log: aRecoveryLog}},
 		},
 		44: {
 			Links: map[string]struct{}{"/path/B": {}},
-			Segments: []Segment{{Author: 100, FirstSeqNo: 44, FirstOffset: 5,
+			Segments: []*Segment{{Author: 100, FirstSeqNo: 44, FirstOffset: 5,
 				FirstChecksum: 0xf11e2261, LastSeqNo: 44, LastOffset: 6, Log: aRecoveryLog}},
 		},
 	})
 }
 
 func (s *FSMSuite) TestFnodeCreationNotHinted(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{
+	s.fsm = s.newFSM(c, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{{Author: 100, FirstChecksum: 0xfeedbeef,
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{{Author: 100, FirstChecksum: 0xfeedbeef,
 				FirstOffset: 1234, FirstSeqNo: 42, LastSeqNo: 100}}},
-			{Fnode: 44, Segments: []Segment{{Author: 100, FirstChecksum: 0xf11e2261,
+			{Fnode: 44, Segments: []*Segment{{Author: 100, FirstChecksum: 0xf11e2261,
 				FirstOffset: 1234, FirstSeqNo: 44, LastSeqNo: 100}}},
 		},
 	})
@@ -188,24 +188,24 @@ func (s *FSMSuite) TestFnodeCreationNotHinted(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.DeepEquals, map[Fnode]*fnodeState{
 		42: {
 			Links: map[string]struct{}{"/path/A": {}},
-			Segments: []Segment{{Author: 100, FirstSeqNo: 42, FirstOffset: 1,
+			Segments: []*Segment{{Author: 100, FirstSeqNo: 42, FirstOffset: 1,
 				FirstChecksum: 0xfeedbeef, LastSeqNo: 42, LastOffset: 2, Log: aRecoveryLog}},
 		},
 		44: {
 			Links: map[string]struct{}{"/final/path": {}},
-			Segments: []Segment{{Author: 100, FirstSeqNo: 44, FirstOffset: 3,
+			Segments: []*Segment{{Author: 100, FirstSeqNo: 44, FirstOffset: 3,
 				FirstChecksum: 0xf11e2261, LastSeqNo: 44, LastOffset: 4, Log: aRecoveryLog}},
 		},
 	})
 }
 
 func (s *FSMSuite) TestHintedFnodeNotCreated(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{
+	s.fsm = s.newFSM(c, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{{Author: 100, FirstChecksum: 0xfeedbeef,
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{{Author: 100, FirstChecksum: 0xfeedbeef,
 				FirstOffset: 1234, FirstSeqNo: 42, LastSeqNo: 100}}},
-			{Fnode: 44, Segments: []Segment{{Author: 100, FirstChecksum: 0xf11e2261,
+			{Fnode: 44, Segments: []*Segment{{Author: 100, FirstChecksum: 0xf11e2261,
 				FirstOffset: 1234, FirstSeqNo: 44, LastSeqNo: 100}}},
 		},
 	})
@@ -218,7 +218,7 @@ func (s *FSMSuite) TestHintedFnodeNotCreated(c *gc.C) {
 }
 
 func (s *FSMSuite) TestFnodeLinking(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{Log: "empty/log"})
+	s.fsm = s.newFSM(c, &FSMHints{Log: "empty/log"})
 	s.fsm.NextSeqNo, s.fsm.NextChecksum = 42, 0xfeedbeef
 
 	c.Check(s.create(42, 0xfeedbeef, 100, "/existing/path"), gc.IsNil)
@@ -249,14 +249,14 @@ func (s *FSMSuite) TestFnodeLinking(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.DeepEquals, map[Fnode]*fnodeState{
 		42: {
 			Links: map[string]struct{}{"/existing/path": {}, "/target/one": {}},
-			Segments: []Segment{
+			Segments: []*Segment{
 				// Expect Link operation extended current author segment.
 				{Author: 100, FirstSeqNo: 42, FirstOffset: 1,
 					FirstChecksum: 0xfeedbeef, LastSeqNo: 44, LastOffset: 4, Log: aRecoveryLog}},
 		},
 		43: {
 			Links: map[string]struct{}{"/source/path": {}, "/target/two": {}},
-			Segments: []Segment{
+			Segments: []*Segment{
 				// Under a different author, a new Segment was appended.
 				{Author: 100, FirstSeqNo: 43, FirstOffset: 2,
 					FirstChecksum: 0x2d28e063, LastSeqNo: 43, LastOffset: 3, Log: aRecoveryLog},
@@ -270,7 +270,7 @@ func (s *FSMSuite) TestFnodeLinking(c *gc.C) {
 }
 
 func (s *FSMSuite) TestFnodeUnlinking(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{Log: "empty/log"})
+	s.fsm = s.newFSM(c, &FSMHints{Log: "empty/log"})
 	s.fsm.NextSeqNo, s.fsm.NextChecksum = 42, 0xfeedbeef
 
 	c.Check(s.create(42, 0xfeedbeef, 100, "/path/A"), gc.IsNil)
@@ -305,13 +305,13 @@ func (s *FSMSuite) TestFnodeUnlinking(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.HasLen, 2) // Both Fnodes are still live.
 
 	// Hints reflect both Fnode 42 & 43.
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				{Author: 0x64, FirstSeqNo: 42, FirstOffset: 1,
 					FirstChecksum: 0xfeedbeef, LastSeqNo: 42, LastOffset: 2}}},
-			{Fnode: 43, Segments: []Segment{
+			{Fnode: 43, Segments: []*Segment{
 				{Author: 0x64, FirstSeqNo: 43, FirstOffset: 2,
 					FirstChecksum: 0x2d28e063, LastSeqNo: 43, LastOffset: 3},
 				// Expect unlink operation extended the Fnode's Segments.
@@ -327,10 +327,10 @@ func (s *FSMSuite) TestFnodeUnlinking(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.HasLen, 1) // Only Fnode 42 remains.
 
 	// Produced hints capture Fnode 42 only.
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				{Author: 0x64, FirstSeqNo: 42, FirstOffset: 1,
 					FirstChecksum: 0xfeedbeef, LastSeqNo: 42, LastOffset: 2}}},
 		},
@@ -344,10 +344,10 @@ func (s *FSMSuite) TestFnodeUnlinking(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.HasLen, 1) // Just Fnode 48.
 
 	// Produced hints are now only sufficient to replay Fnode 48.
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 48, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 48, Segments: []*Segment{
 				{Author: 0x12c, FirstSeqNo: 48, FirstOffset: 9,
 					FirstChecksum: 0x11bc1ac9, LastSeqNo: 48, LastOffset: 10}}},
 		},
@@ -361,13 +361,13 @@ func (s *FSMSuite) TestFnodeUnlinking(c *gc.C) {
 	c.Check(s.fsm.LiveNodes, gc.HasLen, 0)
 
 	// Hints are now empty.
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{Log: aRecoveryLog})
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{Log: aRecoveryLog})
 }
 
 func (s *FSMSuite) TestPropertyUpdates(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{
+	s.fsm = s.newFSM(c, &FSMHints{
 		Log:        aRecoveryLog,
-		Properties: []Property{{Path: "/a/property", Content: "content"}},
+		Properties: []*Property{{Path: "/a/property", Content: "content"}},
 	})
 	s.fsm.NextSeqNo, s.fsm.NextChecksum = 42, 0xfeedbeef
 
@@ -393,7 +393,7 @@ func (s *FSMSuite) TestPropertyUpdates(c *gc.C) {
 }
 
 func (s *FSMSuite) TestFnodeWrites(c *gc.C) {
-	s.fsm = s.newFSM(c, FSMHints{Log: aRecoveryLog})
+	s.fsm = s.newFSM(c, &FSMHints{Log: aRecoveryLog})
 	s.fsm.NextSeqNo, s.fsm.NextChecksum = 42, 0xfeedbeef
 
 	c.Check(s.create(42, 0xfeedbeef, 100, "/path/A"), gc.IsNil)
@@ -408,10 +408,10 @@ func (s *FSMSuite) TestFnodeWrites(c *gc.C) {
 	// Succeeds. Expect SeqNo was incremented from ErrFnodeNotTracked.
 	c.Check(s.write(46, 0x2009a120, 100, 42), gc.IsNil)
 
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				// Expect write operations extended Fnode Segments.
 				{Author: 0x64, FirstSeqNo: 42, FirstOffset: 1,
 					FirstChecksum: 0xfeedbeef, LastSeqNo: 46, LastOffset: 6}}},
@@ -420,15 +420,15 @@ func (s *FSMSuite) TestFnodeWrites(c *gc.C) {
 }
 
 func (s *FSMSuite) TestUseOfHintedAuthors(c *gc.C) {
-	var hints = FSMHints{
+	var hints = &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{
-			{Fnode: 42, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{
+			{Fnode: 42, Segments: []*Segment{
 				{Author: 100, FirstOffset: 2, FirstSeqNo: 42, LastSeqNo: 42, LastOffset: 3},
 				{Author: 200, FirstOffset: 5, FirstSeqNo: 44, LastSeqNo: 44, LastOffset: 6},
 				{Author: 300, FirstOffset: 8, FirstSeqNo: 45, LastSeqNo: 45, LastOffset: 9},
 			}},
-			{Fnode: 46, Segments: []Segment{
+			{Fnode: 46, Segments: []*Segment{
 				{Author: 400, FirstOffset: 11, FirstSeqNo: 46, LastSeqNo: 47, LastOffset: 13}}},
 		},
 	}
@@ -463,9 +463,9 @@ func (s *FSMSuite) TestUseOfHintedAuthors(c *gc.C) {
 	c.Check(s.unlink(48, s.fsm.NextChecksum, 666, 42, "/good/path"), gc.IsNil)
 	c.Check(s.write(49, s.fsm.NextChecksum, 666, 46), gc.IsNil)
 
-	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, FSMHints{
+	c.Check(s.fsm.BuildHints(aRecoveryLog), gc.DeepEquals, &FSMHints{
 		Log: aRecoveryLog,
-		LiveNodes: []FnodeSegments{{Fnode: 46, Segments: []Segment{
+		LiveNodes: []*FnodeSegments{{Fnode: 46, Segments: []*Segment{
 			{Author: 400, FirstSeqNo: 46, FirstOffset: 11, LastSeqNo: 47, LastOffset: 13},
 			{Author: 666, FirstSeqNo: 49, FirstOffset: 14,
 				FirstChecksum: 0x1cab6124, LastSeqNo: 49, LastOffset: 15},
@@ -515,7 +515,7 @@ func (s *FSMSuite) property(seqNo int64, checksum uint32, auth Author,
 		Property: &Property{Path: path, Content: content}})
 }
 
-func (s *FSMSuite) newFSM(c *gc.C, hints FSMHints) *FSM {
+func (s *FSMSuite) newFSM(c *gc.C, hints *FSMHints) *FSM {
 	fsm, err := NewFSM(hints)
 	c.Assert(err, gc.IsNil)
 	return fsm

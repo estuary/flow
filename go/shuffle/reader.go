@@ -49,13 +49,13 @@ type governor struct {
 }
 
 // StartReadingMessages begins reading shuffled, ordered messages into the channel, from the given Checkpoint.
-func StartReadingMessages(ctx context.Context, rb *ReadBuilder, cp pc.Checkpoint, tp *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
+func StartReadingMessages(ctx context.Context, rb *ReadBuilder, cp *pc.Checkpoint, tp *flow.Timepoint, ch chan<- consumer.EnvelopeOrError) {
 	var g = newGovernor(rb, cp, tp)
 	go g.serveDocuments(ctx, ch)
 }
 
 // newGovernor builds a new governor starting from the Checkpoint offsets.
-func newGovernor(rb *ReadBuilder, cp pc.Checkpoint, tp *flow.Timepoint) *governor {
+func newGovernor(rb *ReadBuilder, cp *pc.Checkpoint, tp *flow.Timepoint) *governor {
 	var offsets = make(pb.Offsets)
 	for journal, meta := range cp.Sources {
 		offsets[journal] = meta.ReadThrough

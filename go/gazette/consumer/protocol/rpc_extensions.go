@@ -153,9 +153,9 @@ func (m *GetHintsResponse) Validate() error {
 }
 
 // Validate returns an error if the GetHintsResponse_ResponseHints is not well-formed.
-func (m GetHintsResponse_ResponseHints) Validate() error {
-	if m.Hints != nil {
-		return m.Hints.Validate()
+func (m *GetHintsResponse_ResponseHints) Validate() error {
+	if h := m.GetHints(); h != nil {
+		return h.Validate()
 	}
 	return nil
 }

@@ -1,8 +1,10 @@
 package protocol
 
 // Validate returns an error if the ProcessSpec_ID is not well-formed.
-func (m ProcessSpec_ID) Validate() error {
-	if err := ValidateToken(m.Zone, TokenSymbols, minZoneLen, maxZoneLen); err != nil {
+func (m *ProcessSpec_ID) Validate() error {
+	if m == nil {
+		return NewValidationError("expected non-nil")
+	} else if err := ValidateToken(m.Zone, TokenSymbols, minZoneLen, maxZoneLen); err != nil {
 		return ExtendContext(err, "Zone")
 	} else if err := ValidateToken(m.Suffix, TokenSymbols, minBrokerSuffixLen, maxBrokerSuffixLen); err != nil {
 		return ExtendContext(err, "Suffix")
@@ -12,7 +14,7 @@ func (m ProcessSpec_ID) Validate() error {
 
 // Less returns whether the ProcessSpec_ID is less than the argument
 // BrokerSpec_ID, under (Zone, Suffix) ordering.
-func (m ProcessSpec_ID) Less(other ProcessSpec_ID) bool {
+func (m *ProcessSpec_ID) Less(other *ProcessSpec_ID) bool {
 	if m.Zone != other.Zone {
 		return m.Zone < other.Zone
 	}

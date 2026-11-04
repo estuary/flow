@@ -120,14 +120,14 @@ type Store interface {
 	// called while a previous StartCommit continues to run. Stores should
 	// account for this, typically by starting a new transaction which runs
 	// alongside the old.
-	StartCommit(_ Shard, _ pc.Checkpoint, waitFor OpFutures) OpFuture
+	StartCommit(_ Shard, _ *pc.Checkpoint, waitFor OpFutures) OpFuture
 	// RestoreCheckpoint recovers the most recent Checkpoint previously committed
 	// to the Store. It is called at Shard start-up, and may be called again
 	// if a MessageProducer drains its message channel. If an external system
 	// is used, it should install a transactional "write fence" to ensure
 	// that an older Store instance of another process cannot successfully
 	// StartCommit after this RestoreCheckpoint returns.
-	RestoreCheckpoint(Shard) (pc.Checkpoint, error)
+	RestoreCheckpoint(Shard) (*pc.Checkpoint, error)
 	// Destroy releases all resources associated with the Store (eg, local files).
 	// It is guaranteed that the Store is no longer being used or referenced at
 	// the onset of this call.
@@ -287,7 +287,7 @@ type MessageProducer interface {
 	// StartReadingMessages is called again, effectively restarting processing.
 	// Implementations can use this behavior to update the joint read and
 	// processing context of a shard at a transaction boundary.
-	StartReadingMessages(_ Shard, _ Store, _ pc.Checkpoint, intoCh chan<- EnvelopeOrError)
+	StartReadingMessages(_ Shard, _ Store, _ *pc.Checkpoint, intoCh chan<- EnvelopeOrError)
 	// ReplayRange builds and returns a read-uncommitted Iterator over the
 	// identified byte-range of the journal. The Journal and offset range are
 	// guaranteed to be a journal segment which was previously produced via

@@ -31,7 +31,7 @@ func RegisterGRPCDispatcher(localZone string) {
 }
 
 // WithDispatchRoute attaches a Route and optional ProcessSpec_ID to a Context
-// passed to a gRPC RPC call. If ProcessSpec_ID is non-zero valued, the RPC is
+// passed to a gRPC RPC call. If ProcessSpec_ID is non-nil and non-zero, the RPC is
 // dispatched to the specified member. Otherwise, the RPC is dispatched to a
 // Route member, preferring:
 //   - A member not having a currently-broken network connection (eg, due to
@@ -39,14 +39,14 @@ func RegisterGRPCDispatcher(localZone string) {
 //   - A member which is in the same zone as the caller (potentially reducing
 //     network traffic costs.
 //   - A member having a Ready connection (potentially reducing latency).
-func WithDispatchRoute(ctx context.Context, rt Route, id ProcessSpec_ID) context.Context {
+func WithDispatchRoute(ctx context.Context, rt *Route, id *ProcessSpec_ID) context.Context {
 	return context.WithValue(ctx, dispatchRouteCtxKey{}, dispatchRoute{route: rt, id: id})
 }
 
 // WithDispatchDefault attaches a Route and ProcessSpec_ID which indicate
 // that the RPC should be dispatched to the default service address.
 func WithDispatchDefault(ctx context.Context) context.Context {
-	return WithDispatchRoute(ctx, Route{Primary: -1}, ProcessSpec_ID{})
+	return WithDispatchRoute(ctx, &Route{Primary: -1}, nil)
 }
 
 // WithDispatchItemRoute uses the DispatchRouter to resolve |item| to a Route
@@ -54,7 +54,7 @@ func WithDispatchDefault(ctx context.Context) context.Context {
 // for dispatcher's use.
 func WithDispatchItemRoute(ctx context.Context, dr DispatchRouter, item string, requirePrimary bool) context.Context {
 	var rt = dr.Route(ctx, item)
-	var id ProcessSpec_ID
+	var id *ProcessSpec_ID
 
 	if requirePrimary && rt.Primary != -1 {
 		id = rt.Members[rt.Primary]
@@ -64,18 +64,18 @@ func WithDispatchItemRoute(ctx context.Context, dr DispatchRouter, item string, 
 }
 
 // GetDispatchRoute returns a Route and ProcessSpec_ID which haven been previously attached to the Context.
-func GetDispatchRoute(ctx context.Context) (Route, ProcessSpec_ID, bool) {
+func GetDispatchRoute(ctx context.Context) (*Route, *ProcessSpec_ID, bool) {
 	if dr, ok := ctx.Value(dispatchRouteCtxKey{}).(dispatchRoute); ok {
 		return dr.route, dr.id, true
 	} else {
-		return Route{}, ProcessSpec_ID{}, false
+		return nil, nil, false
 	}
 }
 
 // DispatchRouter routes item to Routes, and observes item Routes.
 type DispatchRouter interface {
 	// Route an |item| to a Route, which may be empty if the Route is unknown.
-	Route(ctx context.Context, item string) Route
+	Route(ctx context.Context, item string) *Route
 	// UpdateRoute for |item|. A nil |route| is treated as an invalidation.
 	UpdateRoute(item string, route *Route)
 	// IsNoopRouter returns true if Route is a no-op.
@@ -85,9 +85,9 @@ type DispatchRouter interface {
 // NoopDispatchRouter is a DispatchRouter which doesn't route.
 type NoopDispatchRouter struct{}
 
-func (NoopDispatchRouter) Route(context.Context, string) Route { return Route{Primary: -1} }
-func (NoopDispatchRouter) UpdateRoute(string, *Route)          {}
-func (NoopDispatchRouter) IsNoopRouter() bool                  { return true }
+func (NoopDispatchRouter) Route(context.Context, string) *Route { return &Route{Primary: -1} }
+func (NoopDispatchRouter) UpdateRoute(string, *Route)           {}
+func (NoopDispatchRouter) IsNoopRouter() bool                   { return true }
 
 // dispatcher manages the lifetime of SubConns to individual Endpoints, dialing
 // Endpoints when needed and shutting them down when they are no longer used.
@@ -97,8 +97,8 @@ type dispatcher struct {
 	cc   balancer.ClientConn
 	zone string
 
-	idConn    map[ProcessSpec_ID]markedSubConn
-	connID    map[balancer.SubConn]ProcessSpec_ID
+	idConn    map[dispatchKey]markedSubConn
+	connID    map[balancer.SubConn]dispatchKey
 	connState map[balancer.SubConn]connectivity.State
 
 	sweepDoneCh chan struct{}
@@ -190,12 +190,12 @@ func (d *dispatcher) Pick(info balancer.PickInfo) (balancer.PickResult, error) {
 	defer d.mu.Unlock()
 	d.mu.Lock()
 
-	var dispatchID = dr.id
+	var dispatchID = dispatchKey{zone: dr.id.GetZone(), suffix: dr.id.GetSuffix()}
 	// If |dispatchID| is not prescribed, select our highest-preference member.
-	if dispatchID == (ProcessSpec_ID{}) {
-		for _, id := range dr.route.Members {
-			if d.less(id, dispatchID) {
-				dispatchID = id
+	if dispatchID == (dispatchKey{}) {
+		for _, id := range dr.route.GetMembers() {
+			if key := (dispatchKey{zone: id.Zone, suffix: id.Suffix}); d.less(key, dispatchID) {
+				dispatchID = key
 			}
 		}
 	}
@@ -232,8 +232,8 @@ func (d *dispatcher) Pick(info balancer.PickInfo) (balancer.PickResult, error) {
 	var state = d.connState[msc.subConn]
 
 	if tr, ok := trace.FromContext(info.Ctx); ok {
-		tr.LazyPrintf("Pick(Route: %s, ID: %s) => %s (%s)",
-			&dr.route, &dr.id, &dispatchID, state)
+		tr.LazyPrintf("Pick(Route: %s, ID: %s) => %v (%s)",
+			dr.route, dr.id, dispatchID, state)
 	}
 	switch state {
 	case connectivity.Idle, connectivity.Connecting:
@@ -244,7 +244,7 @@ func (d *dispatcher) Pick(info balancer.PickInfo) (balancer.PickResult, error) {
 		// ErrNoSubConnAvailable so that gRPC blocks RPCs until a SubConn is
 		// re-established. Otherwise, we immediately fail RPCs which require
 		// specific SubConns that are currently broken.
-		if dispatchID == (ProcessSpec_ID{}) {
+		if dispatchID == (dispatchKey{}) {
 			return balancer.PickResult{}, balancer.ErrNoSubConnAvailable
 		}
 		if dr.DispatchRouter != nil {
@@ -271,17 +271,17 @@ func (d *dispatcher) Close() { close(d.sweepDoneCh) }
 func (d *dispatcher) ExitIdle() {}
 
 // less defines an ordering over ProcessSpec_ID preferences used by dispatcher.
-func (d *dispatcher) less(lhs, rhs ProcessSpec_ID) bool {
+func (d *dispatcher) less(lhs, rhs dispatchKey) bool {
 	// Always prefer a defined ProcessSpec_ID over the zero-valued one
 	// (which is interpreted as "use the default service address".
-	if lhs != rhs && (rhs == ProcessSpec_ID{}) {
+	if lhs != rhs && (rhs == dispatchKey{}) {
 		return true
 	}
 
 	// Then prefer a same-zone member over a cross-zone one,
 	// as this can save substantial networking cost.
-	var lOK = lhs.Zone == d.zone
-	var rOK = rhs.Zone == d.zone
+	var lOK = lhs.zone == d.zone
+	var rOK = rhs.zone == d.zone
 
 	if lOK != rOK {
 		return lOK
@@ -304,12 +304,12 @@ func (d *dispatcher) less(lhs, rhs ProcessSpec_ID) bool {
 }
 
 // idToAddr returns a suitable address for the ID.
-func (d *dispatcher) idToAddr(rt Route, id ProcessSpec_ID) resolver.Address {
-	if id == (ProcessSpec_ID{}) {
+func (d *dispatcher) idToAddr(rt *Route, id dispatchKey) resolver.Address {
+	if id == (dispatchKey{}) {
 		return resolver.Address{Addr: d.cc.Target()} // Use the default service address.
 	}
-	for i := range rt.Members {
-		if rt.Members[i] == id {
+	for i, member := range rt.GetMembers() {
+		if member.Zone == id.zone && member.Suffix == id.suffix {
 			return resolver.Address{
 				Addr:       rt.Endpoints[i].GRPCAddr(),
 				Attributes: attributes.New("endpoint", rt.Endpoints[i]),
@@ -326,7 +326,7 @@ func (d *dispatcher) sweep() {
 
 	d.mu.Lock()
 	for id, msc := range d.idConn {
-		if msc.mark != d.sweepMark && id != (ProcessSpec_ID{}) {
+		if msc.mark != d.sweepMark && id != (dispatchKey{}) {
 			toSweep = append(toSweep, msc.subConn)
 		}
 	}
@@ -379,8 +379,8 @@ func (db dispatcherBuilder) Build(cc balancer.ClientConn, opts balancer.BuildOpt
 		cc:   cc,
 		zone: db.zone,
 
-		idConn:    make(map[ProcessSpec_ID]markedSubConn),
-		connID:    make(map[balancer.SubConn]ProcessSpec_ID),
+		idConn:    make(map[dispatchKey]markedSubConn),
+		connID:    make(map[balancer.SubConn]dispatchKey),
 		connState: make(map[balancer.SubConn]connectivity.State),
 
 		sweepDoneCh: make(chan struct{}),
@@ -398,11 +398,14 @@ func (db dispatcherBuilder) Build(cc balancer.ClientConn, opts balancer.BuildOpt
 type (
 	// dispatchRoute is attached to Contexts by WithDispatchRoute, for dispatcher.Pick to inspect.
 	dispatchRoute struct {
-		route Route
-		id    ProcessSpec_ID
+		route *Route
+		id    *ProcessSpec_ID
 		item  string
 		DispatchRouter
 	}
+	// dispatchKey is a comparable ProcessSpec_ID, which keys dispatcher SubConns.
+	// Its zero value is the default service address.
+	dispatchKey struct{ zone, suffix string }
 	// dispatchRouteCtxKey keys dispatchRoute values attached to Contexts.
 	dispatchRouteCtxKey struct{}
 )

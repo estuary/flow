@@ -11,6 +11,7 @@ import (
 
 	"github.com/estuary/flow/go/gazette/broker/codecs"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
+	"github.com/golang/protobuf/proto"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -28,8 +29,9 @@ type Spool struct {
 	Fragment
 	// FirstAppendTime is the UTC Time of the first commit of the Spool Fragment.
 	FirstAppendTime time.Time
-	// Registers of the journal.
-	Registers pb.LabelSet
+	// Registers of the journal. Like Fragment, Registers is shared and must
+	// not be modified.
+	Registers *pb.LabelSet
 
 	// Compressed form of the Fragment, compressed under Fragment.CompressionCodec.
 	compressedFile File
@@ -59,13 +61,15 @@ type SpoolObserver interface {
 // NewSpool returns an empty Spool of |journal|.
 func NewSpool(journal pb.Journal, observer SpoolObserver) Spool {
 	return Spool{
-		Fragment: Fragment{Fragment: pb.Fragment{
+		Fragment: Fragment{Fragment: &pb.Fragment{
 			Journal:          journal,
+			Sum:              &pb.SHA1Sum{},
 			CompressionCodec: pb.CompressionCodec_NONE,
 		}},
-		summer:   sha1.New(),
-		sumState: zeroedSHA1State,
-		observer: observer,
+		Registers: new(pb.LabelSet),
+		summer:    sha1.New(),
+		sumState:  zeroedSHA1State,
+		observer:  observer,
 	}
 }
 
@@ -90,13 +94,13 @@ func (s *Spool) MustApply(r *pb.ReplicateRequest) {
 }
 
 // Next returns the next Fragment which can be committed by the Spool.
-func (s *Spool) Next() pb.Fragment {
-	var f = s.Fragment.Fragment
+func (s *Spool) Next() *pb.Fragment {
+	var f = proto.Clone(s.Fragment.Fragment).(*pb.Fragment)
 	f.End += s.delta
 
 	// Empty fragments are special-cased to have Sum of zero (as technically, SHA1('') != <zero>).
 	if f.Begin == f.End {
-		f.Sum = pb.SHA1Sum{}
+		f.Sum = &pb.SHA1Sum{}
 	} else {
 		f.Sum = pb.SHA1SumFromDigest(s.summer.Sum(nil))
 	}
@@ -105,7 +109,7 @@ func (s *Spool) Next() pb.Fragment {
 
 // String returns a debugging representation of the Spool.
 func (s Spool) String() string {
-	return fmt.Sprintf("Spool<Fragment: %s, Registers: %s, delta: %d>", &s.Fragment, &s.Registers, s.delta)
+	return fmt.Sprintf("Spool<Fragment: %s, Registers: %s, delta: %d>", s.Fragment.Fragment, s.Registers, s.delta)
 }
 
 func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateResponse {
@@ -135,14 +139,15 @@ func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateRe
 		}
 		// If the proposal is strictly greater than our Fragment, take the proposal registers.
 		if r.Proposal.End > s.Fragment.End {
-			s.Registers.Assign(r.Registers)
+			s.Registers = proto.Clone(r.Registers).(*pb.LabelSet)
 		}
 		*s = Spool{
 			Fragment: Fragment{
-				Fragment: pb.Fragment{
+				Fragment: &pb.Fragment{
 					Journal:          s.Fragment.Journal,
 					Begin:            r.Proposal.End,
 					End:              r.Proposal.End,
+					Sum:              &pb.SHA1Sum{},
 					CompressionCodec: r.Proposal.CompressionCodec,
 				},
 			},
@@ -158,7 +163,7 @@ func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateRe
 	//  2) A proposal of our fragment extended by |delta| & |summer|, with updated registers.
 
 	// Case 1? "Undo" any partial content by rolling back |delta| and |summer|.
-	if s.Fragment.Fragment == *r.Proposal && s.Registers.Equal(r.Registers) {
+	if proto.Equal(s.Fragment.Fragment, r.Proposal) && proto.Equal(s.Registers, r.Registers) {
 		if s.delta != 0 {
 			spoolRollbacksTotal.Inc()
 			spoolRollbackBytesTotal.Add(float64(s.delta))
@@ -169,7 +174,7 @@ func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateRe
 	}
 
 	// Case 2? Apply the |delta| bytes spooled since last commit & update registers.
-	if s.delta != 0 && s.Next() == *r.Proposal {
+	if s.delta != 0 && proto.Equal(s.Next(), r.Proposal) {
 		spoolCommitsTotal.Inc()
 		spoolCommitBytesTotal.Add(float64(s.delta))
 
@@ -177,13 +182,13 @@ func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateRe
 		if primary && s.CompressionCodec != pb.CompressionCodec_NONE && int(uncompressedBytes) >= compressionBatchSize {
 			s.compressThrough(r.Proposal.End)
 		}
-		s.Fragment.Fragment = *r.Proposal
+		s.Fragment.Fragment = proto.Clone(r.Proposal).(*pb.Fragment)
 		s.observer.SpoolCommit(s.Fragment)
 
 		if s.FirstAppendTime.IsZero() {
 			s.FirstAppendTime = timeNow().UTC()
 		}
-		s.Registers.Assign(r.Registers)
+		s.Registers = proto.Clone(r.Registers).(*pb.LabelSet)
 
 		s.delta = 0
 		s.saveSumState()
@@ -193,8 +198,8 @@ func (s *Spool) applyCommit(r *pb.ReplicateRequest, primary bool) pb.ReplicateRe
 	// This proposal cannot apply to our Spool; return an error to the primary.
 	return pb.ReplicateResponse{
 		Status:    pb.Status_PROPOSAL_MISMATCH,
-		Fragment:  &s.Fragment.Fragment,
-		Registers: &s.Registers,
+		Fragment:  s.Fragment.Fragment,
+		Registers: s.Registers,
 	}
 }
 

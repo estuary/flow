@@ -36,7 +36,7 @@ func (cfg ServiceConfig) BuildProcessSpec(srv *server.Server) protocol.ProcessSp
 	}
 
 	return protocol.ProcessSpec{
-		Id:       protocol.ProcessSpec_ID{Zone: cfg.Zone, Suffix: cfg.ID},
+		Id:       &protocol.ProcessSpec_ID{Zone: cfg.Zone, Suffix: cfg.ID},
 		Endpoint: srv.Endpoint(),
 	}
 }
