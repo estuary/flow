@@ -13,8 +13,6 @@ import (
 	pc "github.com/estuary/flow/go/gazette/consumer/protocol"
 	"github.com/estuary/flow/go/gazette/consumer/shardspace"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
-	"github.com/gogo/protobuf/jsonpb"
-	"github.com/gogo/protobuf/proto"
 	"github.com/olekukonko/tablewriter"
 	"gopkg.in/yaml.v2"
 )
@@ -58,10 +56,9 @@ func (cmd *cmdShardsList) Execute([]string) error {
 	case "yaml":
 		writeHoistedYAMLShardSpace(os.Stdout, resp)
 	case "json":
-		var m = jsonpb.Marshaler{OrigName: true, EmitDefaults: true}
-		mbp.Must(m.Marshal(os.Stdout, resp), "failed to encode to json")
+		mbp.Must(writeProtoJSON(os.Stdout, resp), "failed to encode to json")
 	case "proto":
-		mbp.Must(proto.MarshalText(os.Stdout, resp), "failed to write output")
+		mbp.Must(writeProtoText(os.Stdout, resp), "failed to write output")
 	}
 	return nil
 }

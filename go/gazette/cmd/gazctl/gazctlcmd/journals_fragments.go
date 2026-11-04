@@ -13,7 +13,6 @@ import (
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
-	"github.com/gogo/protobuf/proto"
 	"github.com/olekukonko/tablewriter"
 )
 
@@ -132,7 +131,7 @@ func (cmd *cmdJournalsFragments) Execute([]string) error {
 		}
 	case "proto":
 		for _, r := range responses {
-			mbp.Must(proto.MarshalText(os.Stdout, r), "failed to encode to prototext")
+			mbp.Must(writeProtoText(os.Stdout, r), "failed to encode to prototext")
 		}
 	}
 	return nil

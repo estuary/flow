@@ -1,0 +1,233 @@
+#0 *protocol.Label
+  bytes:   
+  string:  
+  json:    {}
+  equal:   true
+#1 *protocol.Label
+  bytes:   0a01611201621801
+  string:  name:"a" value:"b" prefix:true 
+  json:    {"name":"a","value":"b","prefix":true}
+  equal:   true
+#2 *protocol.LabelSet
+  bytes:   
+  string:  
+  json:    {}
+  equal:   true
+#3 *protocol.LabelSet
+  bytes:   0a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172
+  string:  labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > 
+  json:    {"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]}
+  equal:   true
+#4 *protocol.LabelSelector
+  bytes:   0a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f12036261721200
+  string:  app.gazette.dev/x=q"uo\te
+é,baz:prefix,foo=bar
+  json:    {"include":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"exclude":{}}
+  equal:   true
+#5 *protocol.JournalSpec
+  bytes:   0a1061636d65436f2f612f6a6f75726e616c10031a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172227a0880804010041a0e73333a2f2f6275636b65742f612f1a0e67733a2f2f6275636b65742f622f220308ac022a1608bf8bf8ffffffffffff011080b6ca91feffffffff0132003a33646174653d7b7b2e53706f6f6c2e4669727374417070656e6454696d652e466f726d61742022323030362d30312d3032227d7d30043880808080044205080210d209
+  string:  name:"acmeCo/a/journal" replication:3 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > fragment:<length:1048576 compression_codec:SNAPPY stores:"s3://bucket/a/" stores:"gs://bucket/b/" refresh_interval:<seconds:300 > retention:<seconds:-129601 nanos:-500000000 > path_postfix_template:"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}" > flags:4 max_append_rate:1073741824 suspend:<level:FULL offset:1234 > 
+  json:    {"name":"acmeCo/a/journal","replication":3,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"fragment":{"length":"1048576","compression_codec":"SNAPPY","stores":["s3://bucket/a/","gs://bucket/b/"],"refresh_interval":"300s","retention":"-129601.500s","flush_interval":"0s","path_postfix_template":"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}"},"flags":4,"max_append_rate":"1073741824","suspend":{"level":"FULL","offset":"1234"}}
+  equal:   true
+#6 *protocol.JournalSpec
+  bytes:   1a00220622002a003200
+  string:  labels:<> fragment:<> 
+  json:    {"labels":{},"fragment":{"refresh_interval":"0s","retention":"0s","flush_interval":"0s"}}
+  equal:   true
+#7 *protocol.JournalSpec
+  bytes:   0a01781a00220622002a00320030074200
+  string:  name:"x" labels:<> fragment:<> flags:7 suspend:<> 
+  json:    {"name":"x","labels":{},"fragment":{"refresh_interval":"0s","retention":"0s","flush_interval":"0s"},"flags":7,"suspend":{}}
+  equal:   true
+#8 *protocol.ProcessSpec
+  bytes:   0a060a017a1201731208687474703a2f2f65
+  string:  id:<zone:"z" suffix:"s" > endpoint:"http://e" 
+  json:    {"id":{"zone":"z","suffix":"s"},"endpoint":"http://e"}
+#9 *protocol.BrokerSpec
+  bytes:   0a0c0a001208687474703a2f2f65100a1801
+  string:  process_spec:<id:<> endpoint:"http://e" > journal_limit:10 exiting:true 
+  json:    {"process_spec":{"id":{},"endpoint":"http://e"},"journal_limit":10,"exiting":true}
+#10 *protocol.Fragment
+  bytes:   0a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d3031
+  string:  journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" 
+  json:    {"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"}
+#11 *protocol.ReadRequest
+  bytes:   0a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e12016a18ffffffffffffffffff01200128013001386340054807
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > journal:"j" offset:-1 block:true do_not_proxy:true metadata_only:true end_offset:99 begin_mod_time:5 min_etcd_revision:7 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"journal":"j","offset":"-1","block":true,"do_not_proxy":true,"metadata_only":true,"end_offset":"99","begin_mod_time":"5","min_etcd_revision":"7"}
+#12 *protocol.ReadResponse
+  bytes:   0806125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e180120022a590a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d30313208687474703a2f2f663a0868656c6c6f00ff0a
+  string:  status:OFFSET_NOT_YET_AVAILABLE header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > offset:1 write_head:2 fragment:<journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" > fragment_url:"http://f" content:"hello\000\377\n" 
+  json:    {"status":"OFFSET_NOT_YET_AVAILABLE","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"offset":"1","write_head":"2","fragment":{"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"},"fragment_url":"http://f","content":"aGVsbG8A/wo="}
+#13 *protocol.ReadResponse
+  bytes:   08e707
+  string:  status:999 
+  json:    {"status":999}
+#14 *protocol.AppendRequest
+  bytes:   0a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e12016a18012805323b0a0012370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f12036261723a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172420048035003
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > journal:"j" do_not_proxy:true offset:5 check_registers:<include:<> exclude:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > > union_registers:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > subtract_registers:<> suspend:SUSPEND_NOW min_etcd_revision:3 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"journal":"j","do_not_proxy":true,"offset":"5","check_registers":{"include":{},"exclude":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]}},"union_registers":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"subtract_registers":{},"suspend":"SUSPEND_NOW","min_etcd_revision":"3"}
+  equal:   true
+#15 *protocol.AppendRequest
+  bytes:   22ac02787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+  string:  content:"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" 
+  json:    {"content":"eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"}
+  equal:   true
+#16 *protocol.AppendResponse
+  bytes:   125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a590a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d303122370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172280530023a03657272
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > commit:<journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" > registers:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > total_chunks:5 delayed_chunks:2 store_health_error:"err" 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"commit":{"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"},"registers":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"total_chunks":"5","delayed_chunks":"2","store_health_error":"err"}
+#17 *protocol.AppendResponse
+  bytes:   12060a0012001a00
+  string:  header:<process_id:<> route:<> etcd:<> > 
+  json:    {"header":{"process_id":{},"route":{},"etcd":{}}}
+#18 *protocol.ReplicateRequest
+  bytes:   0a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e12016a1a590a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d3031220163280930013a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > proposal:<journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" > registers:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > acknowledge:true deprecated_journal:"j" content:"c" content_delta:9 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"proposal":{"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"},"registers":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"acknowledge":true,"deprecated_journal":"j","content":"Yw==","content_delta":"9"}
+#19 *protocol.ReplicateResponse
+  bytes:   0807125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a590a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d303122370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172
+  string:  status:WRONG_ROUTE header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > fragment:<journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" > registers:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > 
+  json:    {"status":"WRONG_ROUTE","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"fragment":{"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"},"registers":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]}}
+#20 *protocol.ListRequest
+  bytes:   0a3b0a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172120020012a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e
+  string:  selector:<include:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > exclude:<> > watch:true watch_resume:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > 
+  json:    {"selector":{"include":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"exclude":{}},"watch":true,"watch_resume":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}}}
+#21 *protocol.ListResponse
+  bytes:   125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a9f020ad8010a1061636d65436f2f612f6a6f75726e616c10031a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172227a0880804010041a0e73333a2f2f6275636b65742f612f1a0e67733a2f2f6275636b65742f622f220308ac022a1608bf8bf8ffffffffffff011080b6ca91feffffffff0132003a33646174653d7b7b2e53706f6f6c2e4669727374417070656e6454696d652e466f726d61742022323030362d30312d3032227d7d30043880808080044205080210d20910041a3e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f6220021a0e0a0a1a00220622002a0032001a00
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > journals:<spec:<name:"acmeCo/a/journal" replication:3 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > fragment:<length:1048576 compression_codec:SNAPPY stores:"s3://bucket/a/" stores:"gs://bucket/b/" refresh_interval:<seconds:300 > retention:<seconds:-129601 nanos:-500000000 > path_postfix_template:"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}" > flags:4 max_append_rate:1073741824 suspend:<level:FULL offset:1234 > > mod_revision:4 route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > create_revision:2 > journals:<spec:<labels:<> fragment:<> > route:<> > 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"journals":[{"spec":{"name":"acmeCo/a/journal","replication":3,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"fragment":{"length":"1048576","compression_codec":"SNAPPY","stores":["s3://bucket/a/","gs://bucket/b/"],"refresh_interval":"300s","retention":"-129601.500s","flush_interval":"0s","path_postfix_template":"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}"},"flags":4,"max_append_rate":"1073741824","suspend":{"level":"FULL","offset":"1234"}},"mod_revision":"4","route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"create_revision":"2"},{"spec":{"labels":{},"fragment":{"refresh_interval":"0s","retention":"0s","flush_interval":"0s"}},"route":{}}]}
+#22 *protocol.ApplyRequest
+  bytes:   0add01080112d8010a1061636d65436f2f612f6a6f75726e616c10031a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172227a0880804010041a0e73333a2f2f6275636b65742f612f1a0e67733a2f2f6275636b65742f622f220308ac022a1608bf8bf8ffffffffffff011080b6ca91feffffffff0132003a33646174653d7b7b2e53706f6f6c2e4669727374417070656e6454696d652e466f726d61742022323030362d30312d3032227d7d30043880808080044205080210d2090a031a016a
+  string:  changes:<expect_mod_revision:1 upsert:<name:"acmeCo/a/journal" replication:3 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > fragment:<length:1048576 compression_codec:SNAPPY stores:"s3://bucket/a/" stores:"gs://bucket/b/" refresh_interval:<seconds:300 > retention:<seconds:-129601 nanos:-500000000 > path_postfix_template:"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}" > flags:4 max_append_rate:1073741824 suspend:<level:FULL offset:1234 > > > changes:<delete:"j" > 
+  json:    {"changes":[{"expect_mod_revision":"1","upsert":{"name":"acmeCo/a/journal","replication":3,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"fragment":{"length":"1048576","compression_codec":"SNAPPY","stores":["s3://bucket/a/","gs://bucket/b/"],"refresh_interval":"300s","retention":"-129601.500s","flush_interval":"0s","path_postfix_template":"date={{.Spool.FirstAppendTime.Format \"2006-01-02\"}}"},"flags":4,"max_append_rate":"1073741824","suspend":{"level":"FULL","offset":"1234"}}},{"delete":"j"}]}
+#23 *protocol.ApplyResponse
+  bytes:   0809125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e
+  string:  status:ETCD_TRANSACTION_FAILED header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > 
+  json:    {"status":"ETCD_TRANSACTION_FAILED","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}}}
+#24 *protocol.FragmentsRequest
+  bytes:   0a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e12016a18012002280330043a02085a4001
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > journal:"j" begin_mod_time:1 end_mod_time:2 next_page_token:3 page_limit:4 signatureTTL:<seconds:90 > do_not_proxy:true 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"journal":"j","begin_mod_time":"1","end_mod_time":"2","next_page_token":"3","page_limit":4,"signatureTTL":"90s","do_not_proxy":true}
+#25 *protocol.FragmentsResponse
+  bytes:   125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a650a590a1061636d65436f2f612f6a6f75726e616c106418c801221709ffffffffffffffff1101000000000000001df0ffffff2802320e73333a2f2f6275636b65742f612f3880e2cfaa06420f646174653d323032342d30312d30311208687474703a2f2f732005
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > fragments:<spec:<journal:"acmeCo/a/journal" begin:100 end:200 sum:<part1:18446744073709551615 part2:1 part3:4294967280 > compression_codec:GZIP backing_store:"s3://bucket/a/" mod_time:1700000000 path_postfix:"date=2024-01-01" > signed_url:"http://s" > next_page_token:5 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"fragments":[{"spec":{"journal":"acmeCo/a/journal","begin":"100","end":"200","sum":{"part1":"18446744073709551615","part2":"1","part3":4294967280},"compression_codec":"GZIP","backing_store":"s3://bucket/a/","mod_time":"1700000000","path_postfix":"date=2024-01-01"},"signed_url":"http://s"}],"next_page_token":"5"}
+#26 *protocol.Route
+  bytes:   10ffffffffffffffffff01
+  string:  primary:-1 
+  json:    {"primary":-1}
+  equal:   true
+#27 *protocol.Header
+  bytes:   0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e
+  string:  process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > 
+  json:    {"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}}
+  equal:   true
+#28 *protocol.FragmentStoreHealthRequest
+  bytes:   0a0773333a2f2f622f10011a02702f
+  string:  fragment_store:"s3://b/" check_delete:true check_delete_prefix:"p/" 
+  json:    {"fragment_store":"s3://b/","check_delete":true,"check_delete_prefix":"p/"}
+#29 *protocol.FragmentStoreHealthResponse
+  bytes:   080f125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a0165
+  string:  status:FRAGMENT_STORE_UNHEALTHY header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > store_health_error:"e" 
+  json:    {"status":"FRAGMENT_STORE_UNHEALTHY","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"store_health_error":"e"}
+#30 *protocol.ShardSpec
+  bytes:   32003a005200
+  string:  labels:<> 
+  json:    {"max_txn_duration":"0s","min_txn_duration":"0s","labels":{}}
+  equal:   true
+#31 *protocol.ShardSpec
+  bytes:   0a0773686172642f61120c0a0861636d65436f2f611864120a0a0861636d65436f2f621a0d7265636f766572792f6c6f677322062f68696e74732802320808011080cab5ee013a004001480152370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f12036261725801608008688010
+  string:  id:"shard/a" sources:<journal:"acmeCo/a" min_offset:100 > sources:<journal:"acmeCo/b" > recovery_log_prefix:"recovery/logs" hint_prefix:"/hints" hint_backups:2 max_txn_duration:<seconds:1 nanos:500000000 > disable:true hot_standbys:1 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > disable_wait_for_ack:true ring_buffer_size:1024 read_channel_size:2048 
+  json:    {"id":"shard/a","sources":[{"journal":"acmeCo/a","min_offset":"100"},{"journal":"acmeCo/b"}],"recovery_log_prefix":"recovery/logs","hint_prefix":"/hints","hint_backups":2,"max_txn_duration":"1.500s","min_txn_duration":"0s","disable":true,"hot_standbys":1,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"disable_wait_for_ack":true,"ring_buffer_size":1024,"read_channel_size":2048}
+  equal:   true
+#32 *protocol.ShardSpec_Source
+  bytes:   0a016a18ffffffffffffffffff01
+  string:  journal:"j" min_offset:-1 
+  json:    {"journal":"j","min_offset":"-1"}
+  equal:   true
+#33 *protocol.ConsumerSpec
+  bytes:   0a120a060a017a1201731208687474703a2f2f65100a1801
+  string:  process_spec:<id:<zone:"z" suffix:"s" > endpoint:"http://e" > shard_limit:10 exiting:true 
+  json:    {"process_spec":{"id":{"zone":"z","suffix":"s"},"endpoint":"http://e"},"shard_limit":10,"exiting":true}
+#34 *protocol.ReplicaStatus
+  bytes:   08900312036f6e65120374776f
+  string:  code:FAILED errors:"one" errors:"two" 
+  json:    {"code":"FAILED","errors":["one","two"]}
+#35 *protocol.ReplicaStatus
+  bytes:   082a
+  string:  code:42 
+  json:    {"code":42}
+#36 *protocol.Checkpoint
+  bytes:   
+  string:  
+  json:    {}
+#37 *protocol.Checkpoint
+  bytes:   0a090a056161612f6112000a0b0a056d6d6d2f63120208050a370a057a7a7a2f62122e0864121e0a06010203040506121409ffffffffffffffff10ffffffffffffffffff01120a0a06616263646566120012090a0561636b2f61120012110a0561636b2f621208696e74656e742d62
+  string:  sources:<key:"aaa/a" value:<> > sources:<key:"mmm/c" value:<read_through:5 > > sources:<key:"zzz/b" value:<read_through:100 producers:<id:"\001\002\003\004\005\006" state:<last_ack:18446744073709551615 begin:-1 > > producers:<id:"abcdef" state:<> > > > ack_intents:<key:"ack/a" value:"" > ack_intents:<key:"ack/b" value:"intent-b" > 
+  json:    {"sources":{"aaa/a":{},"mmm/c":{"read_through":"5"},"zzz/b":{"read_through":"100","producers":[{"id":"AQIDBAUG","state":{"last_ack":"18446744073709551615","begin":"-1"}},{"id":"YWJjZGVm","state":{}}]}},"ack_intents":{"ack/a":"","ack/b":"aW50ZW50LWI="}}
+#38 *protocol.ListRequest
+  bytes:   0a3b0a370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f12036261721200a20603657874
+  string:  selector:<include:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > exclude:<> > extension:"ext" 
+  json:    {"selector":{"include":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"exclude":{}},"extension":"ZXh0"}
+#39 *protocol.ListResponse
+  bytes:   0801125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1adb010a8d010a0773686172642f61120c0a0861636d65436f2f611864120a0a0861636d65436f2f621a0d7265636f766572792f6c6f677322062f68696e74732802320808011080cab5ee013a004001480152370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f1203626172580160800868801010031a3e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f62220308ac02220028021a0a0a0632003a0052001a00a2060100
+  string:  status:SHARD_NOT_FOUND header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > shards:<spec:<id:"shard/a" sources:<journal:"acmeCo/a" min_offset:100 > sources:<journal:"acmeCo/b" > recovery_log_prefix:"recovery/logs" hint_prefix:"/hints" hint_backups:2 max_txn_duration:<seconds:1 nanos:500000000 > disable:true hot_standbys:1 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > disable_wait_for_ack:true ring_buffer_size:1024 read_channel_size:2048 > mod_revision:3 route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > status:<code:PRIMARY > status:<> create_revision:2 > shards:<spec:<labels:<> > route:<> > extension:"\000" 
+  json:    {"status":"SHARD_NOT_FOUND","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"shards":[{"spec":{"id":"shard/a","sources":[{"journal":"acmeCo/a","min_offset":"100"},{"journal":"acmeCo/b"}],"recovery_log_prefix":"recovery/logs","hint_prefix":"/hints","hint_backups":2,"max_txn_duration":"1.500s","min_txn_duration":"0s","disable":true,"hot_standbys":1,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"disable_wait_for_ack":true,"ring_buffer_size":1024,"read_channel_size":2048},"mod_revision":"3","route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"status":[{"code":"PRIMARY"},{}],"create_revision":"2"},{"spec":{"max_txn_duration":"0s","min_txn_duration":"0s","labels":{}},"route":{}}],"extension":"AA=="}
+#40 *protocol.ApplyRequest
+  bytes:   0aee010801128d010a0773686172642f61120c0a0861636d65436f2f611864120a0a0861636d65436f2f621a0d7265636f766572792f6c6f677322062f68696e74732802320808011080cab5ee013a004001480152370a200a116170702e67617a657474652e6465762f78120b7122756f5c74650a01c3a90a070a0362617a18010a0a0a03666f6f12036261725801608008688010225a0a0f7265636f766572792f6c6f67732f611230080c12230dffffffff100118022503000000280430053a0f7265636f766572792f6c6f67732f6112070d010000001006120208631a110a092f4944454e5449545912046162630a0a1408ffffffffffffffffff011a0773686172642f62
+  string:  changes:<expect_mod_revision:1 upsert:<id:"shard/a" sources:<journal:"acmeCo/a" min_offset:100 > sources:<journal:"acmeCo/b" > recovery_log_prefix:"recovery/logs" hint_prefix:"/hints" hint_backups:2 max_txn_duration:<seconds:1 nanos:500000000 > disable:true hot_standbys:1 labels:<labels:<name:"app.gazette.dev/x" value:"q\"uo\\te\n\001\303\251" > labels:<name:"baz" prefix:true > labels:<name:"foo" value:"bar" > > disable_wait_for_ack:true ring_buffer_size:1024 read_channel_size:2048 > primary_hints:<log:"recovery/logs/a" live_nodes:<fnode:12 segments:<author:4294967295 first_seq_no:1 first_offset:2 first_checksum:3 last_seq_no:4 last_offset:5 log:"recovery/logs/a" > segments:<author:1 first_seq_no:6 > > live_nodes:<fnode:99 > properties:<path:"/IDENTITY" content:"abc\n" > > > changes:<expect_mod_revision:-1 delete:"shard/b" > 
+  json:    {"changes":[{"expect_mod_revision":"1","upsert":{"id":"shard/a","sources":[{"journal":"acmeCo/a","min_offset":"100"},{"journal":"acmeCo/b"}],"recovery_log_prefix":"recovery/logs","hint_prefix":"/hints","hint_backups":2,"max_txn_duration":"1.500s","min_txn_duration":"0s","disable":true,"hot_standbys":1,"labels":{"labels":[{"name":"app.gazette.dev/x","value":"q\"uo\\te\n\u0001é"},{"name":"baz","prefix":true},{"name":"foo","value":"bar"}]},"disable_wait_for_ack":true,"ring_buffer_size":1024,"read_channel_size":2048},"primary_hints":{"log":"recovery/logs/a","live_nodes":[{"fnode":"12","segments":[{"author":4294967295,"first_seq_no":"1","first_offset":"2","first_checksum":3,"last_seq_no":"4","last_offset":"5","log":"recovery/logs/a"},{"author":1,"first_seq_no":"6"}]},{"fnode":"99"}],"properties":[{"path":"/IDENTITY","content":"abc\n"}]}},{"expect_mod_revision":"-1","delete":"shard/b"}]}
+#41 *protocol.ApplyResponse
+  bytes:   0804125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e
+  string:  status:ETCD_TRANSACTION_FAILED header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > 
+  json:    {"status":"ETCD_TRANSACTION_FAILED","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}}}
+#42 *protocol.StatRequest
+  bytes:   0a5e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e120773686172642f611a070a036a2f6110011a070a036a2f6210021a070a036a2f631000a2060178
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > shard:"shard/a" read_through:<key:"j/a" value:1 > read_through:<key:"j/b" value:2 > read_through:<key:"j/c" value:0 > extension:"x" 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"shard":"shard/a","read_through":{"j/a":"1","j/b":"2","j/c":"0"},"extension":"eA=="}
+#43 *protocol.StatResponse
+  bytes:   125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a070a036a2f6110011a070a036a2f6210021a070a036a2f63100022070a03702f611007
+  string:  header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > read_through:<key:"j/a" value:1 > read_through:<key:"j/b" value:2 > read_through:<key:"j/c" value:0 > publish_at:<key:"p/a" value:7 > 
+  json:    {"header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"read_through":{"j/a":"1","j/b":"2","j/c":"0"},"publish_at":{"p/a":"7"}}
+#44 *protocol.GetHintsRequest
+  bytes:   0a0773686172642f61
+  string:  shard:"shard/a" 
+  json:    {"shard":"shard/a"}
+#45 *protocol.GetHintsResponse
+  bytes:   0803125e0a120a067a6f6e652d61120862726f6b65722d31123e0a120a067a6f6e652d61120862726f6b65722d310a120a067a6f6e652d62120862726f6b65722d3210011a08687474703a2f2f611a08687474703a2f2f621a08080c10221838204e1a5c0a5a0a0f7265636f766572792f6c6f67732f611230080c12230dffffffff100118022503000000280430053a0f7265636f766572792f6c6f67732f6112070d010000001006120208631a110a092f4944454e5449545912046162630a220022050a030a016c
+  string:  status:NOT_SHARD_PRIMARY header:<process_id:<zone:"zone-a" suffix:"broker-1" > route:<members:<zone:"zone-a" suffix:"broker-1" > members:<zone:"zone-b" suffix:"broker-2" > primary:1 endpoints:"http://a" endpoints:"http://b" > etcd:<cluster_id:12 member_id:34 revision:56 raft_term:78 > > primary_hints:<hints:<log:"recovery/logs/a" live_nodes:<fnode:12 segments:<author:4294967295 first_seq_no:1 first_offset:2 first_checksum:3 last_seq_no:4 last_offset:5 log:"recovery/logs/a" > segments:<author:1 first_seq_no:6 > > live_nodes:<fnode:99 > properties:<path:"/IDENTITY" content:"abc\n" > > > backup_hints:<> backup_hints:<hints:<log:"l" > > 
+  json:    {"status":"NOT_SHARD_PRIMARY","header":{"process_id":{"zone":"zone-a","suffix":"broker-1"},"route":{"members":[{"zone":"zone-a","suffix":"broker-1"},{"zone":"zone-b","suffix":"broker-2"}],"primary":1,"endpoints":["http://a","http://b"]},"etcd":{"cluster_id":"12","member_id":"34","revision":"56","raft_term":"78"}},"primary_hints":{"hints":{"log":"recovery/logs/a","live_nodes":[{"fnode":"12","segments":[{"author":4294967295,"first_seq_no":"1","first_offset":"2","first_checksum":3,"last_seq_no":"4","last_offset":"5","log":"recovery/logs/a"},{"author":1,"first_seq_no":"6"}]},{"fnode":"99"}],"properties":[{"path":"/IDENTITY","content":"abc\n"}]}},"backup_hints":[{},{"hints":{"log":"l"}}]}
+#46 *protocol.UnassignRequest
+  bytes:   0a01610a016210011801
+  string:  shards:"a" shards:"b" only_failed:true dry_run:true 
+  json:    {"shards":["a","b"],"only_failed":true,"dry_run":true}
+#47 *protocol.UnassignResponse
+  bytes:   0805120161
+  string:  status:SHARD_STOPPED shards:"a" 
+  json:    {"status":"SHARD_STOPPED","shards":["a"]}
+#48 *recoverylog.RecordedOp
+  bytes:   
+  string:  
+  json:    {}
+#49 *recoverylog.RecordedOp
+  bytes:   08011598badcfe1d7856341222060a042f612f62480a50145a0f7265636f766572792f6c6f67732f61
+  string:  seq_no:1 checksum:4275878552 author:305419896 first_offset:10 last_offset:20 log:"recovery/logs/a" create:<path:"/a/b" > 
+  json:    {"seq_no":"1","checksum":4275878552,"author":305419896,"first_offset":"10","last_offset":"20","log":"recovery/logs/a","create":{"path":"/a/b"}}
+#50 *recoverylog.RecordedOp
+  bytes:   08022a06080312022f633200
+  string:  seq_no:2 link:<fnode:3 path:"/c" > unlink:<> 
+  json:    {"seq_no":"2","link":{"fnode":"3","path":"/c"},"unlink":{}}
+#51 *recoverylog.RecordedOp
+  bytes:   08033a0c080310808080808020188020
+  string:  seq_no:3 write:<fnode:3 offset:1099511627776 length:4096 > 
+  json:    {"seq_no":"3","write":{"fnode":"3","offset":"1099511627776","length":"4096"}}
+#52 *recoverylog.RecordedOp
+  bytes:   080442070a022f70120163
+  string:  seq_no:4 property:<path:"/p" content:"c" > 
+  json:    {"seq_no":"4","property":{"path":"/p","content":"c"}}
+#53 *recoverylog.FSMHints
+  bytes:   0a0f7265636f766572792f6c6f67732f611230080c12230dffffffff100118022503000000280430053a0f7265636f766572792f6c6f67732f6112070d010000001006120208631a110a092f4944454e5449545912046162630a
+  string:  log:"recovery/logs/a" live_nodes:<fnode:12 segments:<author:4294967295 first_seq_no:1 first_offset:2 first_checksum:3 last_seq_no:4 last_offset:5 log:"recovery/logs/a" > segments:<author:1 first_seq_no:6 > > live_nodes:<fnode:99 > properties:<path:"/IDENTITY" content:"abc\n" > 
+  json:    {"log":"recovery/logs/a","live_nodes":[{"fnode":"12","segments":[{"author":4294967295,"first_seq_no":"1","first_offset":"2","first_checksum":3,"last_seq_no":"4","last_offset":"5","log":"recovery/logs/a"},{"author":1,"first_seq_no":"6"}]},{"fnode":"99"}],"properties":[{"path":"/IDENTITY","content":"abc\n"}]}
+

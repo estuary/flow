@@ -8,7 +8,6 @@ import (
 	"github.com/estuary/flow/go/gazette/broker/journalspace"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
-	"github.com/gogo/protobuf/proto"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -59,7 +58,7 @@ func (cmd *cmdJournalsApply) Execute([]string) error {
 	mbp.Must(req.Validate(), "failed to validate ApplyRequest")
 
 	if cmd.DryRun {
-		_ = proto.MarshalText(os.Stdout, req)
+		_ = writeProtoText(os.Stdout, req)
 		return nil
 	}
 

@@ -7,6 +7,8 @@ import (
 
 	"github.com/estuary/flow/go/gazette/broker/protocol"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
+	"github.com/estuary/flow/go/gazette/protosupport"
+	"google.golang.org/protobuf/encoding/protojson"
 	"gopkg.in/yaml.v2"
 
 	"github.com/estuary/flow/go/gazette/broker/stores"
@@ -108,4 +110,24 @@ func startup(baseConfig BaseConfig) {
 		"gs":       gcs.New,
 		"s3":       s3.New,
 	})
+}
+
+// writeProtoText writes the multi-line protobuf text format of `m`.
+func writeProtoText(w io.Writer, m protosupport.WireMapper) error {
+	var b, err = protosupport.MarshalText(m)
+	if err == nil {
+		_, err = w.Write(b)
+	}
+	return err
+}
+
+// writeProtoJSON writes the canonical protobuf JSON of `m`,
+// with original field names and default values.
+func writeProtoJSON(w io.Writer, m protosupport.WireMapper) error {
+	var opts = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}
+	var b, err = protosupport.MarshalJSON(opts, m)
+	if err == nil {
+		_, err = w.Write(b)
+	}
+	return err
 }

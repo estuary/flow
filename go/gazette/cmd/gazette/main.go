@@ -25,8 +25,6 @@ import (
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
 	"github.com/estuary/flow/go/gazette/server"
 	"github.com/estuary/flow/go/gazette/task"
-	"github.com/gogo/gateway"
-	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/jessevdk/go-flags"
 	log "github.com/sirupsen/logrus"
 )
@@ -161,10 +159,7 @@ func (cmdServe) Execute(args []string) error {
 	)
 	pb.RegisterJournalServer(srv.GRPCServer, pb.NewVerifiedJournalServer(service, verifier))
 
-	var mux *runtime.ServeMux = runtime.NewServeMux(
-		runtime.WithMarshalerOption(runtime.MIMEWildcard, &gateway.JSONPb{EmitDefaults: true}),
-		runtime.WithProtoErrorHandler(runtime.DefaultHTTPProtoErrorHandler),
-	)
+	var mux = mbp.NewGatewayMux()
 	pb.RegisterJournalHandler(tasks.Context(), mux, srv.GRPCLoopback)
 	srv.HTTPMux.Handle("/v1/", Config.Broker.CORSWrapper(mux))
 	srv.HTTPMux.Handle("/", http_gateway.NewGateway(pb.NewRoutedJournalClient(lo, pb.NoopDispatchRouter{})))

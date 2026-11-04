@@ -15,7 +15,6 @@ import (
 
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
-	"github.com/gogo/protobuf/proto"
 	"github.com/gorilla/schema"
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/metadata"
@@ -224,7 +223,7 @@ func writeAppendResponse(w http.ResponseWriter, r *http.Request, resp pb.AppendR
 
 func writeHeader(w http.ResponseWriter, r *http.Request, h *pb.Header) {
 	if len(h.Route.Members) != 0 {
-		w.Header().Set(RouteTokenHeader, proto.CompactTextString(&h.Route))
+		w.Header().Set(RouteTokenHeader, h.Route.String())
 	}
 	// If there is a primary broker, add a Location header which would direct
 	// further requests of this journal to the primary.

@@ -8,7 +8,6 @@ import (
 	pc "github.com/estuary/flow/go/gazette/consumer/protocol"
 	"github.com/estuary/flow/go/gazette/consumer/shardspace"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
-	"github.com/gogo/protobuf/proto"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -51,7 +50,7 @@ func (cmd *cmdShardsApply) Execute([]string) error {
 		"failed to validate journals of the ApplyRequest")
 
 	if cmd.DryRun {
-		_ = proto.MarshalText(os.Stdout, req)
+		_ = writeProtoText(os.Stdout, req)
 		return nil
 	}
 

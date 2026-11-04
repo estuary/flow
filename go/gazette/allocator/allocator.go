@@ -8,7 +8,6 @@ import (
 
 	"github.com/estuary/flow/go/gazette/allocator/sparse_push_relabel"
 	"github.com/estuary/flow/go/gazette/keyspace"
-	"github.com/gogo/protobuf/proto"
 	log "github.com/sirupsen/logrus"
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -411,7 +410,7 @@ func (b *batchedTxn) Revision() int64 {
 func (b *batchedTxn) debugLogTxn(response *clientv3.TxnResponse, err error) {
 	var dbgCmps, dbgOps []string
 	for _, c := range b.cmps {
-		dbgCmps = append(dbgCmps, proto.CompactTextString((*etcdserverpb.Compare)(&c)))
+		dbgCmps = append(dbgCmps, (*etcdserverpb.Compare)(&c).String())
 	}
 	for _, o := range b.ops {
 		if o.IsPut() {

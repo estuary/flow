@@ -108,7 +108,7 @@ func TestRecoveryFailsFromInvalidHints(t *testing.T) {
 	defer cleanup()
 
 	_, _ = tf.etcd.Put(context.Background(), shard.Spec().HintPrimaryKey(), "invalid hints")
-	require.EqualError(t, beginRecovery(shard), "GetHints: hints.Unmarshal: unexpected EOF")
+	require.ErrorContains(t, beginRecovery(shard), "cannot parse invalid wire-format data")
 }
 
 func TestRecoveryFailsFromMissingLog(t *testing.T) {

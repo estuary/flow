@@ -24,8 +24,6 @@ import (
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
 	"github.com/estuary/flow/go/gazette/server"
 	"github.com/estuary/flow/go/gazette/task"
-	"github.com/gogo/gateway"
-	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/jessevdk/go-flags"
 	"github.com/prometheus/client_golang/prometheus"
 	log "github.com/sirupsen/logrus"
@@ -202,10 +200,7 @@ func (sc Cmd) Execute(args []string) error {
 	)
 	pc.RegisterShardServer(srv.GRPCServer, pc.NewVerifiedShardServer(service, service.Verifier))
 
-	var mux *runtime.ServeMux = runtime.NewServeMux(
-		runtime.WithMarshalerOption(runtime.MIMEWildcard, &gateway.JSONPb{EmitDefaults: true}),
-		runtime.WithProtoErrorHandler(runtime.DefaultHTTPProtoErrorHandler),
-	)
+	var mux = mbp.NewGatewayMux()
 	pc.RegisterShardHandler(tasks.Context(), mux, srv.GRPCLoopback)
 	srv.HTTPMux.Handle("/v1/", bc.Consumer.CORSWrapper(mux))
 	ks.WatchApplyDelay = bc.Consumer.WatchDelay
