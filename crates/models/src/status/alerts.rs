@@ -37,6 +37,7 @@ pub enum AlertType {
     TaskAutoDisabledIdle,
     BackgroundPublicationFailed,
     BindingsAutoDisabled,
+    BillingThresholdExceeded,
 }
 
 impl std::fmt::Display for AlertType {
@@ -52,6 +53,7 @@ impl AlertType {
             AlertType::AutoDiscoverFailed => false,
             AlertType::BackgroundPublicationFailed => false,
             AlertType::BindingsAutoDisabled => true,
+            AlertType::BillingThresholdExceeded => false,
             AlertType::DataMovementStalled => false,
             AlertType::FreeTrial => false,
             AlertType::FreeTrialEnding => false,
@@ -80,6 +82,7 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => "task_auto_disabled_idle",
             AlertType::BackgroundPublicationFailed => "background_publication_failed",
             AlertType::BindingsAutoDisabled => "bindings_auto_disabled",
+            AlertType::BillingThresholdExceeded => "billing_threshold_exceeded",
         }
     }
 
@@ -99,6 +102,7 @@ impl AlertType {
             AlertType::MissingPaymentMethod,
             AlertType::BackgroundPublicationFailed,
             AlertType::BindingsAutoDisabled,
+            AlertType::BillingThresholdExceeded,
         ]
     }
 
@@ -119,6 +123,7 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => false,
             AlertType::BackgroundPublicationFailed => false,
             AlertType::BindingsAutoDisabled => false,
+            AlertType::BillingThresholdExceeded => true,
         }
     }
 
@@ -138,6 +143,7 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => "Task Auto-Disabled (Idle)",
             AlertType::BackgroundPublicationFailed => "Background Publication Failed",
             AlertType::BindingsAutoDisabled => "Bindings Auto-Disabled",
+            AlertType::BillingThresholdExceeded => "Billing Threshold Exceeded",
         }
     }
 
@@ -183,6 +189,9 @@ impl AlertType {
             AlertType::BindingsAutoDisabled => {
                 "Reports each batch of materialization bindings automatically disabled because of an incompatible schema change."
             }
+            AlertType::BillingThresholdExceeded => {
+                "Triggers when month-to-date charges reach the configured amount."
+            }
         }
     }
 
@@ -202,6 +211,8 @@ impl AlertType {
             AlertType::BackgroundPublicationFailed => false,
             // The alert is the only notification that a binding was disabled.
             AlertType::BindingsAutoDisabled => true,
+            // The alert can't fire until a tenant sets an amount.
+            AlertType::BillingThresholdExceeded => true,
             AlertType::DataMovementStalled => true,
             AlertType::FreeTrial => true,
             AlertType::FreeTrialEnding => true,
@@ -221,6 +232,7 @@ impl AlertType {
             AlertType::AutoDiscoverFailed => false,
             AlertType::BackgroundPublicationFailed => false,
             AlertType::BindingsAutoDisabled => false,
+            AlertType::BillingThresholdExceeded => false,
             AlertType::DataMovementStalled => false,
             AlertType::FreeTrial => true,
             AlertType::FreeTrialEnding => true,
@@ -346,6 +358,16 @@ pub struct TrialAlertArguments {
     pub has_credit_card: bool,
     /// One of `free_tier`, `free_trial` or `paid`.
     pub plan_state: &'static str,
+}
+
+/// Arguments of `billing_threshold_exceeded`.
+#[derive(Debug, Serialize)]
+pub struct BillingThresholdExceededArguments {
+    pub tenant: String,
+    /// The billed month, like "January 2024".
+    pub month: String,
+    pub threshold_usd_cents: u32,
+    pub subtotal_usd_cents: i64,
 }
 
 /// `ControllerAlert::extra` of `task_chronically_failing`.

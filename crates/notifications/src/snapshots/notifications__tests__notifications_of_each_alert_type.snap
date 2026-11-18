@@ -67,5 +67,10 @@ expression: notifications
     "alertType": "bindings_auto_disabled",
     "fired": true,
     "resolved": false
+  },
+  {
+    "alertType": "billing_threshold_exceeded",
+    "fired": true,
+    "resolved": false
   }
 ]
