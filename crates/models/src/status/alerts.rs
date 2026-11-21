@@ -367,7 +367,7 @@ pub struct BillingThresholdExceededArguments {
     /// The billed month, like "January 2024".
     pub month: String,
     pub threshold_usd_cents: u32,
-    pub subtotal_usd_cents: i64,
+    pub charges_usd_cents: i64,
 }
 
 /// `ControllerAlert::extra` of `task_chronically_failing`.
