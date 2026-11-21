@@ -141,6 +141,7 @@ impl Control {
     /// Add a device of `blocks` × `crate::BLOCK_SIZE` bytes, under the lowest
     /// number which no `Control` holds and no device has, and set its parameters.
     pub fn add(blocks: u32) -> anyhow::Result<Self> {
+        let since = std::time::SystemTime::now();
         let mut dev_id = 0;
         let mut control = loop {
             if let Some(mut control) = Self::lock(dev_id)? {
@@ -183,11 +184,15 @@ impl Control {
                 ..command(control.dev_id)
             },
         );
-        match set {
+        let ready = set
+            .context("setting the parameters of a ublk device")
+            .and_then(|()| {
+                let sysfs_dev = format!("/sys/class/ublk-char/ublkc{}/dev", control.dev_id);
+                await_udev('c', &sysfs_dev, since)
+            });
+        match ready {
             Ok(()) => Ok(control),
-            Err(err) => Err(control.abandon(
-                anyhow::Error::new(err).context("setting the parameters of a ublk device"),
-            )),
+            Err(err) => Err(control.abandon(err)),
         }
     }
 
@@ -236,6 +241,7 @@ impl Control {
     /// Create `/dev/ublkbN`. This call blocks until the queue's tag has a fetch
     /// in flight, so call it from a thread other than the queue's owner thread.
     pub fn start(&mut self) -> anyhow::Result<()> {
+        let since = std::time::SystemTime::now();
         self.issue(
             UBLK_U_CMD_START_DEV,
             &UblksrvCtrlCmd {
@@ -246,6 +252,10 @@ impl Control {
             },
         )
         .with_context(|| format!("starting ublk device {}", self.dev_id))
+        .and_then(|()| {
+            let sysfs_dev = format!("/sys/block/ublkb{}/dev", self.dev_id);
+            await_udev('b', &sysfs_dev, since)
+        })
     }
 
     /// Remove `/dev/ublkbN`. After all requests in flight complete, the kernel
@@ -328,6 +338,46 @@ fn command(dev_id: u32) -> UblksrvCtrlCmd {
         dev_id,
         queue_id: u16::MAX,
         ..Default::default()
+    }
+}
+
+const UDEV_DATA: &str = "/run/udev/data";
+const UDEV_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// File times advance once per kernel tick. A tick is at most 10 ms. So an entry
+/// written just after `since` may have a modified time up to a tick before `since`.
+const UDEV_CLOCK_SLACK: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Wait until udev has finished setting up the device node whose `major:minor`
+/// is in the sysfs file `sysfs_dev`.
+///
+/// udev sets the node's security label after the kernel creates it. Until then,
+/// the host may deny the daemon or its client any access to the node, even
+/// `stat`. So this never touches the node.
+///
+/// After udev sets up the node, it writes the device's entry in `UDEV_DATA`.
+/// `since` is read before the command that creates the node. An entry older than
+/// `since` is left over from an earlier device with the same number.
+fn await_udev(kind: char, sysfs_dev: &str, since: std::time::SystemTime) -> anyhow::Result<()> {
+    if !std::fs::exists(UDEV_DATA).with_context(|| format!("reading {UDEV_DATA}"))? {
+        return Ok(());
+    }
+    let dev = std::fs::read_to_string(sysfs_dev).with_context(|| format!("reading {sysfs_dev}"))?;
+    let entry = format!("{UDEV_DATA}/{kind}{}", dev.trim());
+    let deadline = std::time::Instant::now() + UDEV_TIMEOUT;
+
+    loop {
+        match std::fs::metadata(&entry).and_then(|metadata| metadata.modified()) {
+            Ok(modified) if modified + UDEV_CLOCK_SLACK >= since => return Ok(()),
+            Ok(_stale) => (),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (),
+            Err(err) => return Err(err).with_context(|| format!("reading {entry}")),
+        }
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "udev didn't set up the node of {sysfs_dev} within {UDEV_TIMEOUT:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
 
