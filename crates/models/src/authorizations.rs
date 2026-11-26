@@ -116,9 +116,14 @@ pub struct UserCollectionAuthorizationRequest {
     /// # Collection name to be authorized.
     #[validate(nested)]
     pub collection: crate::Collection,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: authz::LegacyTier,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// If this is non-zero, it lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -142,7 +147,7 @@ pub struct UserCollectionAuthorization {
     pub broker_address: String,
     /// # JWT token which has been authorized for use with brokers.
     /// The token is authorized for journal operations of the
-    /// requested collection and capability.
+    /// requested collection and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub broker_token: String,
     /// # Prefix of collection Journal names.
@@ -165,9 +170,14 @@ pub struct UserPrefixAuthorizationRequest {
     /// # Name of the data-plane to be authorized.
     #[validate(nested)]
     pub data_plane: crate::Name,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: authz::LegacyTier,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// This timestamp lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -185,7 +195,7 @@ pub struct UserPrefixAuthorization {
     pub broker_address: String,
     /// # JWT token which has been authorized for use with brokers.
     /// The token is authorized for journal operations over the
-    /// requested prefix and capability.
+    /// requested prefix and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub broker_token: String,
     /// # Address of Reactors for the issued token.
@@ -193,7 +203,7 @@ pub struct UserPrefixAuthorization {
     pub reactor_address: String,
     /// # JWT token which has been authorized for use with reactors.
     /// The token is authorized for shard operations over the
-    /// requested prefix and capability.
+    /// requested prefix and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reactor_token: String,
     /// # Number of milliseconds to wait before retrying the request.
@@ -209,9 +219,14 @@ pub struct UserTaskAuthorizationRequest {
     /// # Task name to be authorized.
     #[validate(nested)]
     pub task: crate::Name,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: authz::LegacyTier,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// If this is non-zero, it lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -246,7 +261,7 @@ pub struct UserTaskAuthorization {
     pub reactor_address: String,
     /// # JWT token which has been authorized for use with reactors.
     /// The token is authorized for shard operations of the
-    /// requested task and capability.
+    /// requested task and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reactor_token: String,
     /// # Number of milliseconds to wait before retrying the request.
@@ -430,14 +445,207 @@ pub struct TaskUpdateConfig {
     pub retry_millis: u64,
 }
 
-const fn capability_read() -> authz::LegacyTier {
-    authz::LegacyTier::Read
+const fn requested_bundle_default() -> authz::CapabilityBundle {
+    authz::CapabilityBundle::Viewer
+}
+
+// Deployed clients request a legacy tier (`read`, `write`, or `admin`),
+// which names its equivalent bundle (`authz::LegacyTier::bundle`). `none` has
+// no equivalent, and is refused as an unknown bundle. Only these requests
+// accept tiers. A token capability mask rejects them
+// (`authz::parse_capability_mask`).
+fn deserialize_requested_bundle<'de, D>(
+    deserializer: D,
+) -> Result<authz::CapabilityBundle, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let name = <String as serde::Deserialize>::deserialize(deserializer)?;
+
+    let tier: Result<authz::LegacyTier, serde::de::value::Error> = serde::Deserialize::deserialize(
+        serde::de::IntoDeserializer::into_deserializer(name.as_str()),
+    );
+    if let Some(bundle) = tier.ok().and_then(authz::LegacyTier::bundle) {
+        return Ok(bundle);
+    }
+    authz::parse_capability_bundle(&name).map_err(serde::de::Error::custom)
+}
+
+fn requested_bundle_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let names: Vec<&str> = authz::public_bundles()
+        .map(<&str>::from)
+        .chain(["read", "write", "admin"])
+        .collect();
+
+    serde_json::from_value(serde_json::json!({
+        "type": "string",
+        "enum": names,
+        "description": "Name of a capability bundle. The legacy tiers `read`, \
+            `write`, and `admin` are deprecated names of `Viewer`, `Writer`, \
+            and `Admin`.",
+    }))
+    .unwrap()
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
     use crate::authz::{CapabilityBit, CapabilityBits, CapabilityBundle, Subject};
+
+    #[test]
+    fn user_authorization_request_capability_bundles() {
+        let mut results = Vec::new();
+        for name in [
+            None,
+            Some("read"),
+            Some("write"),
+            Some("admin"),
+            Some("Viewer"),
+            Some("Editor"),
+            Some("Billing"),
+            Some("Admin"),
+            Some("none"),
+            Some("viewer"),
+        ] {
+            let mut request = serde_json::json!({
+                "collection": "acmeCo/anvils",
+                "prefix": "acmeCo/",
+                "dataPlane": "ops/dp/public/plane-one",
+                "task": "acmeCo/source-anvils",
+                "startedUnix": 0,
+            });
+            if let Some(name) = name {
+                request["capability"] = name.into();
+            }
+            let collection =
+                serde_json::from_value::<UserCollectionAuthorizationRequest>(request.clone())
+                    .map(|request| request.capability_bundle);
+            let prefix = serde_json::from_value::<UserPrefixAuthorizationRequest>(request.clone())
+                .map(|request| request.capability_bundle);
+            let task = serde_json::from_value::<UserTaskAuthorizationRequest>(request)
+                .map(|request| request.capability_bundle);
+
+            assert_eq!(
+                (prefix.as_ref().ok(), task.as_ref().ok()),
+                (collection.as_ref().ok(), collection.as_ref().ok()),
+                "requests parse {name:?} alike",
+            );
+            results.push((name, collection.map_err(|err| err.to_string())));
+        }
+        insta::assert_json_snapshot!(results, @r#"
+        [
+          [
+            null,
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "read",
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "write",
+            {
+              "Ok": "Writer"
+            }
+          ],
+          [
+            "admin",
+            {
+              "Ok": "Admin"
+            }
+          ],
+          [
+            "Viewer",
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "Editor",
+            {
+              "Ok": "Editor"
+            }
+          ],
+          [
+            "Billing",
+            {
+              "Ok": "Billing"
+            }
+          ],
+          [
+            "Admin",
+            {
+              "Ok": "Admin"
+            }
+          ],
+          [
+            "none",
+            {
+              "Err": "Unknown capability bundle \"none\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            }
+          ],
+          [
+            "viewer",
+            {
+              "Err": "Unknown capability bundle \"viewer\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            }
+          ]
+        ]
+        "#);
+
+        // New clients send the bundle's own name.
+        let request = UserCollectionAuthorizationRequest {
+            collection: crate::Collection::new("acmeCo/anvils"),
+            capability_bundle: CapabilityBundle::Writer,
+            started_unix: 0,
+        };
+        insta::assert_json_snapshot!(request, @r#"
+        {
+          "collection": "acmeCo/anvils",
+          "capability": "Writer",
+          "startedUnix": 0
+        }
+        "#);
+    }
+
+    #[test]
+    fn user_authorization_request_schema() {
+        let schema = schemars::schema_for!(UserCollectionAuthorizationRequest);
+        insta::assert_json_snapshot!(schema.as_value()["properties"]["capability"], @r#"
+        {
+          "default": "Viewer",
+          "description": "Name of a capability bundle. The legacy tiers `read`, `write`, and `admin` are deprecated names of `Viewer`, `Writer`, and `Admin`.",
+          "enum": [
+            "Viewer",
+            "Writer",
+            "Editor",
+            "Admin",
+            "Billing",
+            "TeamAdmin",
+            "ManageServiceAccounts",
+            "ManageDataPlane",
+            "CreateSandbox",
+            "Delegate",
+            "Assume",
+            "ViewBilling",
+            "EditBilling",
+            "EditSecret",
+            "ViewDataPlanePrivateNetworking",
+            "ModifyDataPlanePrivateNetworking",
+            "CatalogRead",
+            "read",
+            "write",
+            "admin"
+          ],
+          "title": "Requested capability bundle of the authorization.",
+          "type": "string"
+        }
+        "#);
+    }
 
     #[test]
     fn restricted_token_masks() {
@@ -680,6 +888,19 @@ mod test {
           "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
           "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
           "Unknown capability bundle \"team_admin\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+        ]
+        "#);
+
+        // Legacy tiers, which user authorization requests accept, are not
+        // bundle names.
+        let rejections: Vec<_> = ["read", "write"]
+            .into_iter()
+            .map(|name| authz::parse_capability_mask(&[name.to_string()]).unwrap_err())
+            .collect();
+        insta::assert_json_snapshot!(rejections, @r#"
+        [
+          "Unknown capability bundle \"read\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+          "Unknown capability bundle \"write\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
         ]
         "#);
 

@@ -511,6 +511,9 @@ async fn verify_authorization(
     catalog_prefix: &models::Prefix,
     data_plane_names: &[String],
 ) -> async_graphql::Result<()> {
+    // TODO: no capability bit means "may manage storage mappings of this
+    // prefix", so this requires the `Admin` bundle. Such a bit would authorize
+    // creating and changing where the prefix's collections are stored.
     super::verify_authorization(
         env,
         [catalog_prefix],
@@ -530,6 +533,9 @@ fn evaluate_data_planes(
 ) -> crate::AuthZResult<()> {
     for data_plane_name in data_plane_names {
         // Verify `catalog_prefix` is authorized to access the data-plane for Read.
+        // TODO: no capability bit means "may use this data plane", so this
+        // requires the `Viewer` bundle. Such a bit would authorize deploying
+        // tasks into the data plane, and operating on them there.
         if !snapshot.is_role_authorized(
             catalog_prefix,
             data_plane_name,

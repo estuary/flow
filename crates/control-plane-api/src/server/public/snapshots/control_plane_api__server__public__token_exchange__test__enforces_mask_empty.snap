@@ -9,6 +9,7 @@ expression: response
       "extensions": {
         "code": "FORBIDDEN",
         "requiredBundleOptions": [
+          "TeamAdmin",
           "Admin"
         ]
       },
@@ -18,7 +19,7 @@ expression: response
           "line": 3
         }
       ],
-      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/'. Retry with one of: Admin",
+      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/'. Retry with one of: TeamAdmin, Admin",
       "path": [
         "updateAlertConfig"
       ]

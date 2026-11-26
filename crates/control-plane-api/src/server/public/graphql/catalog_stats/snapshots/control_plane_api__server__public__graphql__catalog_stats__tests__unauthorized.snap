@@ -9,8 +9,10 @@ expression: response
       "extensions": {
         "code": "FORBIDDEN",
         "requiredBundleOptions": [
+          "CatalogRead",
           "Viewer",
           "Writer",
+          "Editor",
           "Admin"
         ]
       },
@@ -20,7 +22,7 @@ expression: response
           "line": 3
         }
       ],
-      "message": "PermissionDenied: user is not authorized to access prefix or name 'bobCo/nope'. Retry with one of: Viewer, Writer, Admin",
+      "message": "PermissionDenied: user is not authorized to access prefix or name 'bobCo/nope'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
       "path": [
         "catalogStats"
       ]
