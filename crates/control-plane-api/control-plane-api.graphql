@@ -1033,9 +1033,10 @@ type DataPlane {
 	"""
 	reactorAddress: String!
 	"""
-	The current user's capability to this data plane's name prefix.
+	The highest legacy tier whose capability bits the current user holds
+	at this data plane's name.
 	"""
-	userCapability: Capability!
+	userCapability: Capability! @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 	"""
 	Cloud provider where this data-plane is hosted.
 	"""
@@ -1827,10 +1828,11 @@ type LiveSpecRef {
 	"""
 	catalogName: Name!
 	"""
-	The current user's legacy capability to the referent, retained for compatibility.
-	Authorization is evaluated independently using the CatalogRead capability bit.
+	The highest legacy tier whose capability bits the user holds at the
+	referent, or null if none. Whether the referent is shown depends only
+	on the `CatalogRead` capability bit.
 	"""
-	userCapability: Capability @deprecated(reason: "Legacy capability reporting does not reflect effective permissions.")
+	userCapability: Capability @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 	"""
 	Returns the live spec that the reference points to, if the user has access to it.
 	"""
@@ -2477,17 +2479,15 @@ type PrefixRef {
 	"""
 	prefix: Prefix!
 	"""
-	The literal legacy `capability` column value of the grant(s) that
-	emitted this prefix (max'd if multiple grants land at the same
-	prefix). Reports `none` for prefixes whose authorization comes
-	entirely from the `bundles` column rather than the legacy column.
+	The highest legacy tier whose capability bits the user holds at this
+	prefix.
 	
 	Exists solely so the dashboard's read/write/admin prefix-bucket
 	store keeps working until it migrates to `capabilityBundles`.
 	Once that migration lands, this field and its derivation can be
 	deleted.
 	"""
-	userCapability: Capability!
+	userCapability: Capability! @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 	"""
 	Capability bits the user holds at this prefix.
 	"""
@@ -2802,12 +2802,6 @@ type QueryRoot {
 	"""
 	Returns a paginated list of live specs under the given prefix and
 	matching the given type.
-	
-	Note that the `user_capability` that's returned as part of the reference
-	represents the user's capability to the whole prefix, and it is possible
-	that there are more specific grants for a broader capability. In other
-	words, this capability represents the _minimum_ capability that the user
-	has for the given spec.
 	"""
 	liveSpecs(by: LiveSpecsBy!, after: String, before: String, first: Int, last: Int): LiveSpecRefConnection!
 	"""
@@ -3521,9 +3515,10 @@ type StorageMapping {
 	"""
 	spec: JSON! @deprecated(reason: "Deprecated in favor of `dataPlanes` and `fragmentStores` fields.")
 	"""
-	The current user's capability to this storage mapping's prefix.
+	The highest legacy tier whose capability bits the current user holds
+	at this storage mapping's prefix.
 	"""
-	userCapability: Capability!
+	userCapability: Capability! @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 	"""
 	Data planes which may be used by tasks or collections under this mapping.
 	"""

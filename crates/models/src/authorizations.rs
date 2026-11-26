@@ -24,8 +24,8 @@ pub struct ControlClaims {
     pub email: Option<String>,
     // Capability bundles limiting which granted capabilities the token may use.
     // Omitted or null means no mask; an empty list means identity only.
-    // Bundles are unioned. Only capability bits are masked; a grant's legacy
-    // `capability` value is not attenuated.
+    // Bundles are unioned, and the token may exercise only the capability bits
+    // of that union.
     //
     // A verifier rejects a token naming a bundle it doesn't know. Bundle names
     // are stable, and a new bundle is accepted by every replica before any

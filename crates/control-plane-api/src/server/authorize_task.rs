@@ -278,14 +278,14 @@ mod tests {
             0,
         );
 
-        insta::assert_json_snapshot!(outcome, @r###"
+        insta::assert_json_snapshot!(outcome, @r#"
         {
           "Err": {
             "status": 403,
             "error": "task shard capture/acmeCo/source-pineapple/0011223344556677/00000000-00000000 is not authorized to bobCo/bananas/1122334455667788/pivot=00 for Writer"
           }
         }
-        "###);
+        "#);
     }
 
     #[test]
