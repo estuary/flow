@@ -86,13 +86,7 @@ fn evaluate_authorization<'s>(
     } = claims;
     let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
 
-    if !tables::UserGrant::is_authorized(
-        &snapshot.role_grants,
-        &snapshot.user_grants,
-        &subject,
-        task_name,
-        capability.bits(),
-    ) {
+    if !snapshot.is_user_authorized(&subject, task_name, capability.bits()) {
         return Err(tonic::Status::permission_denied(format!(
             "{user_email} is not authorized to {task_name} for {capability:?}",
         )));
@@ -100,9 +94,7 @@ fn evaluate_authorization<'s>(
 
     // For admin capability, require that the user has a transitive role grant to estuary_support/
     if capability == models::authz::LegacyTier::Admin {
-        let has_support_access = tables::UserGrant::is_authorized(
-            &snapshot.role_grants,
-            &snapshot.user_grants,
+        let has_support_access = snapshot.is_user_authorized(
             &subject,
             "estuary_support/",
             models::authz::CapabilityBundle::Admin,
