@@ -532,8 +532,7 @@ fn evaluate_data_planes(
 ) -> crate::AuthZResult<()> {
     for data_plane_name in data_plane_names {
         // Verify `catalog_prefix` is authorized to access the data-plane for Read.
-        if !tables::RoleGrant::is_authorized(
-            &snapshot.role_grants,
+        if !snapshot.is_role_authorized(
             catalog_prefix,
             data_plane_name,
             models::authz::CapabilityBundle::Viewer,
@@ -862,8 +861,7 @@ impl StorageMappingsQuery {
         let snapshot = env.snapshot();
         let (read_prefixes, under_prefix, exact_prefixes) =
             super::authorized_prefixes::filtered_authorized_prefixes(
-                &snapshot.role_grants,
-                &snapshot.user_grants,
+                snapshot,
                 &env.claims()?.subject(),
                 models::authz::CapabilityBit::CatalogRead,
                 prefix_filter,
@@ -932,18 +930,14 @@ impl StorageMappingsQuery {
         let edges = rows
             .into_iter()
             .map(|row| {
-                let user_capability = tables::UserGrant::get_user_capability(
-                    &snapshot.role_grants,
-                    &snapshot.user_grants,
-                    &claims.subject(),
-                    &row.catalog_prefix,
-                )
-                .ok_or_else(|| {
-                    async_graphql::Error::new(format!(
-                        "missing capability for catalog prefix '{}'",
-                        row.catalog_prefix
-                    ))
-                })?;
+                let user_capability = snapshot
+                    .user_capability(&claims.subject(), &row.catalog_prefix)
+                    .ok_or_else(|| {
+                        async_graphql::Error::new(format!(
+                            "missing capability for catalog prefix '{}'",
+                            row.catalog_prefix
+                        ))
+                    })?;
 
                 Ok(connection::Edge::new(
                     row.catalog_prefix.clone(),

@@ -47,9 +47,7 @@ pub(crate) async fn handle_get_status(
         let filtered = unfiltered_names
             .into_iter()
             .filter(|name| {
-                tables::UserGrant::is_authorized(
-                    &snapshot.role_grants,
-                    &snapshot.user_grants,
+                snapshot.is_user_authorized(
                     &claims.subject(),
                     name,
                     models::authz::CapabilityBundle::Viewer,
