@@ -398,18 +398,12 @@ mod tests {
     /// evaluate_names_authorization over the Snapshot's grant walk.
     #[test]
     fn test_evaluate_ops_admin_gate() {
-        use models::authz::LegacyTier::{Admin, Read};
+        use models::authz::CapabilityBundle::{Admin, Viewer};
         let user = uuid::Uuid::from_bytes([0x11; 16]);
         let subject = models::authz::Subject::unrestricted(user);
         let email = Some("user@example.test");
         let evaluate = |snapshot: &Snapshot| {
-            evaluate_names_authorization(
-                snapshot,
-                &subject,
-                email,
-                models::authz::CapabilityBundle::Admin,
-                ["ops/"],
-            )
+            evaluate_names_authorization(snapshot, &subject, email, Admin, ["ops/"])
         };
 
         // A direct admin grant to `ops/` is authorized.
@@ -436,8 +430,8 @@ mod tests {
         .unwrap_err();
         assert_eq!(bit_denial.message(), status.message());
 
-        // A read grant to `ops/` is not admin.
-        let snapshot = snapshot_of_grants(&[(user, "ops/", Read)], &[]);
+        // A Viewer grant to `ops/` is not admin.
+        let snapshot = snapshot_of_grants(&[(user, "ops/", Viewer)], &[]);
         assert!(evaluate(&snapshot).is_err());
     }
 }
