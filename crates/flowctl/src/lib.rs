@@ -263,7 +263,7 @@ impl Cli {
         // will establish a new refresh token. Otherwise, a bare access token is
         // surfaced as-is and allowed to expire, never minting a refresh token.
         let user_tokens = tokens::watch(flow_client_next::user_auth::UserTokenSource {
-            pg_client: pg.clone(),
+            rest: rest.clone(),
             tokens: initial_tokens,
             may_create,
         });

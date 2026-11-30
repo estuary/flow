@@ -119,13 +119,12 @@ pub async fn handle_post_token(
 // authentication (`crate::server::exchange_refresh_token`) so credential errors
 // are sanitized consistently.
 //
-// The SQL delegation is transitional: existing clients (flowctl via
-// flow-client) still authenticate against the PostgREST
+// The SQL delegation is transitional: dekaf (via flow-client) and released
+// flowctl versions still authenticate against the PostgREST
 // `/rpc/generate_access_token` surface, so the function must keep working
-// unchanged. The plan is to migrate those callers onto this endpoint and then
-// retire the SQL function, folding refresh-token minting into an
-// application-layer path. New clients should target this endpoint rather than
-// PostgREST.
+// unchanged. Once they've moved to this endpoint, the SQL function can retire,
+// and refresh-token minting can fold into an application-layer path. New
+// clients should target this endpoint rather than PostgREST.
 pub(crate) async fn generate_access_token(
     pg_pool: &sqlx::PgPool,
     refresh_token_id: models::Id,
