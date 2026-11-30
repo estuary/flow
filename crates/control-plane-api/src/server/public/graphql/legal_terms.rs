@@ -414,7 +414,7 @@ mod test {
             "query": "mutation($id: Id!) { legalAccept(tenant: \"otherCo/\", termsId: $id) { id } }",
             "variables": {"id": terms_id.to_string()},
         }), Some(&token)).await;
-        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""PermissionDenied: Accepting legal terms requires a direct user grant on the tenant. Requires capabilities: admin""#);
+        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""PermissionDenied: Accepting legal terms requires a direct user grant on the tenant. Retry with one of: Admin""#);
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM internal.tenant_consent WHERE tenant_name = 'otherCo/'",
         )

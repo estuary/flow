@@ -593,12 +593,8 @@ mod test {
               "extensions": {
                 "code": "FORBIDDEN",
                 "requiredBundleOptions": [
-                  [
-                    "team_admin"
-                  ],
-                  [
-                    "admin"
-                  ]
+                  "TeamAdmin",
+                  "Admin"
                 ]
               },
               "locations": [
@@ -607,7 +603,7 @@ mod test {
                   "line": 2
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Requires capabilities: team_admin or admin",
+              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "alertSubscriptions"
               ]
@@ -640,12 +636,8 @@ mod test {
               "extensions": {
                 "code": "FORBIDDEN",
                 "requiredBundleOptions": [
-                  [
-                    "team_admin"
-                  ],
-                  [
-                    "admin"
-                  ]
+                  "TeamAdmin",
+                  "Admin"
                 ]
               },
               "locations": [
@@ -654,7 +646,7 @@ mod test {
                   "line": 3
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Requires capabilities: team_admin or admin",
+              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "createAlertSubscription"
               ]
