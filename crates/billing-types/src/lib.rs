@@ -178,3 +178,6 @@ mod tests {
         );
     }
 }
+
+pub use stripe_core::customer::RetrieveCustomerReturned as RetrievedCustomer;
+pub mod stripe_fixtures;

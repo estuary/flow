@@ -61,10 +61,10 @@ fn render(results: &run::TestResults) -> String {
 /// A `local:` derive connector which stalls, as an inline catalog. `hang` is
 /// `open` (never answers Open) or `transaction` (opens, then never commits).
 fn hanging_catalog(hang: &str, tests: &str) -> String {
-    let script = format!(
-        "{}/tests/fixtures/hanging_connector.py",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let script_path = std::env::current_dir()
+        .unwrap()
+        .join("tests/fixtures/hanging_connector.py");
+    let script = script_path.display();
     format!(
         r#"
 collections:
@@ -205,10 +205,10 @@ tests:
 /// as it reads the stream — ahead of the connector's terminal `Status`.
 #[tokio::test]
 async fn logs_interleave_from_a_connector() {
-    let script = format!(
-        "{}/tests/fixtures/dying_connector.py",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let script_path = std::env::current_dir()
+        .unwrap()
+        .join("tests/fixtures/dying_connector.py");
+    let script = script_path.display();
     let output = build_catalog(&format!(
         r#"
 collections:

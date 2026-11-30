@@ -1,0 +1,46 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/bazel:cargo.bzl", "cargo_target", "cargo_unit_test", "workspace_doc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "catalog-stats",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "catalog_stats",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_unit_test()
+
+cargo_target(
+    rust_test,
+    name = "client_harness",
+    srcs = ["tests/client.rs"],
+    crate_root = "tests/client.rs",
+    edition = "2024",
+    tags = ["manual"],
+)
+
+sh_test(
+    name = "client_test",
+    srcs = ["//tools/bazel:with-bigtable.sh"],
+    args = ["$(rootpath :client_harness)"],
+    data = [":client_harness"],
+    tags = ["external", "no-remote", "no-sandbox"],
+)
+
+workspace_doc_test()

@@ -1,0 +1,211 @@
+# gazelle:proto disable_global
+# gazelle:prefix github.com/estuary/flow
+# gazelle:build_tags libsqlite3
+# gazelle:map_kind go_test go_test //tools/bazel:go.bzl
+load("@gazelle//:def.bzl", "gazelle")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/bazel:cargo_targets.bzl", "CARGO_TESTS")
+load("//tools/bazel:format_targets.bzl", "FORMAT_TARGETS")
+load(":stack.bzl", "stack_binaries")
+
+gazelle(name = "gazelle")
+
+exports_files(glob(["ops-catalog/*.bundle.json"]))
+
+exports_files(glob([".sqlx/query-*.json"]))
+
+filegroup(
+    name = "stack_gnu",
+    srcs = [
+        "//crates/agent",
+        "//crates/config-encryption:flow-config-encryption",
+        "//crates/disk-daemon:flow-disk-daemon",
+        "//crates/flowctl",
+        "//crates/runtime-sidecar",
+        "//go/flowctl-go",
+        "//go/gazette/cmd/gazette",
+    ],
+)
+
+stack_binaries(
+    name = "stack",
+    binaries = [
+        ":stack_gnu",
+        "//musl:connector-init",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "migrations",
+    srcs = glob(["supabase/migrations/*.sql"]),
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "supabase_cli",
+    visibility = ["//visibility:public"],
+    actual = select({
+        "@platforms//cpu:aarch64": "@supabase_linux_arm64//:supabase",
+        "@platforms//cpu:x86_64": "@supabase_linux_amd64//:supabase",
+    }),
+)
+
+filegroup(
+    name = "postgres_fixture",
+    srcs = [
+        "local/supabase-with-registry-fallback.sh",
+        "supabase/config.toml",
+        "supabase/seed.sql",
+        ":migrations",
+        ":supabase_cli",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+sh_test(
+    name = "sql_tap_test",
+    srcs = ["//tools/bazel:with-postgres.sh"],
+    args = ["$(rootpath :supabase_cli)", "bash", "mise/tasks/ci/sql-tap"],
+    data = [
+        "mise/tasks/ci/sql-tap",
+        "supabase/run_single_test.sh",
+        ":postgres_fixture",
+        ":supabase_cli",
+    ] + glob(["supabase/tests/*.sql"]),
+    tags = [
+        "no-remote",
+        "no-sandbox",
+    ],
+)
+
+sh_test(
+    name = "flow_schema_test",
+    srcs = ["//tools/bazel:flow-schema-test.sh"],
+    args = ["$(rootpath //crates/flowctl)"],
+    data = ["flow.schema.json", "//crates/flowctl"],
+)
+
+[sh_test(
+    name = "catalog_" + suite + "_test",
+    size = "large",
+    srcs = ["//tools/bazel:catalog-test.sh"],
+    args = [suite, "tools/bazel/stack-bin/flowctl"] + ["$(rootpath //musl:" + image + ")" for image in images],
+    data = ["//tools/bazel:catalog_tools", "//tools/bazel:catalog-bin/docker", "examples/test-catalog.sh"] + glob(patterns, exclude = ["examples/test-catalog.sh"]) +
+           ["//musl:" + image for image in images] +
+           ["docker/" + image + ".Dockerfile" for image in images],
+    tags = ["external", "no-remote", "no-sandbox"],
+) for suite, images, patterns in [
+    ("derivations", ["derive-python", "derive-typescript"], ["examples/**", "ops-catalog/**"]),
+    ("capture", ["capture-python"], ["examples/capture-python/**"]),
+    ("materialization", ["materialize-python"], ["examples/materialize-python/**"]),
+]]
+
+test_suite(
+    name = "rustfmt_tests",
+    tests = ["//" + package + ":fmt_test" for package in FORMAT_TARGETS],
+)
+
+filegroup(
+    name = "prepared_queries",
+    srcs = glob([".sqlx/query-*.json"]) + [
+        "//crates/agent:test_queries",
+        "//crates/control-plane-api:test_queries",
+        "//crates/data-plane-controller:test_queries",
+    ],
+)
+
+sh_test(
+    name = "sqlx_metadata_test",
+    srcs = ["//tools/bazel:with-postgres.sh"],
+    args = [
+        "$(rootpath :supabase_cli)",
+        "$(rootpath //tools/bazel:check_sqlx)",
+        "$(rootpaths :prepared_queries)",
+    ],
+    data = [":postgres_fixture", ":prepared_queries", ":supabase_cli", "//tools/bazel:check_sqlx"],
+    tags = ["no-remote", "no-sandbox"],
+)
+
+# Include newly added Cargo members, including crates awaiting a BUILD file.
+_CRATE_PACKAGES = subpackages(include = ["crates/*"])
+_UNPACKAGED_CRATE_INPUTS = glob(["crates/*/Cargo.toml", "crates/*/**/*.rs", "crates/*/**/*.sql", "crates/*/.sqlx/query-*.json"], allow_empty = True)
+
+sh_test(
+    name = "cargo_graph_freshness_test",
+    srcs = ["//tools/bazel:check-generator.sh"],
+    args = ["$(rootpath //tools/bazel:resolve.py)", "$(rootpath @flow_resolver//:cargo)", "$(rootpath @flow_resolver//:rustc)"],
+    data = [
+        "Cargo.toml", "Cargo.lock", ".cargo/config.toml",
+        "//tools/bazel:resolve.py", "//tools/bazel:cargo_targets.bzl", "//tools/bazel:format_targets.bzl",
+        "@flow_resolver//:cargo", "@flow_resolver//:rustc", "@flow_resolver//:rustc_lib",
+    ] + ["//" + package + ":cargo_graph_inputs" for package in _CRATE_PACKAGES] +
+        ["//" + package + ":" + name for package in ["grouped", "musl", "wasm"] for name in ["Cargo.toml", "Cargo.lock"]] +
+        _UNPACKAGED_CRATE_INPUTS,
+    env_inherit = ["CARGO_HOME"],
+    tags = ["no-remote", "requires-network"],
+)
+
+sh_test(
+    name = "sqlx_inputs_freshness_test",
+    srcs = ["//tools/bazel:check-generator.sh"],
+    args = ["$(rootpath //tools/bazel:sqlx_inputs.py)"],
+    data = ["//tools/bazel:sqlx_inputs.py", "//tools/bazel:sqlx_inputs.bzl"] + glob([".sqlx/query-*.json"]) +
+        ["//" + package + ":sqlx_generator_inputs" for package in _CRATE_PACKAGES] + _UNPACKAGED_CRATE_INPUTS,
+)
+
+test_suite(
+    name = "platform_checks",
+    tests = CARGO_TESTS + [
+        ":cargo_graph_freshness_test",
+        ":sqlx_inputs_freshness_test",
+        ":catalog_capture_test",
+        ":catalog_derivations_test",
+        ":catalog_materialization_test",
+        ":flow_schema_test",
+        ":rustfmt_tests",
+        ":sql_tap_test",
+        ":sqlx_metadata_test",
+        "//crates/flow-web:chrome_test",
+        "//crates/flow-web:firefox_test",
+    ],
+)
+
+filegroup(
+    name = "platform_binaries",
+    srcs = [
+        "//crates/bindings",
+        "//crates/flowctl",
+        "//go/flowctl-go",
+        "//go/gazette/cmd/gazctl",
+        "//go/gazette/cmd/gazette",
+        "//musl:capture-python",
+        "//musl:connector-init",
+        "//musl:derive-python",
+        "//musl:derive-typescript",
+        "//musl:materialize-python",
+    ],
+)
+
+exports_files([".cargo/config.toml"])
+
+alias(
+    name = "sops",
+    visibility = ["//visibility:public"],
+    actual = select({
+        "@platforms//cpu:aarch64": "@sops_linux_arm64//file",
+        "@platforms//cpu:x86_64": "@sops_linux_amd64//file",
+    }),
+)
+
+exports_files([".config/nextest.toml", "tests/soak/capture/events.schema.json"])
+
+filegroup(
+    name = "data_plane_catalog_fixture",
+    srcs = glob(["ops-catalog/*.schema.yaml"]) + [
+        "ops-catalog/catalog-stats.ts",
+        "ops-catalog/data-plane-template.flow.yaml",
+        "ops-catalog/ops-task-template.flow.yaml",
+    ],
+    visibility = ["//crates/activate:__pkg__", "//crates/publisher:__pkg__"],
+)

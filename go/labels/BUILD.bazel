@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "labels",
+    srcs = [
+        "labels.go",
+        "partitions.go",
+        "range.go",
+        "shard.go",
+    ],
+    importpath = "github.com/estuary/flow/go/labels",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/labels",
+        "//go/protocols/fdb/tuple",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+    ],
+)
+
+go_test(
+    name = "labels_test",
+    srcs = [
+        "labels_test.go",
+        "partitions_test.go",
+        "range_test.go",
+        "shard_test.go",
+    ],
+    embed = [":labels"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/labels",
+        "//go/protocols/fdb/tuple",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "@com_github_stretchr_testify//require",
+    ],
+)

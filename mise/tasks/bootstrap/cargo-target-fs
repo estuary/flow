@@ -24,8 +24,15 @@ if [[ "$(uname -s)" != "Linux" ]]; then
     exit 0
 fi
 
+install_bazel_defaults() {
+    if [[ "$(findmnt -n -o FSTYPE --mountpoint "${MOUNTPOINT}")" == btrfs ]]; then
+        sudo install -C -D -m 644 "$(dirname "$0")/../../../local/flow-dev-vm.bazelrc" /etc/estuary/flow-dev-vm.bazelrc
+    fi
+}
+
 if mountpoint -q "${MOUNTPOINT}"; then
-    echo "cargo-target-fs: ${MOUNTPOINT} is already a mountpoint; nothing to do."
+    install_bazel_defaults
+    echo "cargo-target-fs: using existing mount at ${MOUNTPOINT}"
     exit 0
 fi
 
@@ -182,6 +189,8 @@ if ! mountpoint -q "${MOUNTPOINT}"; then
     sudo systemctl status cargo-target-fs.service --no-pager -l >&2 || true
     exit 1
 fi
+
+install_bazel_defaults
 
 echo "cargo-target-fs: mounted ${MOUNTPOINT}"
 echo "  image:   ${IMAGE} ($(du -h --apparent-size "${IMAGE}" | cut -f1) virtual)"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
 #MISE description="Generate Rust sqlx prepared PostgreSQL queries"
 #MISE depends=["local:supabase"]
@@ -6,4 +7,10 @@
 # Pin to the version CI uses (see ci/sqlx-check), so that a locally regenerated
 # `.sqlx/` matches what `ci:sqlx-check` compares against.
 command -v cargo-sqlx >/dev/null || cargo install sqlx-cli@0.9.0 --no-default-features --features postgres
-cargo sqlx prepare --workspace
+cargo sqlx prepare --workspace -- --lib --bins --test test_fibonacci
+python3 tools/bazel/sqlx_inputs.py
+
+for crate in agent control-plane-api data-plane-controller; do
+    (cd "crates/$crate" && cargo sqlx prepare -- --locked --tests)
+    python3 tools/bazel/sqlx_inputs.py --test-crate "$crate"
+done

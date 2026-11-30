@@ -1,0 +1,67 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "automations",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ),
+    crate_name = "automations",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_test,
+    name = "unit_harness",
+    crate = ":automations",
+    compile_data = ["//:migrations"],
+    tags = ["manual"],
+)
+
+cargo_target(
+    rust_test,
+    name = "fibonacci_harness",
+    srcs = ["tests/fibonacci.rs", "tests/test_fibonacci.rs"],
+    crate_root = "tests/test_fibonacci.rs",
+    sqlx_sources = "tests",
+    rustc_env = {
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    edition = "2024",
+    tags = ["manual"],
+)
+
+[sh_test(
+    name = name + "_test",
+    srcs = ["//tools/bazel:with-postgres.sh"],
+    args = ["$(rootpath //:supabase_cli)", "$(rootpath :" + name + "_harness)"],
+    data = [":" + name + "_harness", "//:postgres_fixture", "//:supabase_cli"],
+    tags = ["no-remote", "no-sandbox"],
+) for name in ["unit", "fibonacci"]]
+
+cargo_package_checks()
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "fibonacci_integration_test",
+    crate_name = "fibonacci",
+    crate_root = "tests/fibonacci.rs",
+)

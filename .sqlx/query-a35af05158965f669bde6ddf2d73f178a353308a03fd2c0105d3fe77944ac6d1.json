@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT internal.send_to_task($1, '00:00:00:00:00:00:00:00'::flowid, $2::JSON)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "send_to_task",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        },
+        "Json"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a35af05158965f669bde6ddf2d73f178a353308a03fd2c0105d3fe77944ac6d1"
+}

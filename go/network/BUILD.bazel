@@ -1,0 +1,47 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "network",
+    srcs = [
+        "auth.go",
+        "frontend.go",
+        "metrics.go",
+        "proxy_client.go",
+        "proxy_server.go",
+        "sni.go",
+        "tap.go",
+    ],
+    importpath = "github.com/estuary/flow/go/network",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer",
+        "//go/gazette/consumer/protocol",
+        "//go/labels",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "//go/protocols/runtime",
+        "@com_github_hashicorp_golang_lru_v2//:golang-lru",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_x_net//trace",
+    ],
+)
+
+go_test(
+    name = "network_test",
+    srcs = [
+        "auth_test.go",
+        "frontend_test.go",
+        "sni_test.go",
+    ],
+    embed = [":network"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "//go/labels",
+        "@com_github_stretchr_testify//require",
+    ],
+)

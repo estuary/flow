@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "server",
+    srcs = ["server.go"],
+    importpath = "github.com/estuary/flow/go/gazette/server",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/task",
+        "@com_github_grpc_ecosystem_go_grpc_prometheus//:go-grpc-prometheus",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@com_github_soheilhy_cmux//:cmux",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//backoff",
+    ],
+)

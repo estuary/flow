@@ -1,0 +1,66 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test")
+load("//tools/bazel:wasm.bzl", "wasm_library")
+load("//tools/bazel:integration.bzl", "cargo_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "doc",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "doc",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_library,
+    name = "doc_musl",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "doc",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+workspace_doc_test()
+
+cargo_test(name = "unit", library = ":doc", data = glob(["src/**/snapshots/*.snap"], allow_empty = True))
+
+[cargo_test(name = name) for name in [
+    "extractor_perf",
+    "extractor_plan_fuzz",
+    "reduce_annotations_test",
+    "spill_merge_fuzz",
+]]
+
+cargo_test(name = "combiner_perf", compile_data = ["//crates/json:combiner_fixtures"])
+
+cargo_test(
+    name = "widen_perf",
+    compile_data = ["//crates/json:github_scrapes", "//crates/json:benches/testdata/wiki-changes1.json"],
+)
+
+[cargo_test(
+    name = name,
+    extra_srcs = ["tests/arbitrary_value/mod.rs"],
+) for name in ["merge_patch_fuzz", "redact_fuzz", "shape_fuzz"]]
+
+wasm_library()

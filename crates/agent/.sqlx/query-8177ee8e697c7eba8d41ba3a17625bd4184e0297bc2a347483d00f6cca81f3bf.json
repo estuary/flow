@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tenants\n        set stripe_customer_id = 'cus_deer'\n        where tenant = 'deer/'\n        returning controller_task_id as \"task_id!: models::Id\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id!: models::Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "controller_task_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8177ee8e697c7eba8d41ba3a17625bd4184e0297bc2a347483d00f6cca81f3bf"
+}

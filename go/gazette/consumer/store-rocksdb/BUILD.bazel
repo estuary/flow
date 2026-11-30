@@ -1,0 +1,50 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "store-rocksdb",
+    srcs = [
+        "arena_iterator.cpp",
+        "arena_iterator.go",
+        "hooked_env.cpp",
+        "hooked_env.go",
+        "recorder_rocksdb.go",
+        "store_rocksdb.go",
+    ],
+    cdeps = ["//native:rocks"],
+    cgo = True,
+    importpath = "github.com/estuary/flow/go/gazette/consumer/store-rocksdb",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/consumer/recoverylog",
+        "@com_github_jgraettinger_cockroach_encoding//encoding",
+        "@com_github_jgraettinger_gorocksdb//:gorocksdb",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "store-rocksdb_test",
+    srcs = [
+        "arena_iterator_test.go",
+        "recorder_rocksdb_test.go",
+        "store_rocksdb_test.go",
+    ],
+    embed = [":store-rocksdb"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/brokertest",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/consumer/recoverylog",
+        "//go/gazette/etcdtest",
+        "@com_github_jgraettinger_gorocksdb//:gorocksdb",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_stretchr_testify//require",
+    ],
+)

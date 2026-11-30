@@ -1,0 +1,45 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "runtime",
+    srcs = [
+        "auth.go",
+        "chunk.go",
+        "internal_support.go",
+        "runtime.pb.go",
+        "shuffle_extensions.go",
+    ],
+    importpath = "github.com/estuary/flow/go/protocols/runtime",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/message",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "//go/protocols/shuffle",
+        "@com_github_gogo_protobuf//gogoproto",
+        "@com_github_gogo_protobuf//proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "runtime_test",
+    srcs = [
+        "chunk_test.go",
+        "shuffle_extensions_test.go",
+    ],
+    data = glob([".snapshots/**"]),  # keep
+    embed = [":runtime"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "//go/protocols/flow",
+        "@com_github_bradleyjkemp_cupaloy//:cupaloy",
+        "@com_github_stretchr_testify//require",
+    ],
+)

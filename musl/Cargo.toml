@@ -1,0 +1,64 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "connector-init-resolution"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+addr-0_15_6 = { package = "addr", version = "=0.15.6", default-features = false, features = ["std"] }
+anyhow-1_0_104 = { package = "anyhow", version = "=1.0.104", default-features = false, features = ["default", "std"] }
+async-trait-0_1_92 = { package = "async-trait", version = "=0.1.92", default-features = false, features = [] }
+base64-0_23_1 = { package = "base64", version = "=0.23.1", default-features = false, features = ["alloc", "default", "simd-unsafe", "std"] }
+bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = [] }
+bitvec-1_1_1 = { package = "bitvec", version = "=1.1.1", default-features = false, features = ["alloc", "atomic", "default", "std"] }
+bumpalo-3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false, features = ["collections", "default"] }
+bytes-1_12_1 = { package = "bytes", version = "=1.12.1", default-features = false, features = ["default", "std"] }
+caseless-0_2_2 = { package = "caseless", version = "=0.2.2", default-features = false, features = [] }
+chrono-tz-0_10_4 = { package = "chrono-tz", version = "=0.10.4", default-features = false, features = ["default", "std"] }
+chrono-0_4_45 = { package = "chrono", version = "=0.4.45", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
+clap-4_6_7 = { package = "clap", version = "=4.6.7", default-features = false, features = ["color", "default", "derive", "env", "error-context", "help", "std", "suggestions", "usage"] }
+colored_json-5_0_0 = { package = "colored_json", version = "=5.0.0", default-features = false, features = [] }
+enumset-1_1_15 = { package = "enumset", version = "=1.1.15", default-features = false, features = ["serde"] }
+futures-0_3_34 = { package = "futures", version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "default", "executor", "futures-executor", "std"] }
+handlebars-6_4_4 = { package = "handlebars", version = "=6.4.4", default-features = false, features = ["default"] }
+highway-1_3_0 = { package = "highway", version = "=1.3.0", default-features = false, features = ["default", "std"] }
+humantime-serde-1_1_1 = { package = "humantime-serde", version = "=1.1.1", default-features = false, features = [] }
+iri-string-0_7_14 = { package = "iri-string", version = "=0.7.14", default-features = false, features = ["alloc", "default", "std"] }
+itertools-0_15_0 = { package = "itertools", version = "=0.15.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
+jsonwebtoken-10_4_0 = { package = "jsonwebtoken", version = "=10.4.0", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "default", "pem", "simple_asn1", "use_pem"] }
+lazy_static-1_5_1 = { package = "lazy_static", version = "=1.5.1", default-features = false, features = [] }
+libc-0_2_191 = { package = "libc", version = "=0.2.191", default-features = false, features = ["default", "std"] }
+memchr-2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
+pathfinding-4_16_0 = { package = "pathfinding", version = "=4.16.0", default-features = false, features = [] }
+pbjson-types-0_9_0 = { package = "pbjson-types", version = "=0.9.0", default-features = false, features = [] }
+pbjson-0_9_0 = { package = "pbjson", version = "=0.9.0", default-features = false, features = [] }
+percent-encoding-2_3_2 = { package = "percent-encoding", version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
+prost-0_14_4 = { package = "prost", version = "=0.14.4", default-features = false, features = ["default", "derive", "std"] }
+rand-0_9_5 = { package = "rand", version = "=0.9.5", default-features = false, features = ["alloc", "default", "os_rng", "small_rng", "std", "std_rng", "thread_rng"] }
+regex-1_13_1 = { package = "regex", version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
+reqwest-0_13_5 = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["__rustls", "__rustls-aws-lc-rs", "__tls", "form", "http2", "json", "query", "rustls", "stream"] }
+rkyv-0_8_18 = { package = "rkyv", version = "=0.8.18", default-features = false, features = ["alloc", "bytecheck", "default", "std"] }
+schemars-1_2_3 = { package = "schemars", version = "=1.2.3", default-features = false, features = ["chrono04", "default", "derive", "schemars_derive", "std"] }
+serde-1_0_229 = { package = "serde", version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "serde_derive", "std"] }
+serde_json-1_0_154 = { package = "serde_json", version = "=1.0.154", default-features = false, features = ["alloc", "default", "float_roundtrip", "raw_value", "std"] }
+sha2-0_10_9 = { package = "sha2", version = "=0.10.9", default-features = false, features = ["default", "std"] }
+strum-0_27_2 = { package = "strum", version = "=0.27.2", default-features = false, features = ["default", "derive", "std", "strum_macros"] }
+superslice-1_0_0 = { package = "superslice", version = "=1.0.0", default-features = false, features = [] }
+tempfile-3_27_0 = { package = "tempfile", version = "=3.27.0", default-features = false, features = ["default", "getrandom"] }
+thiserror-2_0_21 = { package = "thiserror", version = "=2.0.21", default-features = false, features = ["default", "std"] }
+time-0_3_55 = { package = "time", version = "=0.3.55", default-features = false, features = ["alloc", "default", "formatting", "macros", "parsing", "serde", "serde-well-known", "std"] }
+tokio-stream-0_1_19 = { package = "tokio-stream", version = "=0.1.19", default-features = false, features = ["default", "net", "sync", "time", "tokio-util"] }
+tokio-util-0_7_20 = { package = "tokio-util", version = "=0.7.20", default-features = false, features = ["codec", "compat", "default", "futures-io", "futures-util", "io", "libc", "rt"] }
+tokio-1_54_1 = { package = "tokio", version = "=1.54.1", default-features = false, features = ["bytes", "default", "fs", "io-std", "io-util", "libc", "macros", "mio", "net", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros"] }
+tonic-prost-0_14_9 = { package = "tonic-prost", version = "=0.14.9", default-features = false, features = [] }
+tonic-0_14_9 = { package = "tonic", version = "=0.14.9", default-features = false, features = ["_tls-any", "channel", "codegen", "default", "h2", "router", "server", "tls-aws-lc", "tls-connect-info", "tls-native-roots", "transport"] }
+tracing-subscriber-0_3_23 = { package = "tracing-subscriber", version = "=0.3.23", default-features = false, features = ["alloc", "ansi", "default", "env-filter", "fmt", "json", "matchers", "nu-ansi-term", "once_cell", "registry", "serde", "serde_json", "sharded-slab", "smallvec", "std", "thread_local", "time", "tracing", "tracing-log", "tracing-serde"] }
+tracing-0_1_44 = { package = "tracing", version = "=0.1.44", default-features = false, features = ["attributes", "default", "std", "tracing-attributes"] }
+unicode-normalization-0_1_26 = { package = "unicode-normalization", version = "=0.1.26", default-features = false, features = ["default", "std"] }
+url-2_5_8 = { package = "url", version = "=2.5.8", default-features = false, features = ["default", "serde", "std"] }
+uuid-1_29_0 = { package = "uuid", version = "=1.29.0", default-features = false, features = ["default", "serde", "std"] }
+validator-0_21_0 = { package = "validator", version = "=0.21.0", default-features = false, features = ["derive", "validator_derive"] }
+xxhash-rust-0_8_19 = { package = "xxhash-rust", version = "=0.8.19", default-features = false, features = ["xxh3"] }
+zeroize-1_9_1 = { package = "zeroize", version = "=1.9.1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }

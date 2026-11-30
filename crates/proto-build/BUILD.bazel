@@ -1,0 +1,26 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "proto-build",
+    crate_name = "proto_build",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":proto-build",
+)

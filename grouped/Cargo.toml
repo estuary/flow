@@ -1,0 +1,190 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "stack-resolution"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+addr-0_15_6 = { package = "addr", version = "=0.15.6", default-features = false, features = ["default", "psl", "std"] }
+aes-siv-0_8_0 = { package = "aes-siv", version = "=0.8.0", default-features = false, features = ["alloc", "default", "getrandom"] }
+aide-0_15_1 = { package = "aide", version = "=0.15.1", default-features = false, features = ["axum", "axum-extra", "axum-extra-query", "axum-json", "axum-original-uri", "bytes", "http", "macros", "redoc", "scalar"] }
+anyhow-1_0_104 = { package = "anyhow", version = "=1.0.104", default-features = false, features = ["default", "std"] }
+apache-avro-0_21_0 = { package = "apache-avro", version = "=0.21.0", default-features = false, features = ["bzip", "snappy", "zstandard"] }
+assert_cmd-2_2_2 = { package = "assert_cmd", version = "=2.2.2", default-features = false, features = [] }
+async-compression-0_4_52 = { package = "async-compression", version = "=0.4.52", default-features = false, features = ["futures-io", "gzip", "tokio", "zstd"] }
+async-graphql-axum-7_0_17 = { package = "async-graphql-axum", version = "=7.0.17", default-features = false, features = [] }
+async-graphql-7_0_17 = { package = "async-graphql", version = "=7.0.17", default-features = false, features = ["chrono", "dataloader", "default", "email-validator", "fast_chemail", "futures-channel", "graphiql", "handlebars", "lru", "playground", "raw_value", "tempfile", "url", "uuid"] }
+async-stream-0_3_6 = { package = "async-stream", version = "=0.3.6", default-features = false, features = [] }
+async-stripe-billing-1_0_0_rc_10 = { package = "async-stripe-billing", version = "=1.0.0-rc.10", default-features = false, features = ["deserialize", "invoice", "invoice_item", "invoice_payment", "serialize"] }
+async-stripe-core-1_0_0_rc_10 = { package = "async-stripe-core", version = "=1.0.0-rc.10", default-features = false, features = ["customer", "payment_intent", "setup_intent"] }
+async-stripe-payment-1_0_0_rc_10 = { package = "async-stripe-payment", version = "=1.0.0-rc.10", default-features = false, features = ["payment_method"] }
+async-stripe-shared-1_0_0_rc_10 = { package = "async-stripe-shared", version = "=1.0.0-rc.10", default-features = false, features = ["deserialize", "serialize"] }
+async-stripe-types-1_0_0_rc_10 = { package = "async-stripe-types", version = "=1.0.0-rc.10", default-features = false, features = ["deserialize", "serialize"] }
+async-stripe-webhook-1_0_0_rc_10 = { package = "async-stripe-webhook", version = "=1.0.0-rc.10", default-features = false, features = [] }
+async-stripe-1_0_0_rc_10 = { package = "async-stripe", version = "=1.0.0-rc.10", default-features = false, features = ["__hyper", "__rustls", "rustls-aws-lc-rs", "rustls-tls-native", "uuid"] }
+async-trait-0_1_92 = { package = "async-trait", version = "=0.1.92", default-features = false, features = [] }
+aws-config-1_13_0 = { package = "aws-config", version = "=1.13.0", default-features = false, features = ["behavior-version-latest", "credentials-process", "default", "default-https-client", "rt-tokio", "sso"] }
+aws-credential-types-1_3_1 = { package = "aws-credential-types", version = "=1.3.1", default-features = false, features = ["hardcoded-credentials", "test-util"] }
+aws-msk-iam-sasl-signer-1_0_1 = { package = "aws-msk-iam-sasl-signer", version = "=1.0.1", default-features = false, features = [] }
+aws-sdk-sts-1_124_0 = { package = "aws-sdk-sts", version = "=1.124.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-types-1_7_0 = { package = "aws-types", version = "=1.7.0", default-features = false, features = [] }
+axum-extra-0_10_3 = { package = "axum-extra", version = "=0.10.3", default-features = false, features = ["default", "query", "tracing", "typed-header"] }
+axum-server-0_7_3 = { package = "axum-server", version = "=0.7.3", default-features = false, features = ["arc-swap", "default", "rustls", "rustls-pemfile", "rustls-pki-types", "tls-rustls", "tls-rustls-no-provider", "tokio-rustls"] }
+axum-0_8_9 = { package = "axum", version = "=0.8.9", default-features = false, features = ["default", "form", "http1", "json", "macros", "matched-path", "original-uri", "query", "tokio", "tower-log", "tracing", "ws"] }
+base64-0_23_1 = { package = "base64", version = "=0.23.1", default-features = false, features = ["alloc", "default", "simd-unsafe", "std"] }
+bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = ["serde", "std"] }
+bitvec-1_1_1 = { package = "bitvec", version = "=1.1.1", default-features = false, features = ["alloc", "atomic", "default", "std"] }
+bumpalo-3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false, features = ["collections", "default"] }
+bytes-1_12_1 = { package = "bytes", version = "=1.12.1", default-features = false, features = ["default", "serde", "std"] }
+caseless-0_2_2 = { package = "caseless", version = "=0.2.2", default-features = false, features = [] }
+chardetng-0_1_17 = { package = "chardetng", version = "=0.1.17", default-features = false, features = [] }
+chrono-tz-0_10_4 = { package = "chrono-tz", version = "=0.10.4", default-features = false, features = ["default", "std"] }
+chrono-0_4_45 = { package = "chrono", version = "=0.4.45", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
+clap-4_6_7 = { package = "clap", version = "=4.6.7", default-features = false, features = ["color", "default", "derive", "env", "error-context", "help", "std", "suggestions", "usage"] }
+colored_json-5_0_0 = { package = "colored_json", version = "=5.0.0", default-features = false, features = [] }
+comfy-table-7_2_2 = { package = "comfy-table", version = "=7.2.2", default-features = false, features = ["default", "tty"] }
+console_error_panic_hook-0_1_7 = { package = "console_error_panic_hook", version = "=0.1.7", default-features = false, features = [] }
+crc-fast-1_10_0 = { package = "crc-fast", version = "=1.10.0", default-features = false, features = ["alloc", "digest", "std"] }
+criterion-0_8_2 = { package = "criterion", version = "=0.8.2", default-features = false, features = ["cargo_bench_support", "default", "plotters", "rayon"] }
+crossterm-0_29_0 = { package = "crossterm", version = "=0.29.0", default-features = false, features = ["bracketed-paste", "default", "derive-more", "events", "windows"] }
+csv-1_4_0 = { package = "csv", version = "=1.4.0", default-features = false, features = [] }
+cxx-1_0_205 = { package = "cxx", version = "=1.0.205", default-features = false, features = ["alloc", "default", "std"] }
+derivative-2_2_0 = { package = "derivative", version = "=2.2.0", default-features = false, features = [] }
+dirs-6_0_0 = { package = "dirs", version = "=6.0.0", default-features = false, features = [] }
+encoding_rs-0_8_44 = { package = "encoding_rs", version = "=0.8.44", default-features = false, features = ["alloc", "default", "serde"] }
+enumset-1_1_15 = { package = "enumset", version = "=1.1.15", default-features = false, features = ["serde"] }
+flate2-1_1_10 = { package = "flate2", version = "=1.1.10", default-features = false, features = ["any_impl", "any_zlib", "default", "miniz_oxide", "runtime_detection", "rust_backend", "zlib-rs"] }
+futures-core-0_3_34 = { package = "futures-core", version = "=0.3.34", default-features = false, features = ["alloc", "default", "std"] }
+futures-0_3_34 = { package = "futures", version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "default", "executor", "futures-executor", "std"] }
+fxhash-0_2_1 = { package = "fxhash", version = "=0.2.1", default-features = false, features = [] }
+gcp_auth-0_12_7 = { package = "gcp_auth", version = "=0.12.7", default-features = false, features = ["aws-lc-rs"] }
+glob-0_3_4 = { package = "glob", version = "=0.3.4", default-features = false, features = [] }
+googleapis-tonic-google-bigtable-v2-0_36_0 = { package = "googleapis-tonic-google-bigtable-v2", version = "=0.36.0", default-features = false, features = ["default", "hash-map", "vec-u8"] }
+graphql_client-0_16_0 = { package = "graphql_client", version = "=0.16.0", default-features = false, features = ["default", "graphql_query_derive"] }
+h2-0_4_15 = { package = "h2", version = "=0.4.15", default-features = false, features = [] }
+handlebars-6_4_4 = { package = "handlebars", version = "=6.4.4", default-features = false, features = ["default"] }
+heck-0_5_0 = { package = "heck", version = "=0.5.0", default-features = false, features = [] }
+hex-0_4_3 = { package = "hex", version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
+hexdump-0_1_3 = { package = "hexdump", version = "=0.1.3", default-features = false, features = [] }
+highway-1_3_0 = { package = "highway", version = "=1.3.0", default-features = false, features = ["default", "std"] }
+hmac-0_12_1 = { package = "hmac", version = "=0.12.1", default-features = false, features = ["reset"] }
+humantime-serde-1_1_1 = { package = "humantime-serde", version = "=1.1.1", default-features = false, features = [] }
+humantime-2_4_0 = { package = "humantime", version = "=2.4.0", default-features = false, features = [] }
+hyper-util-0_1_21 = { package = "hyper-util", version = "=0.1.21", default-features = false, features = ["client", "client-legacy", "client-proxy", "default", "http1", "http2", "server", "server-auto", "service", "tokio"] }
+indexmap-1_9_3 = { package = "indexmap", version = "=1.9.3", default-features = false, features = ["serde"] }
+indicatif-0_18_6 = { package = "indicatif", version = "=0.18.6", default-features = false, features = ["default", "unicode-width", "wasmbind"] }
+insta-1_49_0 = { package = "insta", version = "=1.49.0", default-features = false, features = ["colors", "console", "default", "json", "pest", "pest_derive", "redactions", "serde", "yaml"] }
+io-uring-0_7_15 = { package = "io-uring", version = "=0.7.15", default-features = false, features = [] }
+ipnetwork-0_21_1 = { package = "ipnetwork", version = "=0.21.1", default-features = false, features = ["default", "serde"] }
+iri-string-0_7_14 = { package = "iri-string", version = "=0.7.14", default-features = false, features = ["alloc", "default", "std"] }
+itertools-0_15_0 = { package = "itertools", version = "=0.15.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
+jemalloc-ctl-0_5_4 = { package = "jemalloc-ctl", version = "=0.5.4", default-features = false, features = ["default"] }
+jemallocator-0_5_4 = { package = "jemallocator", version = "=0.5.4", default-features = false, features = ["background_threads_runtime_support", "default", "profiling", "unprefixed_malloc_on_supported_platforms"] }
+json-patch-4_2_0 = { package = "json-patch", version = "=4.2.0", default-features = false, features = ["default", "diff"] }
+jsonwebtoken-10_4_0 = { package = "jsonwebtoken", version = "=10.4.0", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "default", "pem", "simple_asn1", "use_pem"] }
+kafka-protocol-0_15_1 = { package = "kafka-protocol", version = "=0.15.1", default-features = false, features = ["broker", "client", "default", "gzip", "lz4", "snappy", "zstd"] }
+lazy_static-1_5_1 = { package = "lazy_static", version = "=1.5.1", default-features = false, features = [] }
+libc-0_2_191 = { package = "libc", version = "=0.2.191", default-features = false, features = ["default", "extra_traits", "std"] }
+librocksdb-sys-0_17_3_10_4_2 = { package = "librocksdb-sys", version = "=0.17.3+10.4.2", default-features = false, features = ["bindgen-runtime", "rtti", "snappy", "static"] }
+lz4-1_28_1 = { package = "lz4", version = "=1.28.1", default-features = false, features = [] }
+lz4_flex-0_14_0 = { package = "lz4_flex", version = "=0.14.0", default-features = false, features = ["alloc", "checked-decode", "default", "frame", "safe-decode", "safe-encode", "std"] }
+md5-0_8_1 = { package = "md5", version = "=0.8.1", default-features = false, features = ["default", "std"] }
+memchr-2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
+metrics-exporter-prometheus-0_18_3 = { package = "metrics-exporter-prometheus", version = "=0.18.3", default-features = false, features = ["_hyper-client", "_hyper-server", "_push-gateway-common", "async-runtime", "default", "http-body-util", "http-listener", "hyper", "hyper-rustls", "hyper-util", "ipnet", "push-gateway", "rustls", "tokio", "tracing"] }
+metrics-util-0_20_4 = { package = "metrics-util", version = "=0.20.4", default-features = false, features = ["aho-corasick", "crossbeam-epoch", "crossbeam-utils", "debugging", "default", "hashbrown", "indexmap", "layer-filter", "layer-router", "layers", "ordered-float", "quanta", "radix_trie", "rand", "rand_xoshiro", "recency", "registry", "sketches-ddsketch", "storage"] }
+metrics-0_24_6 = { package = "metrics", version = "=0.24.6", default-features = false, features = [] }
+mime-0_3_17 = { package = "mime", version = "=0.3.17", default-features = false, features = [] }
+num-bigint-0_5_1 = { package = "num-bigint", version = "=0.5.1", default-features = false, features = ["default", "std"] }
+num-format-0_4_4 = { package = "num-format", version = "=0.4.4", default-features = false, features = ["default", "std"] }
+open-3_2_0 = { package = "open", version = "=3.2.0", default-features = false, features = [] }
+opentelemetry-0_31_0 = { package = "opentelemetry", version = "=0.31.0", default-features = false, features = ["futures", "futures-core", "futures-sink", "internal-logs", "pin-project-lite", "thiserror", "trace", "tracing"] }
+opentelemetry_sdk-0_31_0 = { package = "opentelemetry_sdk", version = "=0.31.0", default-features = false, features = ["internal-logs", "percent-encoding", "rand", "trace"] }
+page-turner-0_8_2 = { package = "page-turner", version = "=0.8.2", default-features = false, features = [] }
+parquet-60_1_0 = { package = "parquet", version = "=60.1.0", default-features = false, features = ["arrow", "arrow-array", "arrow-buffer", "arrow-data", "arrow-ipc", "arrow-schema", "arrow-select", "base64", "brotli", "default", "flate2", "flate2-zlib-rs", "json", "lz4", "lz4_flex", "serde_json", "simdutf8", "snap", "zstd"] }
+pathfinding-4_16_0 = { package = "pathfinding", version = "=4.16.0", default-features = false, features = [] }
+pbjson-types-0_9_0 = { package = "pbjson-types", version = "=0.9.0", default-features = false, features = [] }
+pbjson-0_9_0 = { package = "pbjson", version = "=0.9.0", default-features = false, features = [] }
+percent-encoding-2_3_2 = { package = "percent-encoding", version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
+pin-project-lite-0_2_17 = { package = "pin-project-lite", version = "=0.2.17", default-features = false, features = [] }
+postgrest-1_6_0 = { package = "postgrest", version = "=1.6.0", default-features = false, features = [] }
+prometheus-0_14_0 = { package = "prometheus", version = "=0.14.0", default-features = false, features = ["default", "protobuf"] }
+prost-0_14_4 = { package = "prost", version = "=0.14.4", default-features = false, features = ["default", "derive", "std"] }
+protobuf-json-mapping-3_7_2 = { package = "protobuf-json-mapping", version = "=3.7.2", default-features = false, features = [] }
+protobuf-parse-3_7_2 = { package = "protobuf-parse", version = "=3.7.2", default-features = false, features = [] }
+protobuf-3_7_2 = { package = "protobuf", version = "=3.7.2", default-features = false, features = ["default"] }
+quick-xml-0_42_0 = { package = "quick-xml", version = "=0.42.0", default-features = false, features = ["default"] }
+quickcheck-1_1_0 = { package = "quickcheck", version = "=1.1.0", default-features = false, features = ["default", "env_logger", "log", "regex", "use_logging"] }
+quickcheck_macros-1_2_0 = { package = "quickcheck_macros", version = "=1.2.0", default-features = false, features = [] }
+rand-0_9_5 = { package = "rand", version = "=0.9.5", default-features = false, features = ["alloc", "default", "os_rng", "small_rng", "std", "std_rng", "thread_rng"] }
+rand_distr-0_5_1 = { package = "rand_distr", version = "=0.5.1", default-features = false, features = ["alloc", "default", "std"] }
+rdkafka-0_39_0 = { package = "rdkafka", version = "=0.39.0", default-features = false, features = ["default", "libz", "tokio"] }
+regex-1_13_1 = { package = "regex", version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
+reqwest-0_13_5 = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["__rustls", "__rustls-aws-lc-rs", "__tls", "form", "http2", "json", "query", "rustls", "stream"] }
+resend-rs-0_20_0 = { package = "resend-rs", version = "=0.20.0", default-features = false, features = [] }
+rkyv-0_8_18 = { package = "rkyv", version = "=0.8.18", default-features = false, features = ["alloc", "bytecheck", "default", "std"] }
+rocksdb-0_24_0 = { package = "rocksdb", version = "=0.24.0", default-features = false, features = ["bindgen-runtime", "rtti", "snappy"] }
+rsasl-2_3_1 = { package = "rsasl", version = "=2.3.1", default-features = false, features = ["config_builder", "oauthbearer", "plain", "provider", "scram-sha-1", "scram-sha-2", "serde_json", "std"] }
+rusqlite-0_39_0 = { package = "rusqlite", version = "=0.39.0", default-features = false, features = ["array", "backup", "blob", "bundled", "bundled-full", "cache", "chrono", "collation", "column_decltype", "column_metadata", "csv", "csvtab", "default", "extra_check", "fallible_uint", "functions", "hashlink", "hooks", "i128_blob", "jiff", "limits", "load_extension", "modern-full", "modern_sqlite", "pointer", "serde_json", "serialize", "series", "time", "trace", "unlock_notify", "url", "uuid", "vtab", "window"] }
+rustix-1_1_6 = { package = "rustix", version = "=1.1.6", default-features = false, features = ["alloc", "default", "fs", "mm", "mount", "process", "std", "stdio", "termios", "thread"] }
+rustls-native-certs-0_8_5 = { package = "rustls-native-certs", version = "=0.8.5", default-features = false, features = [] }
+rustls-pemfile-2_2_0 = { package = "rustls-pemfile", version = "=2.2.0", default-features = false, features = ["default", "std"] }
+rustls-0_23_46 = { package = "rustls", version = "=0.23.46", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "default", "log", "logging", "prefer-post-quantum", "std", "tls12"] }
+rustyline-17_0_2 = { package = "rustyline", version = "=17.0.2", default-features = false, features = ["custom-bindings", "default", "fd-lock", "home", "radix_trie", "with-dirs", "with-file-history"] }
+schema_registry_converter-4_10_0 = { package = "schema_registry_converter", version = "=4.10.0", default-features = false, features = ["apache-avro", "avro", "easy", "futures", "json", "rustls_tls", "tokio", "url", "valico"] }
+schemars-1_2_3 = { package = "schemars", version = "=1.2.3", default-features = false, features = ["chrono04", "default", "derive", "indexmap2", "schemars_derive", "std"] }
+serde-transcode-1_1_1 = { package = "serde-transcode", version = "=1.1.1", default-features = false, features = [] }
+serde-wasm-bindgen-0_6_5 = { package = "serde-wasm-bindgen", version = "=0.6.5", default-features = false, features = [] }
+serde-1_0_229 = { package = "serde", version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
+serde_json-1_0_154 = { package = "serde_json", version = "=1.0.154", default-features = false, features = ["alloc", "default", "float_roundtrip", "raw_value", "std"] }
+serde_yaml-0_9_34_deprecated = { package = "serde_yaml", version = "=0.9.34+deprecated", default-features = false, features = [] }
+sha2-0_10_9 = { package = "sha2", version = "=0.10.9", default-features = false, features = ["default", "std"] }
+size-0_6_0 = { package = "size", version = "=0.6.0", default-features = false, features = ["default", "std"] }
+snap-1_1_2 = { package = "snap", version = "=1.1.2", default-features = false, features = [] }
+socket2-0_6_5 = { package = "socket2", version = "=0.6.5", default-features = false, features = ["all"] }
+sqlx-0_9_0 = { package = "sqlx", version = "=0.9.0", default-features = false, features = ["_rt-tokio", "any", "chrono", "default", "derive", "ipnetwork", "json", "macros", "migrate", "postgres", "runtime-tokio", "sqlx-macros", "sqlx-postgres", "tls-native-tls", "uuid"] }
+strsim-0_11_1 = { package = "strsim", version = "=0.11.1", default-features = false, features = [] }
+strum-0_27_2 = { package = "strum", version = "=0.27.2", default-features = false, features = ["default", "derive", "std", "strum_macros"] }
+superslice-1_0_0 = { package = "superslice", version = "=1.0.0", default-features = false, features = [] }
+tempdir-0_3_7 = { package = "tempdir", version = "=0.3.7", default-features = false, features = [] }
+tempfile-3_27_0 = { package = "tempfile", version = "=3.27.0", default-features = false, features = ["default", "getrandom"] }
+thiserror-2_0_21 = { package = "thiserror", version = "=2.0.21", default-features = false, features = ["default", "std"] }
+time-0_3_55 = { package = "time", version = "=0.3.55", default-features = false, features = ["alloc", "default", "formatting", "macros", "parsing", "serde", "serde-well-known", "std"] }
+tokio-rustls-0_26_6 = { package = "tokio-rustls", version = "=0.26.6", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "default", "logging", "tls12"] }
+tokio-stream-0_1_19 = { package = "tokio-stream", version = "=0.1.19", default-features = false, features = ["default", "fs", "net", "sync", "time", "tokio-util"] }
+tokio-tungstenite-0_28_0 = { package = "tokio-tungstenite", version = "=0.28.0", default-features = false, features = ["__rustls-tls", "connect", "default", "handshake", "rustls", "rustls-native-certs", "rustls-pki-types", "rustls-tls-native-roots", "stream", "tokio-rustls"] }
+tokio-util-0_7_20 = { package = "tokio-util", version = "=0.7.20", default-features = false, features = ["codec", "compat", "default", "futures-io", "futures-util", "io", "libc", "rt"] }
+tokio-1_54_1 = { package = "tokio", version = "=1.54.1", default-features = false, features = ["bytes", "default", "fs", "io-std", "io-util", "libc", "macros", "mio", "net", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "test-util", "time", "tokio-macros"] }
+tonic-prost-0_14_9 = { package = "tonic-prost", version = "=0.14.9", default-features = false, features = [] }
+tonic-0_14_9 = { package = "tonic", version = "=0.14.9", default-features = false, features = ["_tls-any", "channel", "codegen", "default", "h2", "router", "server", "tls-aws-lc", "tls-connect-info", "tls-native-roots", "transport"] }
+tower-http-0_7_1 = { package = "tower-http", version = "=0.7.1", default-features = false, features = ["cors", "default", "trace", "tracing"] }
+tower-0_5_3 = { package = "tower", version = "=0.5.3", default-features = false, features = ["balance", "buffer", "discover", "futures-core", "futures-util", "indexmap", "limit", "load", "load-shed", "log", "make", "pin-project-lite", "ready-cache", "retry", "slab", "sync_wrapper", "timeout", "tokio", "tokio-util", "tracing", "util"] }
+tracing-record-hierarchical-0_2_0 = { package = "tracing-record-hierarchical", version = "=0.2.0", default-features = false, features = [] }
+tracing-subscriber-0_3_23 = { package = "tracing-subscriber", version = "=0.3.23", default-features = false, features = ["alloc", "ansi", "default", "env-filter", "fmt", "json", "matchers", "nu-ansi-term", "once_cell", "registry", "serde", "serde_json", "sharded-slab", "smallvec", "std", "thread_local", "time", "tracing", "tracing-log", "tracing-serde"] }
+tracing-test-0_2_6 = { package = "tracing-test", version = "=0.2.6", default-features = false, features = [] }
+tracing-0_1_44 = { package = "tracing", version = "=0.1.44", default-features = false, features = ["attributes", "default", "log", "std", "tracing-attributes"] }
+unicode-bom-2_0_3 = { package = "unicode-bom", version = "=2.0.3", default-features = false, features = [] }
+unicode-normalization-0_1_26 = { package = "unicode-normalization", version = "=0.1.26", default-features = false, features = ["default", "std"] }
+unicode-security-0_1_3 = { package = "unicode-security", version = "=0.1.3", default-features = false, features = ["default"] }
+url-2_5_8 = { package = "url", version = "=2.5.8", default-features = false, features = ["default", "serde", "std"] }
+uuid-1_29_0 = { package = "uuid", version = "=1.29.0", default-features = false, features = ["default", "rng", "serde", "std", "v4"] }
+validator-0_21_0 = { package = "validator", version = "=0.21.0", default-features = false, features = ["derive", "validator_derive"] }
+wasm-bindgen-test-0_3_80 = { package = "wasm-bindgen-test", version = "=0.3.80", default-features = false, features = ["default", "std"] }
+wasm-bindgen-0_2_130 = { package = "wasm-bindgen", version = "=0.2.130", default-features = false, features = ["default", "std"] }
+webpki-0_22_4 = { package = "webpki", version = "=0.22.4", default-features = false, features = [] }
+which-4_4_2 = { package = "which", version = "=4.4.2", default-features = false, features = [] }
+xxhash-rust-0_8_19 = { package = "xxhash-rust", version = "=0.8.19", default-features = false, features = ["xxh3"] }
+yaml-merge-keys-0_9_0 = { package = "yaml-merge-keys", version = "=0.9.0", default-features = false, features = ["serde_yaml"] }
+zerocopy-0_8_63 = { package = "zerocopy", version = "=0.8.63", default-features = false, features = ["derive", "simd", "zerocopy-derive"] }
+zeroize-1_9_1 = { package = "zeroize", version = "=1.9.1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }
+zip-9_2_2 = { package = "zip", version = "=9.2.2", default-features = false, features = ["_bzip2_any", "_deflate-any", "aes-crypto", "bzip2", "default", "deflate", "deflate-flate2", "deflate-flate2-zlib-rs", "deflate-zopfli", "deflate64", "lzma", "ppmd", "time", "xz", "zstd"] }
+zstd-0_14_3 = { package = "zstd", version = "=0.14.3", default-features = false, features = ["arrays", "default", "legacy", "zdict_builder"] }
+
+[build-dependencies]
+cbindgen-0_29_4 = { package = "cbindgen", version = "=0.29.4", default-features = false, features = ["clap", "default"] }
+cxx-build-1_0_205 = { package = "cxx-build", version = "=1.0.205", default-features = false, features = [] }
+
+[patch.crates-io]
+aide = { git = "https://github.com/tamasfe/aide.git", rev = "6d0e50027011a98a58365bbb6495f763df5f2796" }
+postgrest = { git = "https://github.com/supabase-community/postgrest-rs.git", rev = "72cdbc157544857720cb5fae3bb04f97c6b741da" }

@@ -1,0 +1,43 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "ops",
+    srcs = [
+        "local_publisher.go",
+        "log_write_adapter.go",
+        "ops.pb.go",
+        "publish.go",
+        "shard.go",
+        "stats.go",
+    ],
+    importpath = "github.com/estuary/flow/go/protocols/ops",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/protocols/flow",
+        "@com_github_gogo_protobuf//gogoproto",
+        "@com_github_gogo_protobuf//jsonpb",
+        "@com_github_gogo_protobuf//proto",
+        "@com_github_gogo_protobuf//types",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "ops_test",
+    srcs = [
+        "log_write_adapter_test.go",
+        "publish_test.go",
+        "stats_test.go",
+    ],
+    data = glob([".snapshots/**"]),  # keep
+    embed = [":ops"],
+    deps = [
+        "//go/protocols/flow",
+        "@com_github_bradleyjkemp_cupaloy//:cupaloy",
+        "@com_github_gogo_protobuf//jsonpb",
+        "@com_github_gogo_protobuf//types",
+        "@com_github_stretchr_testify//require",
+    ],
+)

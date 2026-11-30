@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update user_grants set capability = 'none', bundles = '{editor}'\n        where user_id = $1 and object_role = 'cats/'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9d10a3a443f3947a13222b8cd84ddfb497533b1d67ffb1a7e7ce8be9a040180"
+}

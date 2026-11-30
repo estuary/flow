@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start the disk-daemon for a local data plane via systemd (for this stack)"
-#MISE depends=["bootstrap:ublk-drv", "local:tls-cert"]
+#MISE depends=["build:bazel-stack", "bootstrap:ublk-drv", "local:tls-cert"]
 #USAGE arg "<data_plane>" help="Name of the data plane"
 #USAGE arg "<base_port>" help="Base port block for the data plane"
 
@@ -46,7 +46,7 @@ GAZETTE_ZONE=local
 IMAGE_DIR=${DISK_DAEMON_DIR}/images
 MOUNT_DIR=${MOUNT_DIR}
 RUST_LOG=info
-SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
+SSL_CERT_FILE=${FLOW_LOCAL}/ca-bundle.crt
 UDS_PATH=${DISK_DAEMON_DIR}/disk.sock
 EOF
 } > "${FLOW_ENV_DIR}/disk-daemon-${DATA_PLANE}.env"

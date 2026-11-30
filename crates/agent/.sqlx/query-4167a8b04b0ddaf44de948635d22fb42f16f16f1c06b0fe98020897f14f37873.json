@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            select\n                id as \"id: Id\",\n                last_pub_id as \"last_pub_id: Id\",\n                spec_type as \"spec_type?: CatalogType\",\n                spec as \"spec: TextJson<Box<RawValue>>\",\n                reads_from as \"reads_from: Vec<String>\",\n                writes_to as \"writes_to: Vec<String>\",\n                built_spec as \"built_spec: TextJson<Box<RawValue>>\",\n                inferred_schema_md5\n            from live_specs\n            where catalog_name = $1;\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "last_pub_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "last_pub_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "spec_type?: CatalogType",
+        "type_info": {
+          "Custom": {
+            "name": "catalog_spec_type",
+            "kind": {
+              "Enum": [
+                "capture",
+                "collection",
+                "materialization",
+                "test"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "spec_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "spec: TextJson<Box<RawValue>>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "spec"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reads_from: Vec<String>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "reads_from"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "writes_to: Vec<String>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "writes_to"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "built_spec: TextJson<Box<RawValue>>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "built_spec"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "inferred_schema_md5",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "inferred_schema_md5"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4167a8b04b0ddaf44de948635d22fb42f16f16f1c06b0fe98020897f14f37873"
+}

@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "tuple",
+    srcs = [
+        "tuple.go",
+        "tuple_iface.go",
+    ],
+    importpath = "github.com/estuary/flow/go/protocols/fdb/tuple",
+    visibility = ["//visibility:public"],
+    deps = ["//go/protocols/fdb"],
+)
+
+go_test(
+    name = "tuple_test",
+    srcs = ["tuple_test.go"],
+    data = glob(["testdata/**"]),
+    embed = [":tuple"],
+)

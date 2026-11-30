@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update live_specs set\n            built_spec = jsonb_set(built_spec::jsonb, '{createdAt}', '\"2021-03-04\"')::json,\n            updated_at = now() - '21days'::interval\n        where catalog_name = 'marmots/capture'\n        returning 1 as \"must_exist!: bool\";",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "must_exist!: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2a16359c8d52f1aead7651b179a5c01341f6ef81613de4f9cbd14dd253eae497"
+}

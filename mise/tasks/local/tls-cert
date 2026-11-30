@@ -8,14 +8,30 @@ CA_CERT_PATH="${HOME}/flow-local/ca.crt"
 TLS_KEY_PATH="${HOME}/flow-local/server.key"
 TLS_CERT_PATH="${HOME}/flow-local/server.crt"
 
-# Check if certificates already exist
-if [ -f "$TLS_CERT_PATH" ] && [ -f "$TLS_KEY_PATH" ]; then
+mkdir -p "${HOME}/flow-local"
+# Concurrent worktrees share the CA and its key.
+exec 9>"${HOME}/flow-local/tls.lock"
+flock 9
+
+update_bundle() {
+    # Outbound clients trust Ubuntu's roots and the development CA. Gazette peer
+    # authentication reads ca.crt directly.
+    bundle="${HOME}/flow-local/ca-bundle.crt"
+    tmp=$(mktemp "${bundle}.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    cat /etc/ssl/certs/ca-certificates.crt "$CA_CERT_PATH" > "$tmp"
+    if ! cmp -s "$bundle" "$tmp"; then
+        chmod 0644 "$tmp"
+        mv -f "$tmp" "$bundle"
+    fi
+}
+
+if [[ -f "$TLS_CERT_PATH" && -f "$TLS_KEY_PATH" && -f "$CA_CERT_PATH" ]]; then
+    update_bundle
     exit 0
 fi
 
 echo "Generating self-signed TLS certificates..."
-
-mkdir -p "${HOME}/flow-local"
 
 # Generate CA certificate (ECDSA P-256)
 openssl req -x509 -nodes -days 3650 \
@@ -51,3 +67,5 @@ echo "Generated TLS certificates:"
 echo "  CA cert: $CA_CERT_PATH"
 echo "  Server cert: $TLS_CERT_PATH"
 echo "  Server key: $TLS_KEY_PATH"
+
+update_bundle

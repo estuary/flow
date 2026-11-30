@@ -1,0 +1,52 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "protocol",
+    srcs = [
+        "auth.go",
+        "checkpoint_extensions.go",
+        "doc.go",
+        "protocol.pb.go",
+        "protocol.pb.gw.go",
+        "rpc_extensions.go",
+        "shard_spec_extensions.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/consumer/protocol",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/recoverylog",
+        "//go/gazette/message",
+        "@com_github_gogo_protobuf//gogoproto",
+        "@com_github_gogo_protobuf//proto",
+        "@com_github_gogo_protobuf//types",
+        "@com_github_golang_protobuf//descriptor",
+        "@com_github_golang_protobuf//proto",
+        "@com_github_grpc_ecosystem_grpc_gateway//runtime",
+        "@com_github_grpc_ecosystem_grpc_gateway//utilities",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//grpclog",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/durationpb",
+    ],
+)
+
+go_test(
+    name = "protocol_test",
+    srcs = [
+        "checkpoint_extensions_test.go",
+        "rpc_extensions_test.go",
+        "shard_spec_extensions_test.go",
+    ],
+    embed = [":protocol"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/recoverylog",
+        "//go/gazette/labels",
+        "//go/gazette/message",
+        "@in_gopkg_check_v1//:check_v1",
+    ],
+)

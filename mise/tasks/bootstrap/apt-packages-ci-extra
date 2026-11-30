@@ -15,6 +15,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   gcc-14 \
   libjemalloc-dev \
   libsnappy-dev \
+  mold \
   musl-tools \
   postgresql-client-16 \
   postgresql-client-common \

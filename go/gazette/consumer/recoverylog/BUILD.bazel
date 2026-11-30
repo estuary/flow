@@ -1,0 +1,50 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "recoverylog",
+    srcs = [
+        "doc.go",
+        "fsm.go",
+        "playback.go",
+        "recorded_op.pb.go",
+        "recorded_op_extensions.go",
+        "recorder.go",
+        "recorder_afero.go",
+        "segment.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/consumer/recoverylog",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/message",
+        "@com_github_gogo_protobuf//gogoproto",
+        "@com_github_gogo_protobuf//proto",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@com_github_spf13_afero//:afero",
+    ],
+)
+
+go_test(
+    name = "recoverylog_test",
+    srcs = [
+        "fsm_test.go",
+        "playback_test.go",
+        "recorder_test.go",
+        "segment_test.go",
+    ],
+    embed = [":recoverylog"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/brokertest",
+        "//go/gazette/etcdtest",
+        "//go/gazette/message",
+        "@com_github_pkg_errors//:errors",
+        "@in_gopkg_check_v1//:check_v1",
+    ],
+)

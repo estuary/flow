@@ -1,0 +1,38 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "brokertest",
+    srcs = ["broker.go"],
+    importpath = "github.com/estuary/flow/go/gazette/brokertest",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/auth",
+        "//go/gazette/broker",
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/fragment",
+        "//go/gazette/broker/http_gateway",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/protocol/ext",
+        "//go/gazette/keyspace",
+        "//go/gazette/server",
+        "//go/gazette/task",
+        "@com_github_stretchr_testify//require",
+        "@io_etcd_go_etcd_client_v3//:client",
+    ],
+)
+
+go_test(
+    name = "brokertest_test",
+    srcs = ["broker_test.go"],
+    embed = [":brokertest"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/etcdtest",
+        "//go/gazette/server",
+        "@com_github_stretchr_testify//require",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

@@ -1,15 +1,16 @@
 use super::common_setup;
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
 
 #[tokio::test]
 async fn test_graphql_queries() {
     let (mut harness, alice_user_id, bob_user_id) = common_setup().await;
 
     // Get the directory containing our query files
+    let manifest =
+        std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
     let queries_dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/integration_tests/graphql/queries");
+        std::path::PathBuf::from(manifest).join("src/integration_tests/graphql/queries");
 
     // Read all .graphql files in the queries directory
     let entries = fs::read_dir(&queries_dir)

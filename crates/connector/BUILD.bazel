@@ -1,0 +1,38 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test")
+load("//tools/bazel:integration.bzl", "cargo_integration_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "connector",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "connector",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_integration_test(
+    name = "e2e",
+)
+
+cargo_integration_test(
+    name = "unit",
+    library = ":connector",
+    data = glob(["src/**/snapshots/*.snap"], allow_empty = True),
+    fixture = "docker",
+)
+
+workspace_doc_test()

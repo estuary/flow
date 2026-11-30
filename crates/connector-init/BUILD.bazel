@@ -1,0 +1,71 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "connector-init",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "connector_init",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_library,
+    name = "connector-init_musl",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "connector_init",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "flow-connector-init",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "flow_connector_init",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_flags = [
+        "-Clink-arg=-static",
+        "-Clink-arg=-Wl,--no-dynamic-linker",
+    ],
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":connector-init",
+)
+
+workspace_harness(
+    name = "flow_connector_init_bin_test",
+    crate_name = "flow_connector_init",
+    crate_root = "src/main.rs",
+)

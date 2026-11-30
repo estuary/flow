@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update storage_mappings\n        set spec = jsonb_set(spec::jsonb, '{data_planes}', '[\"ops/dp/public/test\"]'::jsonb)::json\n        where catalog_prefix = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4cd05e4d8bd9b6dd0e9a113894787937c7dfc3b809e6204707cf4ae2921f844"
+}

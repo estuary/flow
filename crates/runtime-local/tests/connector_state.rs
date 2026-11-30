@@ -17,10 +17,10 @@ use runtime_local::Controls;
 /// A capture whose `local:` connector advances a `cursor` in its connector
 /// state, one merge patch per transaction.
 fn catalog(transactions: u32) -> String {
-    let script = format!(
-        "{}/tests/fixtures/state_connector.py",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let script_path = std::env::current_dir()
+        .unwrap()
+        .join("tests/fixtures/state_connector.py");
+    let script = script_path.display();
     format!(
         r#"
 captures:

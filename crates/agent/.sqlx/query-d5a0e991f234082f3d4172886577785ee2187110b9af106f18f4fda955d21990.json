@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into inferred_schemas (collection_name, schema, flow_document)\n            values ($1, $2, '{}')\n            on conflict(collection_name) do update set\n            schema = excluded.schema;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "catalog_name",
+            "kind": {
+              "Domain": "Text"
+            }
+          }
+        },
+        "Json"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5a0e991f234082f3d4172886577785ee2187110b9af106f18f4fda955d21990"
+}

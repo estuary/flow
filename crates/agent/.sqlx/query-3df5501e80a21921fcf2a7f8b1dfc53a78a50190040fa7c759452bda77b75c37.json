@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select ls.catalog_name\n            from live_specs ls\n            join internal.tasks t on ls.controller_task_id = t.task_id\n            where t.wake_at is not null and t.wake_at <= $1\n            order by ls.catalog_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "catalog_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "catalog_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3df5501e80a21921fcf2a7f8b1dfc53a78a50190040fa7c759452bda77b75c37"
+}

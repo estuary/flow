@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            with del_users as (\n                delete from auth.users where email like '%.test'\n            ),\n            del_customers as (\n                delete from stripe.customers\n            ),\n            del_live_specs as (\n                delete from live_specs\n            ),\n            del_flows as (\n                delete from live_spec_flows\n            ),\n            del_controllers as (\n                delete from controller_jobs\n            ),\n            del_automations as (\n                delete from internal.tasks\n            ),\n            del_draft_specs as (\n                delete from draft_specs\n            ),\n            del_draft_errs as (\n                delete from draft_errors\n            ),\n            del_drafts as (\n                delete from drafts\n            ),\n            del_discovers as (\n                delete from discovers\n            ),\n            del_evolutions as (\n                delete from evolutions\n            ),\n            del_publications as (\n                delete from publications\n            ),\n            del_tenants as (\n                delete from tenants\n            ),\n            del_user_grants as (\n                -- preserve the system user's role grants\n                delete from user_grants where user_id != $1\n            ),\n            del_role_grants as (\n                delete from role_grants\n            ),\n            del_invite_links as (\n                delete from internal.invite_links\n            ),\n            del_directives as (\n                delete from directives\n            ),\n            del_applied_directives as (\n                delete from applied_directives\n            ),\n            del_tasks as (\n                delete from internal.tasks\n            ),\n            del_alert_subs as (\n                delete from alert_subscriptions\n            ),\n            del_processing_alerts as (\n                delete from alert_data_processing\n            ),\n            del_alert_configs as (\n                delete from alert_configs\n            ),\n            del_alert_history as (\n                delete from alert_history\n            )\n            delete from inferred_schemas;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3536dbf648426aae63c421b5efb1ab0bd99ee4d3aa4b3ebfa4f367aadd35272e"
+}

@@ -64,7 +64,9 @@ async fn stripe_provider(
         axum::serve(listener, app).await.unwrap();
     });
     (
-        StripeBillingProvider::from_client(stripe::Client::from_url(url.as_str(), "test")),
+        StripeBillingProvider::from_client(
+            stripe::ClientBuilder::new("test").url(url).build().unwrap(),
+        ),
         state,
     )
 }
@@ -115,11 +117,63 @@ async fn retrieve_invoice_maps_only_not_found_to_none() {
         ),
     ])
     .await;
-    let id: stripe::InvoiceId = "in_missing".parse().unwrap();
-    assert!(provider.retrieve_invoice(&id).await.unwrap().is_none());
-    let error = provider.retrieve_invoice(&id).await.unwrap_err();
+    let id: stripe_shared::InvoiceId = "in_missing".parse().unwrap();
+    assert!(
+        provider
+            .retrieve_invoice(&id, false)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let error = provider.retrieve_invoice(&id, false).await.unwrap_err();
     assert!(format!("{error:#}").contains("500") || format!("{error:#}").contains("unavailable"));
     let requests = state.requests.lock().unwrap();
     assert_eq!(requests[0].path, "/v1/invoices/in_missing");
     assert_eq!(requests[1].path, "/v1/invoices/in_missing");
+}
+
+#[tokio::test]
+async fn retrieve_invoice_follows_pages_to_the_default_payment() {
+    use serde_json::json;
+    let page = |id: &str, is_default: bool, has_more: bool| {
+        json!({
+            "object": "list", "url": "/v1/invoice_payments", "has_more": has_more,
+            "data": [{
+                "id": id, "object": "invoice_payment", "invoice": "in_test",
+                "amount_requested": 100, "created": 0, "currency": "usd", "is_default": is_default,
+                "livemode": false, "status": "paid", "status_transitions": {},
+                "payment": {"type": "payment_intent", "payment_intent": "pi_test"}
+            }]
+        })
+    };
+    let mut invoice = serde_json::to_value(billing_types::stripe_fixtures::invoice()).unwrap();
+    invoice["object"] = json!("invoice");
+    invoice["payments"] = page("inpay_first", false, true);
+    let (provider, state) = stripe_provider(vec![
+        (axum::http::StatusCode::OK, invoice),
+        (
+            axum::http::StatusCode::OK,
+            page("inpay_default", true, true),
+        ),
+    ])
+    .await;
+    let invoice = provider
+        .retrieve_invoice(&"in_test".parse().unwrap(), true)
+        .await
+        .unwrap()
+        .unwrap();
+    let payments = invoice.payments.unwrap();
+    assert_eq!(
+        payments
+            .data
+            .iter()
+            .find(|p| p.is_default)
+            .unwrap()
+            .id
+            .as_str(),
+        "inpay_default"
+    );
+    let requests = state.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].path, "/v1/invoice_payments");
 }

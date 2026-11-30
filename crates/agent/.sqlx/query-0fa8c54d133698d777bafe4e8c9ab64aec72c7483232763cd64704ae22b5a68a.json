@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT tasks_quota, collections_quota FROM tenants WHERE tenant = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tasks_quota",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "tasks_quota"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "collections_quota",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "collections_quota"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0fa8c54d133698d777bafe4e8c9ab64aec72c7483232763cd64704ae22b5a68a"
+}

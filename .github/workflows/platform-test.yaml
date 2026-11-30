@@ -8,7 +8,7 @@ on:
   # requests have a master-scoped entry to restore; without it they all start
   # cold. rust-cache keys on ${GITHUB_JOB}, so no other workflow warms them.
   push:
-    branches: [master]
+    branches: [master, johnny/bazel-platform-pilot]
   pull_request:
     branches: [master]
 
@@ -88,6 +88,30 @@ jobs:
       - run: mise run build:rocksdb
       - run: mise run local:supabase
       - run: mise run ci:sqlx-check
+
+  bazel-pilot:
+    name: Bazel Platform Pilot
+    if: github.ref == 'refs/heads/johnny/bazel-platform-pilot'
+    runs-on: ubuntu-2404-large
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          lfs: true
+
+      - uses: jdx/mise-action@9dc7d5dd454262207dea3ab5a06a3df6afc8ff26 # v3.4.1
+
+      - uses: actions/cache/restore@v4
+        with:
+          key: rocksdb-${{ runner.os }}-${{ runner.arch }}-9.10.0
+          path: |
+            ~/rocksdb-9.10.0/include/
+            ~/rocksdb-9.10.0/lib/
+
+      - run: mise run build:rocksdb
+      - run: mise exec -- bazel build //:platform_binaries
+      - run: mise exec -- bazel test --keep_going --test_output=errors //:platform_checks
+      - run: mise exec -- bazel test --config=go-ci --keep_going --test_output=errors //go/...
 
   platform-test:
     name: Platform Test

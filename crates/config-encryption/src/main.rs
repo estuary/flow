@@ -45,6 +45,9 @@ struct Args {
 }
 
 fn main() -> Result<(), anyhow::Error> {
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .expect("install AWS-LC as the rustls provider");
     let args = Args::parse();
 
     // Use reasonable defaults for printing structured logs to stderr.

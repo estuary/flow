@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from drafts where id = $1 returning 1 as \"must_exist: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "must_exist: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "32cb26b991e91e0366a23138014d6729012e9dbc544dc7ac4c81d9bb1ba70514"
+}

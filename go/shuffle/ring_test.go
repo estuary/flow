@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/estuary/flow/go/bindings/testsupport"
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/brokertest"
@@ -171,4 +172,7 @@ func TestDocumentExtraction(t *testing.T) {
 	}, staged)
 }
 
-func TestMain(m *testing.M) { etcdtest.TestMainWithEtcd(m) }
+func TestMain(m *testing.M) {
+	testsupport.AddFlowBinaries()
+	etcdtest.TestMainWithEtcd(m)
+}

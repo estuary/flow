@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT inner_state as \"state: sqlx::types::Json<fibonacci::State>\" FROM internal.tasks WHERE task_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state: sqlx::types::Json<fibonacci::State>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "internal.tasks",
+            "name": "inner_state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ab4b5d1cf977d21e568ecfe60df421c172910f0e4efea564b3f35f447f6b190e"
+}

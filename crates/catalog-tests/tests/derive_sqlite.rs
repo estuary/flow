@@ -567,10 +567,10 @@ async fn multi_shard_segment_routing() {
 /// A `local:` derive connector which dies on command, as an inline catalog.
 /// `die` selects the fault: `before_opened` or `after_opened`.
 fn dying_connector_catalog(die: &str) -> String {
-    let script = format!(
-        "{}/tests/fixtures/dying_connector.py",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let script_path = std::env::current_dir()
+        .unwrap()
+        .join("tests/fixtures/dying_connector.py");
+    let script = script_path.display();
     format!(
         r#"
 collections:

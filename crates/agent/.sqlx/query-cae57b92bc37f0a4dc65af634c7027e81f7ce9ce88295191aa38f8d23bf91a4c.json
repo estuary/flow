@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n            inner_state as \"state: sqlx::types::Json<serde_json::Value>\"\n            from internal.tasks\n            where task_id = $1::flowid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state: sqlx::types::Json<serde_json::Value>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "internal.tasks",
+            "name": "inner_state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cae57b92bc37f0a4dc65af634c7027e81f7ce9ce88295191aa38f8d23bf91a4c"
+}

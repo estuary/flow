@@ -1,0 +1,47 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test")
+load("//tools/bazel:integration.bzl", "cargo_integration_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "catalog-tests",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "catalog_tests",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_integration_test(
+    name = "catalog_tests",
+)
+
+cargo_integration_test(
+    name = "derive_sqlite",
+    data = ["tests/fixtures/dying_connector.py"],
+)
+
+cargo_integration_test(
+    name = "timeouts",
+    data = glob(["tests/fixtures/*.py", "tests/snapshots/timeouts__*.snap"]),
+)
+
+cargo_integration_test(
+    name = "unit",
+    library = ":catalog-tests",
+    data = glob(["src/**/snapshots/*.snap"], allow_empty = True),
+)
+
+workspace_doc_test()

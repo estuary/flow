@@ -236,10 +236,8 @@ export CGO_LDFLAGS="-fuse-ld=mold -L ${HOME}/cargo-target/${_se_name}/debug -L $
 # Docs and the stack card advertise bare \`flowctl\` / \`flowctl-go\` — make this
 # stack-built binaries resolvable. This line serves direct-eval shells only:
 # mise does NOT propagate PATH changes from a sourced script, so mise.toml has
-# a matching \`_.path\` directive covering everything run through mise. Appended
-# (\${PATH} expands at eval time, preserving the PATH of the caller), so system
-# tools still win.
-export PATH="\${PATH}:${HOME}/cargo-target/${_se_name}/debug:${HOME}/cargo-target/${_se_name}/go-bin"
+# a matching path directive. Project executables take precedence in both.
+export PATH="${_se_root}/bazel-bin/stack-bin:\${PATH}:${HOME}/cargo-target/${_se_name}/debug:${HOME}/cargo-target/${_se_name}/go-bin"
 EOF
 )"
 

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ func Cleanup() {
 }
 
 var (
+	etcdRunfile string // Set by Bazel to the pinned server in the test runfiles.
 	_cmd        *exec.Cmd
 	_etcdClient *clientv3.Client
 )
@@ -49,7 +51,11 @@ var (
 // tool, providing an opportunity to start the embedded Etcd server
 // prior to test invocations.
 func TestMainWithEtcd(m *testing.M) {
-	_cmd = exec.Command("etcd",
+	var server = "etcd"
+	if etcdRunfile != "" {
+		server = filepath.Join(os.Getenv("TEST_SRCDIR"), etcdRunfile)
+	}
+	_cmd = exec.Command(server,
 		"--listen-peer-urls", "unix://peer.sock:0",
 		"--listen-client-urls", "unix://client.sock:0",
 		"--advertise-client-urls", "unix://client.sock:0",

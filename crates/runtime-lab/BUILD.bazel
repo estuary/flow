@@ -1,0 +1,56 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "runtime-lab",
+    crate_name = "runtime_lab",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":runtime-lab",
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "capture_fake_postgres_bin_test",
+    crate_name = "capture_fake_postgres",
+    crate_root = "src/bin/capture-fake-postgres/main.rs",
+    extra_srcs = glob(["src/bin/capture-fake-postgres/**/*.rs"], exclude = ["src/bin/capture-fake-postgres/main.rs"]),
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "derive_identity_bin_test",
+    crate_name = "derive_identity",
+    crate_root = "src/bin/derive-identity.rs",
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "materialize_sink_bin_test",
+    crate_name = "materialize_sink",
+    crate_root = "src/bin/materialize-sink.rs",
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "runtime_lab_bin_test",
+    crate_name = "runtime_lab",
+    crate_root = "src/main.rs",
+    rocksdb = True,
+)

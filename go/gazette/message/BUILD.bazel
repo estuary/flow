@@ -1,0 +1,55 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "message",
+    srcs = [
+        "csv_framing.go",
+        "fixed_framing.go",
+        "interfaces.go",
+        "json_framing.go",
+        "publisher.go",
+        "reader.go",
+        "routines.go",
+        "sequencer.go",
+        "uuid.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/message",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/labels",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "message_test",
+    srcs = [
+        "csv_framing_test.go",
+        "fixed_framing_test.go",
+        "json_framing_test.go",
+        "publisher_test.go",
+        "reader_test.go",
+        "routines_test.go",
+        "sequencer_test.go",
+        "uuid_test.go",
+    ],
+    embed = [":message"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/teststub",
+        "//go/gazette/brokertest",
+        "//go/gazette/etcdtest",
+        "//go/gazette/labels",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_stretchr_testify//require",
+    ],
+)

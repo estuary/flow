@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "gcs",
+    srcs = ["store.go"],
+    importpath = "github.com/estuary/flow/go/gazette/broker/stores/gcs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/stores",
+        "//go/gazette/broker/stores/common",
+        "@com_github_gorilla_schema//:schema",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@com_google_cloud_go_storage//:storage",
+        "@org_golang_google_api//googleapi",
+        "@org_golang_google_api//iterator",
+        "@org_golang_google_api//option",
+        "@org_golang_x_oauth2//google",
+    ],
+)
+
+go_test(
+    name = "gcs_test",
+    srcs = ["store_test.go"],
+    embed = [":gcs"],
+    deps = [
+        "@com_github_stretchr_testify//require",
+        "@com_google_cloud_go_storage//:storage",
+        "@org_golang_google_api//googleapi",
+    ],
+)

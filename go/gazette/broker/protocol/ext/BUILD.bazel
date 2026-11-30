@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "ext",
+    srcs = [
+        "doc.go",
+        "header_extensions.go",
+        "route_extensions.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/protocol/ext",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/keyspace",
+        "@io_etcd_go_etcd_api_v3//etcdserverpb",
+    ],
+)
+
+go_test(
+    name = "ext_test",
+    srcs = [
+        "header_extensions_test.go",
+        "route_extensions_test.go",
+    ],
+    embed = [":ext"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/keyspace",
+        "@in_gopkg_check_v1//:check_v1",
+        "@io_etcd_go_etcd_api_v3//etcdserverpb",
+        "@io_etcd_go_etcd_api_v3//mvccpb",
+    ],
+)

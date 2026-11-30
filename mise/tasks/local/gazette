@@ -2,6 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start gazette broker via systemd (for this stack)"
+#MISE depends=["build:bazel-stack"]
 #USAGE arg "<data_plane>" help="Name of the data plane"
 #USAGE arg "<base_port>" help="Base port for broker(s)"
 #USAGE flag "--count <count>" default="1" help="Number of brokers to start"

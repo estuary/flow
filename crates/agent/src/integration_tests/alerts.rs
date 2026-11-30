@@ -595,6 +595,7 @@ async fn insert_task(
 async fn test_data_movement_stalled_end_to_end() {
     let mut harness = TestHarness::init("test_data_movement_stalled_end_to_end").await;
     harness.setup_tenant("acme").await;
+    clear_stats(&harness, "acme/team-a/stalled").await;
     let pool = harness.pool.clone();
 
     insert_capture_for_controller(&pool, "acme/team-a/stalled", chrono::Duration::hours(3)).await;
@@ -883,6 +884,7 @@ async fn test_catalog_stats_timeout_releases_controller() {
     harness.setup_tenant("acme").await;
     let pool = harness.pool.clone();
     let name = "acme/stats-timeout";
+    clear_stats(&harness, name).await;
     insert_capture_for_controller(&pool, name, chrono::Duration::hours(3)).await;
     harness
         .upsert_alert_config(
@@ -1040,6 +1042,14 @@ fn current_alerts(state: &crate::controllers::ControllerState) -> &models::statu
     }
 }
 
+// The emulator is shared across crates and outlives each test. Clear only
+// the catalog name whose stats this case writes.
+async fn clear_stats(harness: &TestHarness, catalog_name: &str) {
+    catalog_stats::test_util::delete_rows_with_prefix(&harness.catalog_stats, catalog_name)
+        .await
+        .expect("failed to clear catalog stats");
+}
+
 /// Seeds a catalog stats row at `ts` in which `catalog_name` wrote `bytes`.
 async fn seed_bytes_written(
     harness: &TestHarness,
@@ -1106,6 +1116,7 @@ async fn clear_abandon_throttle(pool: &sqlx::PgPool, catalog_name: &str) {
 async fn test_abandon_per_task_thresholds() {
     let mut harness = TestHarness::init("test_abandon_per_task_thresholds").await;
     harness.setup_tenant("acme").await;
+    clear_stats(&harness, "acme/idle").await;
     let pool = harness.pool.clone();
 
     let now = chrono::Utc::now();
@@ -1307,6 +1318,7 @@ async fn test_data_movement_stalled_refires_after_resolution() {
     let mut harness =
         TestHarness::init("test_data_movement_stalled_refires_after_resolution").await;
     harness.setup_tenant("acme").await;
+    clear_stats(&harness, "acme/refiring").await;
     let pool = harness.pool.clone();
 
     insert_capture_for_controller(&pool, "acme/refiring", chrono::Duration::hours(3)).await;
@@ -1343,9 +1355,7 @@ async fn test_data_movement_stalled_refires_after_resolution() {
     );
 
     // Phase 3: Data stops again. Remove the stats row and re-run.
-    catalog_stats::test_util::delete_rows_with_prefix(&harness.catalog_stats, "acme/refiring")
-        .await
-        .unwrap();
+    clear_stats(&harness, "acme/refiring").await;
 
     harness.run_pending_controller("acme/refiring").await;
     let refired = harness.get_controller_state("acme/refiring").await;

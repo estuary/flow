@@ -13,15 +13,14 @@ pub async fn find_customer(
     pool: &sqlx::PgPool,
     provider: &dyn BillingProvider,
     tenant: &str,
-) -> anyhow::Result<Option<stripe::Customer>> {
-    let Some(customer) = lookup(pool, provider, tenant).await? else {
-        return Ok(None);
-    };
-    if customer.deleted {
-        tracing::warn!(tenant, customer_id = %customer.id, "recorded Stripe customer is deleted");
-        Ok(None)
-    } else {
-        Ok(Some(customer))
+) -> anyhow::Result<Option<stripe_shared::Customer>> {
+    match lookup(pool, provider, tenant).await? {
+        Some(billing_types::RetrievedCustomer::Customer(customer)) => Ok(Some(customer)),
+        Some(billing_types::RetrievedCustomer::DeletedCustomer(customer)) => {
+            tracing::warn!(tenant, customer_id = %customer.id, "recorded Stripe customer is deleted");
+            Ok(None)
+        }
+        None => Ok(None),
     }
 }
 
@@ -29,7 +28,7 @@ pub async fn require_customer(
     pool: &sqlx::PgPool,
     provider: &dyn BillingProvider,
     tenant: &str,
-) -> anyhow::Result<stripe::Customer> {
+) -> anyhow::Result<stripe_shared::Customer> {
     find_customer(pool, provider, tenant)
         .await?
         .ok_or_else(|| anyhow::anyhow!("no Stripe customer exists for tenant '{tenant}'"))
@@ -45,15 +44,15 @@ pub async fn find_or_create_customer(
     email: &str,
     full_name: Option<&str>,
     billing_name: Option<&str>,
-    address: Option<stripe::Address>,
-) -> anyhow::Result<stripe::Customer> {
+    address: Option<stripe_shared::Address>,
+) -> anyhow::Result<stripe_shared::Customer> {
     match lookup(pool, provider, tenant).await? {
-        Some(customer) if customer.deleted => anyhow::bail!(
+        Some(billing_types::RetrievedCustomer::DeletedCustomer(customer)) => anyhow::bail!(
             "Stripe customer {} of tenant '{tenant}' is deleted; \
              clear tenants.stripe_customer_id to create a new customer",
             customer.id
         ),
-        Some(customer) => return Ok(customer),
+        Some(billing_types::RetrievedCustomer::Customer(customer)) => return Ok(customer),
         None => {
             let mut metadata =
                 HashMap::from([("created_by_user_email".to_string(), email.to_string())]);
@@ -85,7 +84,7 @@ async fn lookup(
     pool: &sqlx::PgPool,
     provider: &dyn BillingProvider,
     tenant: &str,
-) -> anyhow::Result<Option<stripe::Customer>> {
+) -> anyhow::Result<Option<billing_types::RetrievedCustomer>> {
     let Some(id) = sqlx::query_scalar!(
         r#"select stripe_customer_id from public.tenants where tenant = $1"#,
         tenant,
@@ -95,7 +94,7 @@ async fn lookup(
     .flatten() else {
         return Ok(None);
     };
-    let customer_id: stripe::CustomerId = id
+    let customer_id: stripe_shared::CustomerId = id
         .parse()
         .with_context(|| format!("invalid recorded Stripe customer ID {id}"))?;
     let customer = provider
@@ -185,9 +184,9 @@ mod tests {
         insert_tenant(&pool, None).await;
         let provider = InMemoryBillingProvider::new();
 
-        let address = stripe::Address {
+        let address = stripe_shared::Address {
             line1: Some("1 Billing Way".to_string()),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::address()
         };
         let created = find_or_create_customer(
             &pool,

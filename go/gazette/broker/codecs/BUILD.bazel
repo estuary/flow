@@ -1,0 +1,17 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "codecs",
+    srcs = [
+        "codecs.go",
+        "zstandard_enable.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/codecs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "@com_github_datadog_zstd//:zstd",
+        "@com_github_golang_snappy//:snappy",
+        "@com_github_klauspost_compress//gzip",
+    ],
+)

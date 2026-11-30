@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select ct.id as \"id: Id\"\n            from connectors c\n            join connector_tags ct on c.id = ct.connector_id\n            where c.image_name = $1\n            and ct.image_tag = $2;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "connector_tags",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "513cacbf98d3bfeae0877499c846dc14b2dfcf99ffac862fb09ed4e8bbc435b1"
+}

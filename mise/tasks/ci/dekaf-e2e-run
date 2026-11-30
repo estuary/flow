@@ -69,7 +69,7 @@ echo "Running Dekaf E2E tests..."
 
 export DEKAF_BROKER="localhost:${DEKAF1_KAFKA_PORT}"
 export DEKAF_REGISTRY="http://localhost:$((DEKAF1_KAFKA_PORT + 1))"
-export SSL_CERT_FILE="${FLOW_LOCAL}/ca.crt"
+export SSL_CERT_FILE="${FLOW_LOCAL}/ca-bundle.crt"
 export DEKAF_UPSTREAM_BROKER_URLS="tcp://localhost:${FLOW_PORT_KAFKA}"
 export DEKAF_ENCRYPTION_SECRET="test-encryption-secret-32-bytes!"
 

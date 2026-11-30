@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "journalspace",
+    srcs = ["node.go"],
+    importpath = "github.com/estuary/flow/go/gazette/broker/journalspace",
+    visibility = ["//visibility:public"],
+    deps = ["//go/gazette/broker/protocol"],
+)
+
+go_test(
+    name = "journalspace_test",
+    srcs = ["node_test.go"],
+    embed = [":journalspace"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "@in_gopkg_check_v1//:check_v1",
+        "@in_gopkg_yaml_v2//:yaml_v2",
+    ],
+)

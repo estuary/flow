@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "consumertest",
+    srcs = ["consumer.go"],
+    importpath = "github.com/estuary/flow/go/gazette/consumertest",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/auth",
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/protocol/ext",
+        "//go/gazette/consumer",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/server",
+        "//go/gazette/task",
+        "@com_github_stretchr_testify//require",
+        "@io_etcd_go_etcd_client_v3//:client",
+    ],
+)
+
+go_test(
+    name = "consumertest_test",
+    srcs = ["consumer_test.go"],
+    embed = [":consumertest"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/brokertest",
+        "//go/gazette/consumer",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/consumer/recoverylog",
+        "//go/gazette/etcdtest",
+        "//go/gazette/labels",
+        "//go/gazette/message",
+        "@in_gopkg_check_v1//:check_v1",
+    ],
+)

@@ -1,0 +1,8 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "labels",
+    srcs = ["labels.go"],
+    importpath = "github.com/estuary/flow/go/gazette/labels",
+    visibility = ["//visibility:public"],
+)

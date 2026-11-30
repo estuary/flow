@@ -8,7 +8,6 @@ TimeoutStartSec=600
 
 EnvironmentFile=%h/flow-local/env/disk-daemon-%i.env
 
-ExecStartPre=sh -c 'cd ${FLOW_ROOT} && ./mise/tasks/build/local-rust'
 ExecStartPre=-/usr/bin/docker rm -f disk-daemon-%i
 
 # Serving ublk devices needs root, which Docker grants without sudo. The
@@ -33,7 +32,7 @@ ExecStart=/usr/bin/docker run --rm \
     -e SSL_CERT_FILE \
     -e UDS_PATH \
     ubuntu:noble \
-    nsenter --target 1 --mount -- ${CARGO_TARGET_DIR}/debug/flow-disk-daemon
+    nsenter --target 1 --mount -- ${FLOW_ROOT}/bazel-bin/stack-bin/flow-disk-daemon
 
 # A drain tears down each disk. This gives it a minute, within systemd's default
 # stop timeout.

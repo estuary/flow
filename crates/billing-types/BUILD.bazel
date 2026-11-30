@@ -1,0 +1,77 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "cargo_unit_test", "workspace_doc_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "billing-types",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ),
+    crate_name = "billing_types",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_unit_test()
+
+cargo_target(
+    rust_test,
+    name = "freeze_harness",
+    srcs = ["tests/freeze.rs"],
+    crate_root = "tests/freeze.rs",
+    edition = "2024",
+    compile_data = ["//:migrations"],
+    tags = ["manual"],
+)
+
+sh_test(
+    name = "freeze_test",
+    srcs = ["//tools/bazel:with-postgres.sh"],
+    args = ["$(rootpath //:supabase_cli)", "$(rootpath //tools/bazel:with-bigtable.sh)", "$(rootpath :freeze_harness)"],
+    data = [":freeze_harness", "//:postgres_fixture", "//:supabase_cli", "//tools/bazel:with-bigtable.sh"],
+    tags = ["external", "no-remote", "no-sandbox"],
+)
+
+cargo_target(
+    rust_test,
+    name = "invoices_harness",
+    srcs = ["tests/invoices.rs"],
+    crate_root = "tests/invoices.rs",
+    edition = "2024",
+    compile_data = ["//:migrations"],
+    tags = ["manual"],
+)
+
+sh_test(
+    name = "invoices_test",
+    srcs = ["//tools/bazel:with-postgres.sh"],
+    args = ["$(rootpath //:supabase_cli)", "$(rootpath //tools/bazel:with-bigtable.sh)", "$(rootpath :invoices_harness)"],
+    data = [":invoices_harness", "//:postgres_fixture", "//:supabase_cli", "//tools/bazel:with-bigtable.sh"],
+    tags = ["external", "no-remote", "no-sandbox"],
+)
+
+cargo_target(
+    rust_test,
+    name = "provider_test",
+    srcs = ["tests/provider.rs"],
+    crate_root = "tests/provider.rs",
+    edition = "2024",
+)
+
+workspace_doc_test()
