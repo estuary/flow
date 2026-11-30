@@ -157,7 +157,8 @@ CPUSchedulingPolicy=batch
 # duperemove logs one line per deduped extent — drop stdout, keep errors.
 StandardOutput=null
 StandardError=journal
-ExecStart=/usr/bin/duperemove -dr --hashfile=${HASHFILE} ${MOUNTPOINT}
+# Open executables read-only so they can be launched during the scan.
+ExecStart=/usr/bin/duperemove -Adr --hashfile=${HASHFILE} ${MOUNTPOINT}
 ExecStartPost=+/usr/sbin/fstrim ${MOUNTPOINT}
 EOF
 
