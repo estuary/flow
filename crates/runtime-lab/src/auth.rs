@@ -7,7 +7,6 @@ use flow_client_next::user_auth::UserToken;
 
 /// Control-plane clients and a live, auto-refreshing user-token watch.
 pub struct Session {
-    pub pg: postgrest::Postgrest,
     pub rest: flow_client_next::rest::Client,
     pub tokens: tokens::PendingWatch<UserToken>,
 }
@@ -37,9 +36,9 @@ pub async fn start(profile: &str) -> anyhow::Result<Session> {
     );
     let initial_refresh = initial.refresh_token.clone();
 
-    let pg = config.build_pg();
+    let rest = config.build_rest();
     let tokens = tokens::watch(flow_client_next::user_auth::UserTokenSource {
-        pg_client: pg.clone(),
+        rest: rest.clone(),
         tokens: initial,
         may_create: false,
     });
@@ -57,11 +56,7 @@ pub async fn start(profile: &str) -> anyhow::Result<Session> {
         );
     }
 
-    Ok(Session {
-        pg,
-        rest: config.build_rest(),
-        tokens,
-    })
+    Ok(Session { rest, tokens })
 }
 
 impl Session {

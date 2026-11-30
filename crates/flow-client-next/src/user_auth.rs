@@ -31,7 +31,7 @@ impl UserToken {
 /// surfaced as-is and allowed to expire, so we never strand abandoned refresh
 /// tokens on the control-plane.
 pub struct UserTokenSource {
-    pub pg_client: postgrest::Postgrest,
+    pub rest: crate::rest::Client,
     pub tokens: UserToken,
     pub may_create: bool,
 }
@@ -65,7 +65,7 @@ impl tokens::Source for UserTokenSource {
             // to create one.
             (Some((access_token, _valid_for)), None) if self.may_create => {
                 let (refresh_token, access_token, valid_for) =
-                    create_refresh_token(&self.pg_client, access_token).await?;
+                    create_refresh_token(&self.rest, access_token).await?;
 
                 self.tokens = UserToken {
                     access_token: Some(access_token),
@@ -91,7 +91,7 @@ impl tokens::Source for UserTokenSource {
             // We have no access token, or it's expiring soon. Generate a new one.
             (_maybe_access_token, Some(refresh_token)) => {
                 let (refresh_token, access_token, valid_for) =
-                    exchange_refresh_token(&self.pg_client, refresh_token).await?;
+                    exchange_refresh_token(&self.rest, refresh_token).await?;
 
                 self.tokens = UserToken {
                     access_token: Some(access_token),
@@ -105,31 +105,64 @@ impl tokens::Source for UserTokenSource {
     }
 }
 
+/// Create a multi-use refresh token of the user of `access_token`, and
+/// exchange it for a fresh access token.
 pub async fn create_refresh_token(
-    client: &postgrest::Postgrest,
+    rest: &crate::rest::Client,
     access_token: &str,
 ) -> tonic::Result<(RefreshToken, String, TimeDelta)> {
-    let refresh_token = crate::postgrest::exec::<RefreshToken>(
-        client.rpc(
-            "create_refresh_token",
-            serde_json::json!({
-                "multi_use": true,
-                "valid_for": "90d",
-                "detail": "Created by flow-client",
-            })
-            .to_string(),
-        ),
-        Some(&access_token),
+    #[derive(serde::Deserialize)]
+    struct Data {
+        #[serde(rename = "createRefreshToken")]
+        refresh_token: RefreshToken,
+    }
+    #[derive(serde::Deserialize)]
+    struct GraphqlError {
+        message: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Response {
+        data: Option<Data>,
+        #[serde(default)]
+        errors: Vec<GraphqlError>,
+    }
+
+    let response: Response = post(
+        rest,
+        "/api/graphql",
+        &serde_json::json!({
+            "query": "mutation { createRefreshToken(validFor: \"P90D\", multiUse: true, detail: \"Created by flow-client\") { id secret } }",
+        }),
+        Some(access_token),
     )
     .await?;
 
+    let refresh_token = match response {
+        Response {
+            data: Some(Data { refresh_token }),
+            errors,
+        } if errors.is_empty() => refresh_token,
+        Response { errors, .. } => {
+            let messages = errors
+                .into_iter()
+                .map(|err| err.message)
+                .collect::<Vec<_>>();
+            return Err(tonic::Status::unauthenticated(format!(
+                "failed to create a refresh token: {}",
+                messages.join("; ")
+            )));
+        }
+    };
+
     tracing::info!(refresh_id = %refresh_token.id, "created new refresh token");
 
-    exchange_refresh_token(client, &refresh_token).await
+    exchange_refresh_token(rest, &refresh_token).await
 }
 
+/// Exchange `refresh_token` for a fresh access token, and return the refresh
+/// token to use next: a single-use token is rotated by its exchange.
 pub async fn exchange_refresh_token(
-    client: &postgrest::Postgrest,
+    rest: &crate::rest::Client,
     refresh_token: &RefreshToken,
 ) -> tonic::Result<(RefreshToken, String, TimeDelta)> {
     #[derive(serde::Deserialize)]
@@ -141,16 +174,15 @@ pub async fn exchange_refresh_token(
     let Response {
         access_token,
         refresh_token: next_refresh_token,
-    } = crate::postgrest::exec::<Response>(
-        client.rpc(
-            "generate_access_token",
-            serde_json::json!({
-                "refresh_token_id": refresh_token.id,
-                "secret": refresh_token.secret,
-            })
-            .to_string(),
-        ),
-        None, // No access token.
+    } = post(
+        rest,
+        "/api/v1/auth/token",
+        &serde_json::json!({
+            "grant_type": "refresh_token",
+            "refresh_token_id": refresh_token.id,
+            "secret": refresh_token.secret,
+        }),
+        None, // The credential is the body's refresh token.
     )
     .await?;
 
@@ -167,6 +199,45 @@ pub async fn exchange_refresh_token(
     ))
 }
 
+/// POST `request` as JSON to `path` and decode its JSON response.
+/// An unsuccessful HTTP status maps to its near-equivalent gRPC code.
+async fn post<Response>(
+    rest: &crate::rest::Client,
+    path: &'static str,
+    request: &serde_json::Value,
+    access_token: Option<&str>,
+) -> tonic::Result<Response>
+where
+    Response: serde::de::DeserializeOwned,
+{
+    let unavailable =
+        |err: reqwest::Error| tonic::Status::unavailable(format!("POST {path}: {err}"));
+
+    let response = rest
+        .post(path, request, access_token)
+        .send()
+        .await
+        .map_err(unavailable)?;
+    let status = response.status();
+    let body = response.bytes().await.map_err(unavailable)?;
+
+    if !status.is_success() {
+        return Err(tonic::Status::new(
+            tokens::rest::http_status_code_to_grpc(status.as_u16()),
+            format!(
+                "POST {path}: {}",
+                String::from_utf8_lossy(&body[..body.len().min(512)])
+            ),
+        ));
+    }
+    // The body isn't included in errors, as it may hold credentials.
+    serde_json::from_slice(&body).map_err(|err| {
+        tonic::Status::internal(format!(
+            "failed to decode the response of POST {path}: {err}"
+        ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,8 +245,8 @@ mod tests {
 
     // A client pointed nowhere: create/exchange paths would error if reached,
     // so these tests double as assertions that those network paths are NOT hit.
-    fn dummy_pg() -> postgrest::Postgrest {
-        crate::postgrest::new_client(&url::Url::parse("http://localhost/").unwrap(), "anon")
+    fn dummy_rest() -> crate::rest::Client {
+        crate::rest::Client::new(&url::Url::parse("http://localhost/").unwrap(), "test")
     }
 
     // Build a parseable access-token JWT expiring `valid_for` from now. Only the
@@ -192,7 +263,7 @@ mod tests {
     #[tokio::test]
     async fn anonymous_source_surfaces_no_tokens() {
         let mut source = UserTokenSource {
-            pg_client: dummy_pg(),
+            rest: dummy_rest(),
             tokens: UserToken::default(),
             may_create: false,
         };
@@ -209,7 +280,7 @@ mod tests {
         // a refresh token.
         let jwt = access_token(TimeDelta::hours(1));
         let mut source = UserTokenSource {
-            pg_client: dummy_pg(),
+            rest: dummy_rest(),
             tokens: UserToken {
                 access_token: Some(jwt.clone()),
                 refresh_token: None,
@@ -226,7 +297,7 @@ mod tests {
     async fn expired_access_token_without_create_fails() {
         let jwt = access_token(TimeDelta::minutes(-5));
         let mut source = UserTokenSource {
-            pg_client: dummy_pg(),
+            rest: dummy_rest(),
             tokens: UserToken {
                 access_token: Some(jwt),
                 refresh_token: None,
@@ -245,7 +316,7 @@ mod tests {
         // configuration without exchanging (which would hit the network).
         let jwt = access_token(TimeDelta::hours(1));
         let mut source = UserTokenSource {
-            pg_client: dummy_pg(),
+            rest: dummy_rest(),
             tokens: UserToken {
                 access_token: Some(jwt.clone()),
                 refresh_token: Some(RefreshToken {
