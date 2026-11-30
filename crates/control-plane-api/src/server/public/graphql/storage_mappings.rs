@@ -521,7 +521,7 @@ async fn verify_authorization(
     )
     .await?;
 
-    let policy_result = evaluate_data_planes(&env.snapshot(), catalog_prefix, data_plane_names);
+    let policy_result = evaluate_data_planes(env.snapshot(), catalog_prefix, data_plane_names);
     env.authorization_outcome(policy_result).await?;
     Ok(())
 }
@@ -532,7 +532,6 @@ fn evaluate_data_planes(
     data_plane_names: &[String],
 ) -> crate::AuthZResult<()> {
     for data_plane_name in data_plane_names {
-        // Verify `catalog_prefix` is authorized to access the data-plane for Read.
         // TODO: no capability bit means "may use this data plane", so this
         // requires the `Viewer` bundle. Such a bit would authorize deploying
         // tasks into the data plane, and operating on them there.
@@ -542,11 +541,10 @@ fn evaluate_data_planes(
             models::authz::CapabilityBundle::Viewer,
         ) {
             return Err(tonic::Status::permission_denied(format!(
-                "'{catalog_prefix}' is not authorized to data plane '{data_plane_name}' for Read",
+                "catalog prefix '{catalog_prefix}' may not use data plane '{data_plane_name}'",
             )));
         }
     }
-
     Ok((None, ()))
 }
 

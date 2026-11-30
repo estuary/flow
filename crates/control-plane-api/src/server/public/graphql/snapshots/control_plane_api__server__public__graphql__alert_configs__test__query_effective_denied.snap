@@ -22,7 +22,7 @@ expression: response
           "line": 3
         }
       ],
-      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceCo/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
+      "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceCo/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
       "path": [
         "effectiveAlertConfig"
       ]

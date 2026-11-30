@@ -22,7 +22,7 @@ expression: response
           "line": 3
         }
       ],
-      "message": "PermissionDenied: user is not authorized to access prefix or name 'bobCo/nope'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
+      "message": "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'bobCo/nope'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
       "path": [
         "catalogStats"
       ]

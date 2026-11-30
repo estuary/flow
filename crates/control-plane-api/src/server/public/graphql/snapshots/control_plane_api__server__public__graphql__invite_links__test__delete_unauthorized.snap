@@ -19,7 +19,7 @@ expression: unauthorized_delete
           "line": 3
         }
       ],
-      "message": "PermissionDenied: bob@example.test is not authorized to access prefix or name 'aliceCo/'. Retry with one of: TeamAdmin, Admin",
+      "message": "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'aliceCo/'. Retry with one of: TeamAdmin, Admin",
       "path": [
         "deleteInviteLink"
       ]

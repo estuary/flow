@@ -600,7 +600,7 @@ mod test {
                   "line": 2
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
+              "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "alertSubscriptions"
               ]
@@ -643,7 +643,7 @@ mod test {
                   "line": 3
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
+              "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "createAlertSubscription"
               ]
