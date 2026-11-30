@@ -178,7 +178,7 @@ where
             Some(request::Kind::StartCommit(request::StartCommit { runtime_checkpoint })) => {
                 let handle = maybe_handle.as_ref().context("StartCommit without Open")?;
 
-                let started_commit = do_commit(handle.conn, runtime_checkpoint)?;
+                let started_commit = do_commit(handle.conn, &handle.allow_txn, runtime_checkpoint)?;
 
                 // Send StartedCommit to runtime.
                 let _ = response_tx
@@ -314,18 +314,20 @@ fn do_read<'db>(
 
 fn do_commit(
     conn: &rusqlite::Connection,
+    allow_txn: &std::sync::atomic::AtomicBool,
     runtime_checkpoint: Option<RuntimeCheckpoint>,
 ) -> anyhow::Result<response::StartedCommit> {
     if let Some(runtime_checkpoint) = runtime_checkpoint {
         let () = dbutil::update_checkpoint(conn, runtime_checkpoint)?;
     }
-    dbutil::commit_and_begin(conn)?;
+    dbutil::commit_and_begin(conn, allow_txn)?;
 
     Ok(response::StartedCommit { state: None })
 }
 
 struct Handle {
     conn: &'static rusqlite::Connection,
+    allow_txn: std::sync::Arc<std::sync::atomic::AtomicBool>,
     transforms: Vec<(String, Vec<Lambda<'static>>)>,
 }
 
@@ -335,11 +337,12 @@ impl Handle {
         migrations: &[String],
         transforms: &[Transform],
     ) -> anyhow::Result<(Handle, RuntimeCheckpoint)> {
-        let (conn, runtime_checkpoint) = dbutil::open(sqlite_uri, &migrations)?;
+        let (conn, allow_txn, runtime_checkpoint) = dbutil::open(sqlite_uri, &migrations)?;
 
         // Place into Self so it's covered by our Drop implementation.
         let mut db = Self {
             conn: Box::leak(Box::new(conn)),
+            allow_txn,
             transforms: Vec::new(),
         };
         db.transforms = dbutil::build_transforms(&db.conn, &transforms)?;
