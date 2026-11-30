@@ -51,8 +51,8 @@ fn flowctl_command() -> anyhow::Result<async_process::Command> {
     };
 
     let home = std::env::var("HOME").unwrap();
-    let ca_cert =
-        std::env::var("SSL_CERT_FILE").unwrap_or_else(|_| format!("{}/flow-local/ca.crt", home));
+    let ca_cert = std::env::var("SSL_CERT_FILE")
+        .unwrap_or_else(|_| format!("{}/flow-local/ca-bundle.crt", home));
     let auth_token = std::env::var("FLOW_AUTH_TOKEN").context("FLOW_AUTH_TOKEN must be set")?;
 
     // Target this stack's flowctl profile (= its name). FLOWCTL_PROFILE is
@@ -269,7 +269,7 @@ impl DekafTestEnv {
         const RETRY_DELAY: Duration = Duration::from_secs(1);
 
         let client = reqwest::Client::builder()
-            .danger_accept_invalid_certs(true)
+            .tls_danger_accept_invalid_certs(true)
             .build()?;
 
         let docs: Vec<_> = docs.into_iter().collect();

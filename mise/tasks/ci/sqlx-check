@@ -7,4 +7,5 @@ set -euo pipefail
 # In CI, sqlx-cli is pre-installed and cached by the workflow.
 command -v cargo-sqlx || cargo install sqlx-cli@0.9.0 --no-default-features --features postgres
 
-cargo sqlx prepare --workspace --check
+cargo sqlx prepare --workspace --check -- --lib --bins --test test_fibonacci
+python3 tools/bazel/sqlx_inputs.py --check

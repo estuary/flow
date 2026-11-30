@@ -14,6 +14,10 @@ allocator = { path = "../allocator" }
 assemble = { path = "../assemble" }
 async-process = { path = "../async-process" }
 async-stripe = { workspace = true }
+async-stripe-payment = { workspace = true }
+async-stripe-shared = { workspace = true }
+async-stripe-types = { workspace = true }
+async-stripe-webhook = { workspace = true }
 billing-types = { path = "../billing-types", features = ["async-graphql"] }
 build = { path = "../build" }
 catalog-stats = { path = "../catalog-stats" }

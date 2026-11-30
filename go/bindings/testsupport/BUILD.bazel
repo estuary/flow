@@ -1,0 +1,10 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "testsupport",
+    testonly = True,
+    srcs = ["path.go"],
+    data = ["//go/bindings:test_helpers"],  # keep
+    importpath = "github.com/estuary/flow/go/bindings/testsupport",
+    visibility = ["//visibility:public"],
+)

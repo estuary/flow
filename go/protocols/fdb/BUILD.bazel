@@ -1,0 +1,11 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "fdb",
+    srcs = [
+        "fdb.go",
+        "keyselector.go",
+    ],
+    importpath = "github.com/estuary/flow/go/protocols/fdb",
+    visibility = ["//visibility:public"],
+)

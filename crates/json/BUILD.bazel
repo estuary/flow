@@ -1,0 +1,93 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:wasm.bzl", "wasm_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "json",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "json",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_library,
+    name = "json_musl",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "json",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+workspace_doc_test()
+
+cargo_package_checks()
+
+cargo_target(
+    rust_test,
+    name = "unit_test",
+    crate = ":json",
+    compile_data = ["tests/official/test-schema.json"],
+    data = glob(["src/**/snapshots/**"]),
+    env = {"INSTA_WORKSPACE_ROOT": ".", "INSTA_UPDATE": "no"},
+)
+
+[cargo_target(
+    rust_test,
+    name = name,
+    srcs = ["tests/" + name + ".rs", "tests/utils.rs"],
+    crate_root = "tests/" + name + ".rs",
+    data = glob(["tests/schema-fixtures/*.json", "tests/official/remotes/**/*.json", "tests/official/tests/" + draft + "/**/*.json"]) + ["tests/official/LICENSE"],
+    edition = "2024",
+    env = {"CARGO_MANIFEST_DIR": "crates/json"},
+) for name, draft in [
+    ("draft2019_tests", "draft2019-09"),
+    ("draft2019_format_tests", "draft2019-09"),
+    ("draft2020_tests", "draft2020-12"),
+    ("draft2020_format_tests", "draft2020-12"),
+]]
+
+filegroup(
+    name = "github_scrapes",
+    srcs = glob(["benches/testdata/github-scrape*.json"]),
+    visibility = ["//crates/doc:__pkg__", "//crates/simd-doc:__pkg__"],
+)
+
+filegroup(
+    name = "combiner_fixtures",
+    srcs = [
+        ":github_scrapes",
+        "benches/testdata/github-event.schema.json",
+        "benches/testdata/citi-rides.schema.json",
+        "benches/testdata/citi-rides1.json",
+    ],
+    visibility = ["//crates/doc:__pkg__", "//crates/simd-doc:__pkg__"],
+)
+
+exports_files(["benches/testdata/wiki-changes1.json"], visibility = ["//crates/doc:__pkg__"])
+
+wasm_library()
+
+workspace_harness(
+    name = "utils_integration_test",
+    crate_name = "utils",
+    crate_root = "tests/utils.rs",
+)

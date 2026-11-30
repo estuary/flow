@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n            inner_state as \"state!:  sqlx::types::Json<serde_json::Value>\"\n            from internal.tasks where task_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state!:  sqlx::types::Json<serde_json::Value>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "internal.tasks",
+            "name": "inner_state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bc1140d8bd2553e14ae0e8cb95dce109bef3a60d9a8805beb1354a5898c07d57"
+}

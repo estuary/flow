@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "keyhash",
+    srcs = ["keyhash.go"],
+    importpath = "github.com/estuary/flow/go/flow/keyhash",
+    visibility = ["//visibility:public"],
+    deps = ["@com_github_minio_highwayhash//:highwayhash"],
+)
+
+go_test(
+    name = "keyhash_test",
+    srcs = ["keyhash_test.go"],
+    embed = [":keyhash"],
+    deps = [
+        "//go/protocols/fdb/tuple",
+        "@com_github_stretchr_testify//require",
+    ],
+)

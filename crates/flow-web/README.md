@@ -17,11 +17,16 @@ In order to build this crate, you need the following things installed:
 wasm-pack build crates/flow-web
 ```
 
-### 🔬 Test in Headless Browsers with `wasm-pack test`
+### Test in headless browsers
 
 ```
-wasm-pack test --headless --firefox crates/flow-web
+mise exec -- bazel test //crates/flow-web:chrome_test //crates/flow-web:firefox_test
 ```
+
+Both targets run `tests/web.rs` from the same WASM build. Bazel fetches pinned browsers,
+WebDrivers and the matching wasm-bindgen runner for Linux ARM64 and x86-64.
+Update the runner in `wasm/browsers.bzl` when the locked wasm-bindgen version changes.
+The mise CI reference is `mise run ci:wasm-test --browser`.
 
 ## Capabilities
 

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                ls.catalog_name,\n                ps.pub_id as \"pub_id: Id\"\n                from live_specs ls\n                join publication_specs ps on ls.id = ps.live_spec_id\n                where ls.catalog_name = $1\n                and ps.pub_id > $2\n                order by ls.catalog_name;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "catalog_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "catalog_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pub_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "publication_specs",
+            "name": "pub_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7dcdba04a0b30525f80695b7a93ac105c5d0676b582d4612786c748a41af4832"
+}

@@ -12,32 +12,31 @@ use std::collections::HashMap;
 /// 2. Make resolver tests deterministic without calling live Stripe.
 #[async_trait::async_trait]
 pub trait BillingProvider: Send + Sync + std::fmt::Debug {
-    /// Retrieve a customer by ID. Stripe returns a deleted customer with
-    /// `deleted` set rather than failing.
+    /// Retrieve a customer by ID. Stripe distinguishes live and deleted customers.
     async fn retrieve_customer(
         &self,
-        customer_id: &stripe::CustomerId,
-    ) -> anyhow::Result<stripe::Customer>;
+        customer_id: &stripe_shared::CustomerId,
+    ) -> anyhow::Result<crate::RetrievedCustomer>;
 
     /// Create a customer named `tenant` with the caller's `metadata`. The implementation sets the tenant entry to `tenant`, replacing any caller value.
     async fn create_customer(
         &self,
         tenant: &str,
         email: Option<&str>,
-        address: Option<stripe::Address>,
+        address: Option<stripe_shared::Address>,
         metadata: HashMap<String, String>,
-    ) -> anyhow::Result<stripe::Customer>;
+    ) -> anyhow::Result<stripe_shared::Customer>;
 
     async fn update_customer_default_payment_method(
         &self,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         payment_method_id: Option<&str>,
-    ) -> anyhow::Result<stripe::Customer>;
+    ) -> anyhow::Result<stripe_shared::Customer>;
 
     async fn list_payment_methods(
         &self,
-        customer_id: &stripe::CustomerId,
-    ) -> anyhow::Result<Vec<stripe::PaymentMethod>>;
+        customer_id: &stripe_shared::CustomerId,
+    ) -> anyhow::Result<Vec<stripe_shared::PaymentMethod>>;
 
     /// Create a SetupIntent for `customer_id`, stamping `tenant` into the
     /// SetupIntent's metadata. The `setup_intent.succeeded` webhook echoes that
@@ -45,41 +44,42 @@ pub trait BillingProvider: Send + Sync + std::fmt::Debug {
     /// without a second Stripe lookup (see `control_plane_api::server::public::stripe_webhooks`).
     async fn create_setup_intent(
         &self,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         tenant: &str,
-    ) -> anyhow::Result<stripe::SetupIntent>;
+    ) -> anyhow::Result<stripe_shared::SetupIntent>;
 
     async fn get_payment_method(
         &self,
-        payment_method_id: &stripe::PaymentMethodId,
-    ) -> anyhow::Result<stripe::PaymentMethod>;
+        payment_method_id: &stripe_shared::PaymentMethodId,
+    ) -> anyhow::Result<stripe_shared::PaymentMethod>;
 
     async fn detach_payment_method(
         &self,
-        payment_method_id: &stripe::PaymentMethodId,
-    ) -> anyhow::Result<stripe::PaymentMethod>;
+        payment_method_id: &stripe_shared::PaymentMethodId,
+    ) -> anyhow::Result<stripe_shared::PaymentMethod>;
 
     /// Retrieve an invoice by ID, or `None` if it no longer exists in Stripe.
     async fn retrieve_invoice(
         &self,
-        invoice_id: &stripe::InvoiceId,
-    ) -> anyhow::Result<Option<stripe::Invoice>>;
+        invoice_id: &stripe_shared::InvoiceId,
+        include_default_payment: bool,
+    ) -> anyhow::Result<Option<stripe_shared::Invoice>>;
 
     async fn retrieve_payment_intent(
         &self,
-        id: &stripe::PaymentIntentId,
-    ) -> anyhow::Result<stripe::PaymentIntent>;
+        id: &stripe_shared::PaymentIntentId,
+    ) -> anyhow::Result<stripe_shared::PaymentIntent>;
 
     async fn update_customer_billing_profile(
         &self,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         email: Option<&str>,
         name: Option<&str>,
-        address: Option<stripe::Address>,
-    ) -> anyhow::Result<stripe::Customer>;
+        address: Option<stripe_shared::Address>,
+    ) -> anyhow::Result<stripe_shared::Customer>;
 }
 
-pub fn default_payment_method_id(customer: &stripe::Customer) -> Option<String> {
+pub fn default_payment_method_id(customer: &stripe_shared::Customer) -> Option<String> {
     customer
         .invoice_settings
         .as_ref()

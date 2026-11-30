@@ -1,0 +1,49 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "materialize-consistency",
+    crate_name = "materialize_consistency",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True) + ["//:tests/soak/capture/events.schema.json"],
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":materialize-consistency",
+    compile_data = ["//:.config/nextest.toml"],
+)
+
+workspace_harness(
+    name = "consistency_shim_bin_test",
+    crate_name = "consistency_shim",
+    crate_root = "src/bin/consistency-shim.rs",
+)
+
+workspace_harness(
+    name = "materialize_reference_bin_test",
+    crate_name = "materialize_reference",
+    crate_root = "src/bin/materialize-reference.rs",
+)
+
+cargo_target(
+    rust_test,
+    name = "scenarios_inventory_test",
+    crate_name = "scenarios",
+    crate_root = "tests/scenarios.rs",
+    srcs = ["tests/scenarios.rs"],
+    args = ["--list"],
+    edition = "2024",
+)

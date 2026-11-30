@@ -1,0 +1,50 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load(":sdk.bzl", "rocks_sdk")
+
+package(default_visibility = ["//visibility:public"])
+
+rocks_sdk(
+    name = "rocks_sdk",
+    archives = [
+        "@flow_native//:librocksdb.a",
+        "@flow_native//:libsnappy.a",
+    ],
+    headers = ["@flow_native//:headers"],
+)
+
+alias(
+    name = "libsnappy.a",
+    actual = "@flow_native//:libsnappy.a",
+)
+
+alias(
+    name = "jemalloc",
+    actual = "@flow_native//:libjemalloc.a",
+)
+
+cc_library(
+    name = "rocks",
+    srcs = [
+        "@flow_native//:librocksdb.a",
+        "@flow_native//:libsnappy.a",
+    ],
+    linkopts = ["-lstdc++"],
+    deps = ["@flow_native//:rocks_headers"],
+)
+
+cc_library(
+    name = "bindings",
+    hdrs = ["//crates/bindings:flow_bindings.h"],
+    linkopts = [
+        "-lssl",
+        "-lcrypto",
+        "-ldl",
+        "-lm",
+    ],
+    deps = [
+        ":rocks",
+        "//crates/bindings",
+    ],
+)
+
+exports_files(["rocks.bzl"])

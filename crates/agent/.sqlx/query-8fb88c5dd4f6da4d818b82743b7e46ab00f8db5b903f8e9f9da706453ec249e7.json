@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into connector_status (catalog_name, flow_document)\n            values ($1, $2)\n            on conflict (catalog_name) do update set flow_document = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "catalog_name",
+            "kind": {
+              "Domain": "Text"
+            }
+          }
+        },
+        "Json"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8fb88c5dd4f6da4d818b82743b7e46ab00f8db5b903f8e9f9da706453ec249e7"
+}

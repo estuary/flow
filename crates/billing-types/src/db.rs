@@ -6,7 +6,7 @@
 pub async fn record_customer_id(
     pool: &sqlx::PgPool,
     tenant: &str,
-    customer_id: &stripe::CustomerId,
+    customer_id: &stripe_shared::CustomerId,
 ) -> anyhow::Result<()> {
     let recorded = sqlx::query_scalar!(
         r#"

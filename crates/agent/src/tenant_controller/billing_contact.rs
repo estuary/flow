@@ -11,7 +11,7 @@ pub async fn reconcile(
     status: &mut TaskStatus,
     tenant_row: &Tenant,
     billing_provider: &Option<Arc<dyn BillingProvider>>,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Outcome> {
     if let Some(next_retry) = status.next_retry {
@@ -49,7 +49,7 @@ pub async fn reconcile(
 async fn do_reconcile(
     tenant_row: &Tenant,
     billing_provider: &Option<Arc<dyn BillingProvider>>,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
 ) -> anyhow::Result<()> {
     let (Some(provider), Some(customer)) = (billing_provider, customer) else {
         return Ok(());
@@ -65,7 +65,7 @@ async fn do_reconcile(
     // value unchanged.
     let desired_email = tenant_row.billing_emails.first().map(String::as_str);
     let desired_name = tenant_row.billing_name.as_deref();
-    let desired_address: Option<stripe::Address> = tenant_row
+    let desired_address: Option<stripe_shared::Address> = tenant_row
         .billing_address
         .as_ref()
         .map(|v| serde_json::from_value(v.clone()))
@@ -109,7 +109,7 @@ async fn do_reconcile(
     Ok(())
 }
 
-fn addresses_match(a: &stripe::Address, b: &stripe::Address) -> bool {
+fn addresses_match(a: &stripe_shared::Address, b: &stripe_shared::Address) -> bool {
     a.line1 == b.line1
         && a.line2 == b.line2
         && a.city == b.city
@@ -148,19 +148,19 @@ mod tests {
         }
     }
 
-    fn address(city: &str) -> stripe::Address {
-        stripe::Address {
+    fn address(city: &str) -> stripe_shared::Address {
+        stripe_shared::Address {
             line1: Some("1 Main St".to_string()),
             city: Some(city.to_string()),
             postal_code: Some("10001".to_string()),
             country: Some("US".to_string()),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::address()
         }
     }
 
     // Store an address the way `graphql::billing::contact::BillingAddress`
     // serializes it into the `tenants.billing_address` JSONB column, so the test
-    // exercises the same stored-shape -> `stripe::Address` round-trip that
+    // exercises the same stored-shape -> `stripe_shared::Address` round-trip that
     // `do_reconcile` performs.
     fn stored_address(city: &str) -> serde_json::Value {
         serde_json::json!({
@@ -178,7 +178,7 @@ mod tests {
         pool: &sqlx::PgPool,
         email: Option<&str>,
         name: Option<&str>,
-        address: Option<stripe::Address>,
+        address: Option<stripe_shared::Address>,
     ) -> Arc<InMemoryBillingProvider> {
         sqlx::query(
             "insert into tenants (id, tenant, stripe_customer_id) values (internal.id_generator(), $1, $2) on conflict (tenant) do nothing",
@@ -215,14 +215,20 @@ mod tests {
             .unwrap()
     }
 
-    async fn current_customer(provider: &InMemoryBillingProvider) -> stripe::Customer {
-        provider
+    async fn current_customer(provider: &InMemoryBillingProvider) -> stripe_shared::Customer {
+        match provider
             .retrieve_customer(&CUSTOMER_ID.parse().unwrap())
             .await
             .unwrap()
+        {
+            billing_types::RetrievedCustomer::Customer(customer) => customer,
+            billing_types::RetrievedCustomer::DeletedCustomer(_) => {
+                panic!("expected a live customer")
+            }
+        }
     }
 
-    fn metadata_name(customer: &stripe::Customer) -> Option<&str> {
+    fn metadata_name(customer: &stripe_shared::Customer) -> Option<&str> {
         customer
             .metadata
             .as_ref()
@@ -324,7 +330,7 @@ mod tests {
     }
 
     // Address changes are detected field-by-field, and the stored JSONB
-    // round-trips into `stripe::Address`. An unchanged address is a no-op.
+    // round-trips into `stripe_shared::Address`. An unchanged address is a no-op.
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn reconciles_address_changes(pool: sqlx::PgPool) {
         // Changed address -> one write, new value applied.

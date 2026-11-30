@@ -1,0 +1,13 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "editor",
+    srcs = ["editor.go"],
+    importpath = "github.com/estuary/flow/go/gazette/cmd/gazctl/gazctlcmd/editor",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)

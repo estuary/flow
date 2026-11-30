@@ -1,0 +1,10 @@
+# rules_rust and cgo both take their native linker flags from the C++ toolchain.
+common --repo_env=BAZEL_LINKOPTS=-fuse-ld=mold
+build --@rules_go//go/config:tags=libsqlite3
+try-import /etc/estuary/flow-dev-vm.bazelrc
+
+# Go CI runs each test five times within one race-instrumented process.
+test:platform-ci --define=flow_go_vet=1
+test:platform-ci --@rules_go//go/config:race
+test:go-ci --config=platform-ci
+test:go-ci --test_timeout=660

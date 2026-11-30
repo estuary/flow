@@ -13,7 +13,7 @@ pub(crate) struct CustomerDataLoader {
 }
 
 impl Loader<String> for CustomerDataLoader {
-    type Value = stripe::Customer;
+    type Value = stripe_shared::Customer;
     type Error = async_graphql::Error;
 
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>> {
@@ -35,22 +35,22 @@ impl Loader<String> for CustomerDataLoader {
 /// automation and aren't shown to the tenant.
 pub(crate) struct StripeInvoiceLoader(pub Arc<dyn BillingProvider>);
 
-impl Loader<stripe::InvoiceId> for StripeInvoiceLoader {
-    type Value = stripe::Invoice;
+impl Loader<stripe_shared::InvoiceId> for StripeInvoiceLoader {
+    type Value = stripe_shared::Invoice;
     type Error = async_graphql::Error;
 
     async fn load(
         &self,
-        keys: &[stripe::InvoiceId],
-    ) -> Result<HashMap<stripe::InvoiceId, Self::Value>> {
+        keys: &[stripe_shared::InvoiceId],
+    ) -> Result<HashMap<stripe_shared::InvoiceId, Self::Value>> {
         fan_out_optional(keys, |invoice_id| {
             let provider = self.0.clone();
             async move {
                 let invoice = provider
-                    .retrieve_invoice(&invoice_id)
+                    .retrieve_invoice(&invoice_id, true)
                     .await
                     .map_err(|err| async_graphql::Error::new(err.to_string()))?;
-                Ok(invoice.filter(|i| i.status != Some(stripe::InvoiceStatus::Draft)))
+                Ok(invoice.filter(|i| i.status != Some(stripe_shared::InvoiceStatus::Draft)))
             }
         })
         .await
@@ -60,14 +60,14 @@ impl Loader<stripe::InvoiceId> for StripeInvoiceLoader {
 /// Request-scoped loader that resolves a Stripe charge by payment intent ID.
 pub(crate) struct ChargeDataLoader(pub Arc<dyn BillingProvider>);
 
-impl Loader<stripe::PaymentIntentId> for ChargeDataLoader {
-    type Value = stripe::Charge;
+impl Loader<stripe_shared::PaymentIntentId> for ChargeDataLoader {
+    type Value = stripe_shared::Charge;
     type Error = async_graphql::Error;
 
     async fn load(
         &self,
-        keys: &[stripe::PaymentIntentId],
-    ) -> Result<HashMap<stripe::PaymentIntentId, Self::Value>> {
+        keys: &[stripe_shared::PaymentIntentId],
+    ) -> Result<HashMap<stripe_shared::PaymentIntentId, Self::Value>> {
         fan_out_optional(keys, |pi_id| {
             let provider = self.0.clone();
             async move {
@@ -77,8 +77,8 @@ impl Loader<stripe::PaymentIntentId> for ChargeDataLoader {
                     .map_err(|err| async_graphql::Error::new(err.to_string()))?;
                 let charge = match pi.latest_charge {
                     None => None,
-                    Some(stripe::Expandable::Object(charge)) => Some(*charge),
-                    Some(stripe::Expandable::Id(id)) => {
+                    Some(stripe_types::Expandable::Object(charge)) => Some(*charge),
+                    Some(stripe_types::Expandable::Id(id)) => {
                         tracing::error!(
                             charge_id=?id,
                             payment_intent_id=?pi_id,

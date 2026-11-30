@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE controller_jobs\n            SET status = jsonb_set(\n                status::jsonb,\n                '{config_updates,next_attempt}',\n                $2\n            )::json\n            WHERE live_spec_id = (\n                SELECT id FROM live_specs WHERE catalog_name::text = $1\n            );\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f682e735e0b06a6707bd7755dffdbc4fb142ebfda4dc94f7f301992767ad4d3d"
+}

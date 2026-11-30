@@ -1,0 +1,74 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:integration.bzl", "cargo_integration_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "flowctl_lib",
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/main.rs"],
+    ),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [
+        "//:ops-catalog/ops-task-template.bundle.json",
+        "//crates/control-plane-api:control-plane-api.graphql",
+    ],
+    crate_name = "flowctl",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "CARGO_PKG_NAME": "flowctl",
+        "CARGO_PKG_VERSION": "dev",
+    },
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "flowctl",
+    srcs = ["src/main.rs"],
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + ["//native:libsnappy.a"] + [
+        "//:ops-catalog/ops-task-template.bundle.json",
+        "//crates/control-plane-api:control-plane-api.graphql",
+    ],
+    crate_name = "flowctl",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_env = {"CARGO_PKG_VERSION": "dev"},
+    rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_integration_test(
+    name = "sync_now",
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":flowctl_lib",
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "flowctl_bin_test",
+    crate_name = "flowctl",
+    crate_root = "src/main.rs",
+    rocksdb = True,
+)

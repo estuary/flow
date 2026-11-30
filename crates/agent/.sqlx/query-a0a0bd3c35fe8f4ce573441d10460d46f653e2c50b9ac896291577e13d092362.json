@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n              ps.spec as \"spec!: TextJson<models::RawValue>\",\n              ps.pub_id as \"pub_id: Id\",\n              coalesce(ps.detail, '') as \"detail!: String\",\n              ps.published_at as \"published_at: DateTime<Utc>\"\n            from live_specs ls\n            join publication_specs ps on ls.id = ps.live_spec_id\n            where ls.catalog_name::text = $1\n            order by ps.published_at;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "spec!: TextJson<models::RawValue>",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "publication_specs",
+            "name": "spec"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pub_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "publication_specs",
+            "name": "pub_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "detail!: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "published_at: DateTime<Utc>",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "publication_specs",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "a0a0bd3c35fe8f4ce573441d10460d46f653e2c50b9ac896291577e13d092362"
+}

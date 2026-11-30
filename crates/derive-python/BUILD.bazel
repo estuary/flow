@@ -1,0 +1,56 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+cargo_target(
+    rust_library,
+    name = "derive-python_musl",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    crate_name = "derive_python",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.1.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "derive-python",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    crate_name = "derive_python",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_flags = ["-Clink-arg=-static", "-Clink-arg=-Wl,--no-dynamic-linker"],
+    version = "0.1.0",
+)
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "derive-python_lib",
+    crate_name = "derive_python",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.1.0",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":derive-python_lib",
+)
+
+workspace_harness(
+    name = "derive_python_bin_test",
+    crate_name = "derive_python",
+    crate_root = "src/main.rs",
+)

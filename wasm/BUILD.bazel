@@ -1,0 +1,28 @@
+exports_files([
+    "browser-test.sh",
+    "Cargo.toml",
+    "Cargo.lock",
+])
+
+platform(
+    name = "platform",
+    constraint_values = ["@platforms//cpu:wasm32", "@platforms//os:none"],
+    visibility = ["//visibility:public"],
+)
+
+[alias(
+    name = name,
+    actual = select({
+        "@platforms//cpu:aarch64": "@flow_%s_arm64//:%s" % (archive, target),
+        "@platforms//cpu:x86_64": "@flow_%s_amd64//:%s" % (archive, target),
+    }),
+    visibility = ["//crates/flow-web:__pkg__"],
+) for name, archive, target in [
+    ("runner", "bindgen", "wasm-bindgen-test-runner"),
+    ("chrome", "chrome", "chrome"),
+    ("chrome_runtime", "chrome", "runtime"),
+    ("chromedriver", "chromedriver", "chromedriver"),
+    ("firefox", "firefox", "firefox"),
+    ("firefox_runtime", "firefox", "runtime"),
+    ("geckodriver", "geckodriver", "geckodriver"),
+]]

@@ -1,0 +1,35 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_static_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "Cargo.toml",
+    "flow_bindings.h",
+])
+
+cargo_target(
+    rust_static_library,
+    name = "bindings",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "bindings",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+workspace_harness(
+    name = "lib_test",
+    crate_name = "bindings",
+    crate_root = "src/lib.rs",
+    extra_srcs = glob(["src/**/*.rs"], exclude = ["src/lib.rs"]),
+    rocksdb = True,
+)

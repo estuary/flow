@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "flow-web-resolution"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+addr-0_15_6 = { package = "addr", version = "=0.15.6", default-features = false, features = ["std"] }
+anyhow-1_0_104 = { package = "anyhow", version = "=1.0.104", default-features = false, features = ["default", "std"] }
+base64-0_23_1 = { package = "base64", version = "=0.23.1", default-features = false, features = ["alloc", "default", "simd-unsafe", "std"] }
+bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = [] }
+bitvec-1_1_1 = { package = "bitvec", version = "=1.1.1", default-features = false, features = ["alloc", "atomic", "default", "std"] }
+bumpalo-3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false, features = ["collections", "default"] }
+bytes-1_12_1 = { package = "bytes", version = "=1.12.1", default-features = false, features = ["default", "std"] }
+caseless-0_2_2 = { package = "caseless", version = "=0.2.2", default-features = false, features = [] }
+chrono-tz-0_10_4 = { package = "chrono-tz", version = "=0.10.4", default-features = false, features = ["default", "std"] }
+chrono-0_4_45 = { package = "chrono", version = "=0.4.45", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
+console_error_panic_hook-0_1_7 = { package = "console_error_panic_hook", version = "=0.1.7", default-features = false, features = [] }
+enumset-1_1_15 = { package = "enumset", version = "=1.1.15", default-features = false, features = ["serde"] }
+futures-0_3_34 = { package = "futures", version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "default", "executor", "futures-executor", "std"] }
+fxhash-0_2_1 = { package = "fxhash", version = "=0.2.1", default-features = false, features = [] }
+getrandom-0_2_17 = { package = "getrandom", version = "=0.2.17", default-features = false, features = ["js", "js-sys", "wasm-bindgen"] }
+handlebars-6_4_4 = { package = "handlebars", version = "=6.4.4", default-features = false, features = ["default"] }
+highway-1_3_0 = { package = "highway", version = "=1.3.0", default-features = false, features = ["default", "std"] }
+humantime-serde-1_1_1 = { package = "humantime-serde", version = "=1.1.1", default-features = false, features = [] }
+iri-string-0_7_14 = { package = "iri-string", version = "=0.7.14", default-features = false, features = ["alloc", "default", "std"] }
+itertools-0_15_0 = { package = "itertools", version = "=0.15.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
+lazy_static-1_5_1 = { package = "lazy_static", version = "=1.5.1", default-features = false, features = [] }
+memchr-2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
+pathfinding-4_16_0 = { package = "pathfinding", version = "=4.16.0", default-features = false, features = [] }
+pbjson-types-0_9_0 = { package = "pbjson-types", version = "=0.9.0", default-features = false, features = [] }
+pbjson-0_9_0 = { package = "pbjson", version = "=0.9.0", default-features = false, features = [] }
+percent-encoding-2_3_2 = { package = "percent-encoding", version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
+prost-0_14_4 = { package = "prost", version = "=0.14.4", default-features = false, features = ["default", "derive", "std"] }
+regex-1_13_1 = { package = "regex", version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
+rkyv-0_8_18 = { package = "rkyv", version = "=0.8.18", default-features = false, features = ["alloc", "bytecheck", "default", "std"] }
+schemars-1_2_3 = { package = "schemars", version = "=1.2.3", default-features = false, features = ["chrono04", "default", "derive", "schemars_derive", "std"] }
+serde-wasm-bindgen-0_6_5 = { package = "serde-wasm-bindgen", version = "=0.6.5", default-features = false, features = [] }
+serde-1_0_229 = { package = "serde", version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "serde_derive", "std"] }
+serde_json-1_0_154 = { package = "serde_json", version = "=1.0.154", default-features = false, features = ["alloc", "default", "float_roundtrip", "raw_value", "std"] }
+sha2-0_10_9 = { package = "sha2", version = "=0.10.9", default-features = false, features = ["default", "std"] }
+strsim-0_11_1 = { package = "strsim", version = "=0.11.1", default-features = false, features = [] }
+strum-0_27_2 = { package = "strum", version = "=0.27.2", default-features = false, features = ["default", "derive", "std", "strum_macros"] }
+superslice-1_0_0 = { package = "superslice", version = "=1.0.0", default-features = false, features = [] }
+tempfile-3_27_0 = { package = "tempfile", version = "=3.27.0", default-features = false, features = ["default", "getrandom"] }
+thiserror-2_0_21 = { package = "thiserror", version = "=2.0.21", default-features = false, features = ["default", "std"] }
+time-0_3_55 = { package = "time", version = "=0.3.55", default-features = false, features = ["alloc", "default", "formatting", "macros", "parsing", "serde", "serde-well-known", "std"] }
+tracing-0_1_44 = { package = "tracing", version = "=0.1.44", default-features = false, features = ["attributes", "default", "std", "tracing-attributes"] }
+unicode-normalization-0_1_26 = { package = "unicode-normalization", version = "=0.1.26", default-features = false, features = ["default", "std"] }
+url-2_5_8 = { package = "url", version = "=2.5.8", default-features = false, features = ["default", "serde", "std"] }
+uuid-1_29_0 = { package = "uuid", version = "=1.29.0", default-features = false, features = ["default", "serde", "std"] }
+validator-0_21_0 = { package = "validator", version = "=0.21.0", default-features = false, features = ["derive", "validator_derive"] }
+wasm-bindgen-test-0_3_80 = { package = "wasm-bindgen-test", version = "=0.3.80", default-features = false, features = ["default", "std"] }
+wasm-bindgen-0_2_130 = { package = "wasm-bindgen", version = "=0.2.130", default-features = false, features = ["default", "std"] }
+xxhash-rust-0_8_19 = { package = "xxhash-rust", version = "=0.8.19", default-features = false, features = ["xxh3"] }
+zeroize-1_9_1 = { package = "zeroize", version = "=1.9.1", default-features = false, features = ["alloc", "default"] }

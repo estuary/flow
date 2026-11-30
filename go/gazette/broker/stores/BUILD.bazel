@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "stores",
+    srcs = [
+        "active_store.go",
+        "callback_store.go",
+        "health_check.go",
+        "memory_store.go",
+        "store.go",
+        "stores.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/stores",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "stores_test",
+    srcs = [
+        "active_store_test.go",
+        "health_check_test.go",
+        "stores_test.go",
+    ],
+    embed = [":stores"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "@com_github_stretchr_testify//require",
+    ],
+)

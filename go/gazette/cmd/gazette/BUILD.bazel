@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "gazette_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/estuary/flow/go/gazette/cmd/gazette",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/auth",
+        "//go/gazette/broker",
+        "//go/gazette/broker/fragment",
+        "//go/gazette/broker/http_gateway",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/stores",
+        "//go/gazette/broker/stores/azure",
+        "//go/gazette/broker/stores/fs",
+        "//go/gazette/broker/stores/gcs",
+        "//go/gazette/broker/stores/s3",
+        "//go/gazette/mainboilerplate",
+        "//go/gazette/server",
+        "//go/gazette/task",
+        "@com_github_gogo_gateway//:gateway",
+        "@com_github_grpc_ecosystem_grpc_gateway//runtime",
+        "@com_github_jessevdk_go_flags//:go-flags",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_binary(
+    name = "gazette",
+    embed = [":gazette_lib"],
+    visibility = ["//visibility:public"],
+)

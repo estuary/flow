@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "flowctl-go_lib",
+    srcs = [
+        "cmd-api-activate.go",
+        "cmd-api-build.go",
+        "cmd-api-delete.go",
+        "cmd-journals-split.go",
+        "cmd-shards-split.go",
+        "main.go",
+    ],
+    importpath = "github.com/estuary/flow/go/flowctl-go",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//go/bindings",
+        "//go/flow",
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/cmd/gazctl/gazctlcmd",
+        "//go/gazette/consumer",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/mainboilerplate",
+        "//go/labels",
+        "//go/protocols/catalog",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "//go/runtime",
+        "@com_github_fatih_color//:color",
+        "@com_github_jessevdk_go_flags//:go-flags",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_binary(
+    name = "flowctl-go",
+    embed = [":flowctl-go_lib"],
+    visibility = ["//visibility:public"],
+)

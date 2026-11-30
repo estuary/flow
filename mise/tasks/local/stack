@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start a local stack (control plane and '<stack>-cluster' data plane)"
-#MISE depends=["build:connector-init", "build:rocksdb", "local:control-plane"]
+#MISE depends=["local:control-plane"]
 #USAGE flag "--dekaf" help="Also start Dekaf for the default data plane"
 
 source "$(dirname "$0")/lib.sh"
@@ -35,8 +35,11 @@ psql "${DBURL}" -c "
     SET spec = jsonb_set(spec::jsonb, '{data_planes}', '[\"ops/dp/public/${DP_NAME}\"]'::jsonb)::json
     WHERE catalog_prefix = 'ops.us-central1.v1/';"
 
+# The control-plane prerequisite already built this checkout's stack binaries.
+# Nested mise runs still prepare their other service dependencies.
 # shellcheck disable=SC2086 # DEKAF_FLAG is intentionally word-split (empty or --dekaf).
-mise run local:data-plane "${DP_NAME}" "${FLOW_PLANE_BASE}" --num-brokers 4 --num-reactors 1 --link ${DEKAF_FLAG}
+MISE_TASK_SKIP="${MISE_TASK_SKIP:+${MISE_TASK_SKIP},}build:bazel-stack" \
+    mise run local:data-plane "${DP_NAME}" "${FLOW_PLANE_BASE}" --num-brokers 4 --num-reactors 1 --link ${DEKAF_FLAG}
 
 # Publish the bundled local-view ops catalog to the control plane. The bundle
 # bakes the classic bigtable emulator endpoint (172.17.0.1:8086); rewrite the
@@ -82,9 +85,6 @@ commit;
 EOF
 
 echo ""
-# Don't claim the stack is up until it actually serves. The units build in
-# ExecStartPre and are `Type=simple`, so systemd reports them active long
-# before they listen; on a cold checkout that gap is minutes of compiling.
 mise run local:stack-wait
 
 echo ""

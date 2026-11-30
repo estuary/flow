@@ -1,0 +1,63 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test")
+load("//tools/bazel:integration.bzl", "cargo_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_build_script(
+    name = "build_script",
+    srcs = [
+        "bazel_build.rs",
+        "build.rs",
+    ],
+    rustc_flags = ["-Dwarnings"],
+    build_script_env = {"CXXFLAGS": "-std=c++20"},
+    crate_root = "bazel_build.rs",
+    data = glob(["src/ffi/**"]) + ["Cargo.toml"],
+    edition = "2024",
+    pkg_name = "simd-doc",
+    deps = ["@crate_index//:cxx-build-1.0.205"],
+)
+
+cargo_target(
+    rust_library,
+    name = "simd-doc",
+    srcs = glob(["src/**/*.rs"]),
+    build_scripts = [":build_script"],
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ),
+    crate_name = "simd_doc",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+# The CXX bridge uses GCC's out-of-line atomic helpers on GNU AArch64.
+_CXX_LINK_FLAGS = select({
+    "@platforms//cpu:aarch64": ["-Clink-arg=-lgcc"],
+    "//conditions:default": [],
+})
+
+cargo_test(
+    name = "unit",
+    library = ":simd-doc",
+    data = glob(["src/**/snapshots/*.snap"], allow_empty = True),
+    rustc_flags = _CXX_LINK_FLAGS,
+)
+
+cargo_test(
+    name = "parser_perf",
+    compile_data = ["//crates/json:combiner_fixtures"],
+    rustc_flags = _CXX_LINK_FLAGS,
+)
+
+workspace_doc_test()

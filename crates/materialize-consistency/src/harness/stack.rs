@@ -87,8 +87,8 @@ impl Stack {
         let auth_token = var("FLOW_AUTH_TOKEN")?;
 
         let home = var("HOME")?;
-        let ca_cert =
-            std::env::var("SSL_CERT_FILE").unwrap_or_else(|_| format!("{home}/flow-local/ca.crt"));
+        let ca_cert = std::env::var("SSL_CERT_FILE")
+            .unwrap_or_else(|_| format!("{home}/flow-local/ca-bundle.crt"));
 
         let flowctl = target_dir.join("debug/flowctl");
         anyhow::ensure!(

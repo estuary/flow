@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            select job_status as \"job_status: TextJson<publications::JobStatus>\",\n            draft_id as \"draft_id: Id\",\n            pub_id as \"pub_id: Id\"\n            from publications where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "job_status: TextJson<publications::JobStatus>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "job_status"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "draft_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pub_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "publications",
+            "name": "pub_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a5e519321194a838d11ef5d9fd3d25a6ec3b4a25ccb77125e40daa89aeec9de7"
+}

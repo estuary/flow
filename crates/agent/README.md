@@ -12,6 +12,14 @@ The optional OAuth authorization service uses the flattened `oauth_server::Confi
 argument group. Set `OAUTH_ISSUER`, `OAUTH_CONSENT_URL`, and
 `OAUTH_ENCRYPTION_KEY` together; see [oauth-server](../oauth-server/README.md).
 
+## Tests
+
+Tests using `integration_tests::harness::TestHarness` reset the seeded
+Postgres database. Keep them in nextest's `serial-db-tests` group and
+`_SHARED_DB` in this crate's BUILD file. Tenant-controller SQLx tests get
+per-case databases and can share the Postgres instance. Bigtable state spans
+databases, so each writer must clear only its own row-key prefix.
+
 ## Tracing
 
 `src/telemetry.rs` exports traces over OTLP/HTTP when

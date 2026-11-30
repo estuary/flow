@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/estuary/flow/go/bindings"
+	"github.com/estuary/flow/go/bindings/testsupport"
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/brokertest"
@@ -228,4 +229,7 @@ func buildCombineFixtures(t *testing.T) []Mappable {
 	}
 }
 
-func TestMain(m *testing.M) { etcdtest.TestMainWithEtcd(m) }
+func TestMain(m *testing.M) {
+	testsupport.AddFlowBinaries()
+	etcdtest.TestMainWithEtcd(m)
+}

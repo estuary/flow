@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        update live_specs\n        set updated_at = now() - '21days'::interval\n        where catalog_name = any($1::text[]);",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d0455670ab382d5e043047f0d841a718f39143d06cf1594883339b9ea35921b"
+}

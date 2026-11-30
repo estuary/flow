@@ -1,0 +1,57 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:integration.bzl", "cargo_integration_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "dekaf",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "dekaf",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_integration_test(
+    name = "field_extraction_tests",
+    data = glob(["tests/fixtures/*.yaml", "tests/snapshots/field_extraction_tests__*.snap"]),
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":dekaf",
+    rocksdb = True,
+)
+
+workspace_harness(
+    name = "dekaf_bin_test",
+    crate_name = "dekaf",
+    crate_root = "src/main.rs",
+    rocksdb = True,
+)
+
+cargo_target(
+    rust_test,
+    name = "e2e_inventory_test",
+    crate_name = "e2e",
+    crate_root = "tests/e2e/main.rs",
+    srcs = glob(["tests/e2e/**/*.rs"]),
+    compile_data = glob(["tests/e2e/fixtures/*.yaml"]) + ["//native:libsnappy.a"],
+    rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    args = ["--list"],
+    edition = "2024",
+)

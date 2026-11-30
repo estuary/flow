@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select resolved_at from alert_history\n           where catalog_name = 'acme/team-a/stalled'\n             and alert_type = 'data_movement_stalled'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resolved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "alert_history",
+            "name": "resolved_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c9d5a7d09f956ae90e564bf15a50d402b446cca0a848d9301a7c7fff38936021"
+}

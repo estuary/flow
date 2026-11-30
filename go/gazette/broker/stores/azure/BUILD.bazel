@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "azure",
+    srcs = [
+        "account.go",
+        "ad.go",
+        "common.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/stores/azure",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/stores",
+        "//go/gazette/broker/stores/common",
+        "@com_github_azure_azure_pipeline_go//pipeline",
+        "@com_github_azure_azure_sdk_for_go_sdk_azcore//policy",
+        "@com_github_azure_azure_sdk_for_go_sdk_azcore//to",
+        "@com_github_azure_azure_sdk_for_go_sdk_azidentity//:azidentity",
+        "@com_github_azure_azure_sdk_for_go_sdk_storage_azblob//sas",
+        "@com_github_azure_azure_sdk_for_go_sdk_storage_azblob//service",
+        "@com_github_azure_azure_storage_blob_go//azblob",
+        "@com_github_gorilla_schema//:schema",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "azure_test",
+    srcs = ["store_test.go"],
+    embed = [":azure"],
+    deps = [
+        "@com_github_azure_azure_storage_blob_go//azblob",
+        "@com_github_stretchr_testify//require",
+    ],
+)

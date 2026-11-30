@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into user_grants (user_id, object_role, capability, bundles)\n        values ($1, 'cats/', 'none', '{viewer}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e57502b10a09467a37a43700f81127d84594fd471ac571f7739e27b778e0c20"
+}

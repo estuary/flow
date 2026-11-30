@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select wake_at as \"wake: DateTime<Utc>\"\n            from internal.tasks\n            where task_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wake: DateTime<Utc>",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "internal.tasks",
+            "name": "wake_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ee93b1f97c4e163047abba0a5b3de205b1bd455411ea22b7b2a3353e3236150c"
+}

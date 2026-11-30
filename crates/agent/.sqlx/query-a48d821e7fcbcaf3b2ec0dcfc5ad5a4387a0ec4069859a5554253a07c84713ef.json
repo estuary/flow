@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update shard_failures set\n        ts = ts - $2::interval,\n        flow_document = jsonb_set(\n          flow_document::jsonb, '{ts}',\n          to_jsonb((flow_document->>'ts')::timestamptz - $2::interval)\n        )\n        where catalog_name = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Interval"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a48d821e7fcbcaf3b2ec0dcfc5ad5a4387a0ec4069859a5554253a07c84713ef"
+}
