@@ -1,0 +1,20 @@
+---
+source: crates/flowctl/src/collection/mod.rs
+expression: rows
+---
+[
+  [
+    "acmeCo/widgets/0011223344556677/pivot=00",
+    "1024",
+    "3.00 KiB",
+    "gs://a-bucket/collection-data/acmeCo/widgets/0011223344556677/pivot=00/utc_date=2023-11-14/utc_hour=22",
+    "2023-11-14T22:13:20Z"
+  ],
+  [
+    "acmeCo/widgets/0011223344556677/pivot=00",
+    "1024",
+    "3.00 KiB",
+    "s3://a-bucket/collection-data/acmeCo/widgets/0011223344556677/pivot=00/utc_date=2023-11-14/utc_hour=22",
+    "2023-11-14T22:13:20Z"
+  ]
+]
