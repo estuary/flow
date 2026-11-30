@@ -34,7 +34,8 @@ Anything this crate sends is treated like connector output.
 - `serve` writes its own task-relevant events as `Log`s, filtered by
   `start.log_level`. They're ordered relative to the responses it forwards.
 - Every log precedes the stream's EOF or terminal status. A failed exit's
-  terminal status carries the connector's last log.
+  terminal status carries the connector's last log, with its middle cut out
+  if it's too long (`rpc::bound_log`).
 
 `serve` sets the connector's `LOG_LEVEL` and `LOG_FORMAT` from `start`. It
 checks the protocol version of the Spec it returns in `Started`.

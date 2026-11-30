@@ -321,26 +321,35 @@ fn map_status<E: Into<anyhow::Error>>(message: &'static str, err: E) -> Status {
 /// So the trailer must fit a single 16 KiB frame. The message rides in
 /// percent-encoded `grpc-message` (up to 3x) and again in base64
 /// `last-log-bin` (4/3x, plus the Log's other fields), so the worst case is
-/// ~4.4x this bound: 2 KiB raw stays under 9 KiB encoded, with room to spare
+/// ~4.4x this bound: 1.5 KiB raw stays under 7 KiB encoded, with room to spare
 /// for the Log's shard, timestamp, and remaining fields.
 ///
 /// `runtime-next` bounds the statuses *it* formats for the same reason; see
 /// `runtime_next::MAX_STATUS_MESSAGE_LEN`.
-const MAX_TERMINAL_LOG_LEN: usize = 2048;
+///
+/// It's also 512 under Gazette's `MAX_ETCD_ERR_LEN` (2,048 characters). The
+/// runtime adds context to the front of this message. Gazette then cuts the
+/// result to 2,048 characters and stores it in etcd, where the UI reads it.
+/// The 512 leaves room for that context, so the end of the message survives.
+const MAX_TERMINAL_LOG_LEN: usize = 1536;
+
+/// Bytes at the end of a too-long terminal log that [`bound_log`] keeps.
+/// It fits an exception line and its message.
+const TERMINAL_LOG_TAIL_LEN: usize = 768;
 
 /// Truncate `log` so that it fits a single HTTP/2 frame once encoded into a
 /// gRPC status trailer. See [`MAX_TERMINAL_LOG_LEN`].
 fn bound_log(log: &mut ops::Log) {
-    const SUFFIX: &str = "… [truncated]";
+    const MARKER: &str = " … [truncated] … ";
 
     if log.message.len() > MAX_TERMINAL_LOG_LEN {
-        // Reserve room for SUFFIX and back off to a UTF-8 char boundary.
-        let mut end = MAX_TERMINAL_LOG_LEN - SUFFIX.len();
-        while !log.message.is_char_boundary(end) {
-            end -= 1;
-        }
-        log.message.truncate(end);
-        log.message.push_str(SUFFIX);
+        let head = log
+            .message
+            .floor_char_boundary(MAX_TERMINAL_LOG_LEN - MARKER.len() - TERMINAL_LOG_TAIL_LEN);
+        let tail = log
+            .message
+            .ceil_char_boundary(log.message.len() - TERMINAL_LOG_TAIL_LEN);
+        log.message.replace_range(head..tail, MARKER);
     }
 
     // Structured fields are arbitrary connector-supplied JSON and are not
@@ -723,11 +732,11 @@ mod test {
 
     #[test]
     fn test_bound_log() {
-        // Multi-byte characters straddle the truncation point, and structured
-        // fields blow the budget on their own.
+        // Both cuts land inside a 2-byte "π", and the structured fields are
+        // too big on their own.
         let mut log = ops::Log {
             level: ops::LogLevel::Error as i32,
-            message: "π".repeat(MAX_TERMINAL_LOG_LEN),
+            message: "π".repeat(MAX_TERMINAL_LOG_LEN) + "x",
             fields_json_map: [(
                 "detail".to_string(),
                 format!("\"{}\"", "x".repeat(MAX_TERMINAL_LOG_LEN)).into(),
@@ -740,7 +749,9 @@ mod test {
         bound_log(&mut log);
 
         assert!(log.message.len() <= MAX_TERMINAL_LOG_LEN);
-        assert!(log.message.ends_with("… [truncated]"));
+        assert!(log.message.starts_with("ππ"));
+        assert!(log.message.contains("ππ … [truncated] … ππ"));
+        assert!(log.message.ends_with("ππx"));
         assert_eq!(
             log.fields_json_map.keys().collect::<Vec<_>>(),
             vec!["fieldsElided"]
@@ -756,6 +767,68 @@ mod test {
         let expect = log.clone();
         bound_log(&mut log);
         assert_eq!(log, expect);
+    }
+
+    #[test]
+    fn test_bound_log_keeps_traceback_exception() {
+        let frames: String = (0..40)
+            .map(|i| {
+                format!("  File \"/opt/workspace/acmeCo/frame_{i:02}.py\", line {i}, in call\n    next_frame()\n")
+            })
+            .collect();
+        let mut log = ops::Log {
+            message: format!(
+                "Traceback (most recent call last):\n{frames}\
+                 estuary_cdk.http.HTTPError: Encountered HTTP error status 400 which cannot be retried.\n\
+                 URL: https://example.com/oauth/token\n\
+                 Response:\n\
+                 {{\"error\": \"invalid_grant\"}}"
+            ),
+            ..Default::default()
+        };
+        bound_log(&mut log);
+
+        insta::assert_snapshot!(log.message, @r#"
+        Traceback (most recent call last):
+          File "/opt/workspace/acmeCo/frame_00.py", line 0, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_01.py", line 1, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_02.py", line 2, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_03.py", line 3, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_04.py", line 4, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_05.py", line 5, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_06.py", line 6, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_07.py", line 7, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_08.py", line 8, in call
+            next_frame()
+          File "/opt/worksp … [truncated] … kspace/acmeCo/frame_32.py", line 32, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_33.py", line 33, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_34.py", line 34, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_35.py", line 35, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_36.py", line 36, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_37.py", line 37, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_38.py", line 38, in call
+            next_frame()
+          File "/opt/workspace/acmeCo/frame_39.py", line 39, in call
+            next_frame()
+        estuary_cdk.http.HTTPError: Encountered HTTP error status 400 which cannot be retried.
+        URL: https://example.com/oauth/token
+        Response:
+        {"error": "invalid_grant"}
+        "#);
     }
 
     #[test]
@@ -815,7 +888,8 @@ mod test {
             panic!("expected a single terminal error, got {responses:?}");
         };
         assert!(status.message().starts_with("a failed walrus appears"));
-        assert!(status.message().ends_with("… [truncated]"));
+        assert!(status.message().contains(" … [truncated] … "));
+        assert!(status.message().ends_with("a failed walrus appears"));
         assert!(status.message().len() <= MAX_TERMINAL_LOG_LEN);
 
         let metadata = status
