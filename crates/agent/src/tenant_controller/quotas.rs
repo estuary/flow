@@ -15,7 +15,7 @@ pub async fn update_quotas(
     status: &mut QuotaUpdateStatus,
     pool: &sqlx::PgPool,
     tenant: &Tenant,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Outcome> {
     if let Some(next_retry) = status.task_status.next_retry {
@@ -54,7 +54,7 @@ async fn do_update_quotas(
     status: &mut QuotaUpdateStatus,
     pool: &sqlx::PgPool,
     tenant: &Tenant,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
 ) -> anyhow::Result<()> {
     if status.updated_quotas {
         return Ok(());

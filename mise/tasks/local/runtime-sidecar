@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start runtime-v2 sidecar for a local data plane via systemd (for this stack)"
-#MISE depends=["local:tls-cert"]
+#MISE depends=["build:bazel-stack", "local:tls-cert"]
 #USAGE arg "<data_plane>" help="Name of the data plane"
 #USAGE arg "<base_port>" help="Base port block for the data plane"
 
@@ -38,7 +38,7 @@ LISTEN_PORT=${SIDECAR_PORT}
 NO_COLOR=1
 PEER_ENDPOINT=https://reactor-${DATA_PLANE}.flow.localhost:${SIDECAR_PORT}
 RUST_LOG=info
-SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
+SSL_CERT_FILE=${FLOW_LOCAL}/ca-bundle.crt
 EOF
 } > "${FLOW_ENV_DIR}/runtime-sidecar-${DATA_PLANE}.env"
 

@@ -88,7 +88,7 @@ envelope only, and defer to the SDL for types.
 After adding / modifying SQL queries, regenerate the checked-in sqlx query cache so that offline compilation works:
 
 ```bash
-cargo sqlx prepare --workspace
+mise run build:sqlx-prepare
 ```
 
 ### Formatting
@@ -99,14 +99,15 @@ cargo fmt -p control-plane-api
 
 ### Running tests
 
-Run tests with a single thread to avoid concurrent database migration conflicts:
+Run with this checkout's Supabase and Bigtable fixtures. SQLx migrates a
+separate database per test, and emulator writers use per-test key prefixes.
 
 ```bash
-cargo test -p control-plane-api -- --test-threads=1
+mise exec -- cargo nextest run -p control-plane-api
 ```
 
 Tests use `insta` for snapshot testing. To automatically accept updated snapshots (you'll need to run this if you've changed the output of any of the gql operations):
 
 ```bash
-INSTA_UPDATE=always cargo test -p control-plane-api -- --test-threads=1
+INSTA_UPDATE=always mise exec -- cargo nextest run -p control-plane-api
 ```

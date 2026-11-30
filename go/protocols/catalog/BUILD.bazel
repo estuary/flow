@@ -1,0 +1,12 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "catalog",
+    srcs = ["build_load.go"],
+    importpath = "github.com/estuary/flow/go/protocols/catalog",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/protocols/flow",
+        "@com_github_mattn_go_sqlite3//:go-sqlite3",
+    ],
+)

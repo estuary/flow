@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                draft_id as \"draft_id: Id\",\n                job_status as \"job_status: TextJson<discovers::JobStatus>\"\n            from discovers\n            where id = $1;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "draft_id: Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "discovers",
+            "name": "draft_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_status: TextJson<discovers::JobStatus>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discovers",
+            "name": "job_status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "449e69aed6f009699ff9ca3453780af73252c48e65dcc320e0c16c248b795183"
+}

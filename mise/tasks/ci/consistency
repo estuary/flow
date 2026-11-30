@@ -130,7 +130,7 @@ fi
 
 purge_orphan_gazette_items
 
-export SSL_CERT_FILE="${FLOW_LOCAL}/ca.crt"
+export SSL_CERT_FILE="${FLOW_LOCAL}/ca-bundle.crt"
 
 if [ "${DEBUG}" = "true" ]; then
     export RUST_LOG="materialize_consistency=debug"

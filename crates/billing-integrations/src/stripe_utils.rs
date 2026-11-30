@@ -3,12 +3,19 @@ use num_format::{Locale, ToFormattedString};
 use std::ops::{Deref, DerefMut};
 
 #[derive(Clone, Debug)]
-pub struct Invoice(stripe::Invoice, InvoiceMetadata);
+pub struct Invoice(stripe_shared::Invoice, InvoiceMetadata);
 
 impl Invoice {
     /// Keep the database bill identity alongside live Stripe state.
-    pub fn with_metadata(invoice: stripe::Invoice, metadata: InvoiceMetadata) -> Self {
-        Self(invoice, metadata)
+    pub fn with_metadata(
+        invoice: stripe_shared::Invoice,
+        metadata: InvoiceMetadata,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            invoice.id.is_some(),
+            "expected a persisted Stripe invoice with an ID"
+        );
+        Ok(Self(invoice, metadata))
     }
 
     pub fn metadata(&self) -> &InvoiceMetadata {
@@ -17,7 +24,7 @@ impl Invoice {
 }
 
 impl Deref for Invoice {
-    type Target = stripe::Invoice;
+    type Target = stripe_shared::Invoice;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -35,10 +42,10 @@ impl Invoice {
         self.1.tenant.clone()
     }
     pub fn amount(&self) -> f64 {
-        self.0.amount_due.unwrap_or(0) as f64 / 100.0
+        self.0.amount_due as f64 / 100.0
     }
-    pub fn id(&self) -> &stripe::InvoiceId {
-        &self.0.id
+    pub fn id(&self) -> &stripe_shared::InvoiceId {
+        self.0.id.as_ref().expect("persisted invoice has an ID")
     }
     pub fn has_cc(&self) -> bool {
         self.customer()
@@ -46,19 +53,10 @@ impl Invoice {
             .and_then(|s| s.default_payment_method.as_ref())
             .is_some()
     }
-    pub fn collection_method(&self) -> anyhow::Result<stripe::CollectionMethod> {
-        self.0.collection_method.clone().ok_or_else(|| {
-            anyhow::anyhow!(
-                "Invoice {} (customer {}) is missing collection_method",
-                self.0.id,
-                self.customer().map(|c| c.id.clone()).unwrap_or_default()
-            )
-        })
-    }
-    pub fn customer(&self) -> Option<&stripe::Customer> {
+    pub fn customer(&self) -> Option<&stripe_shared::Customer> {
         self.0.customer.as_ref()?.as_object()
     }
-    pub fn status(&self) -> Option<stripe::InvoiceStatus> {
+    pub fn status(&self) -> Option<stripe_shared::InvoiceStatus> {
         self.0.status.clone()
     }
 
@@ -78,10 +76,7 @@ impl Invoice {
             comfy_table::Cell::new(formatted_amount),
             comfy_table::Cell::new(self.id()),
             comfy_table::Cell::new(if self.has_cc() { "yes" } else { "no" }),
-            comfy_table::Cell::new(
-                self.collection_method()
-                    .map_or("<missing>".to_string(), |cm| format!("{}", cm)),
-            ),
+            comfy_table::Cell::new(self.0.collection_method.as_str()),
             comfy_table::Cell::new(
                 self.status()
                     .map_or("<missing>".to_string(), |cm| format!("{}", cm)),

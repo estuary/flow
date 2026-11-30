@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update internal.tasks\n            set wake_at = '0001-01-01T00:00:00Z'::timestamptz\n            where task_id = $1::flowid\n            returning 1 as \"must_exist: bool\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "must_exist: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ff4533cc3c3fb5f5d094c93c88fce61baaad3eb3b4387c1e7fc0b7047f4079b7"
+}

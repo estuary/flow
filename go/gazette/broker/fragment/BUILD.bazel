@@ -1,0 +1,53 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "fragment",
+    srcs = [
+        "cover_set.go",
+        "doc.go",
+        "fragment.go",
+        "index.go",
+        "persister.go",
+        "spool.go",
+        "spool_unix.go",
+        "spool_win.go",
+        "stores.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/fragment",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/broker/codecs",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/stores",
+        "//go/gazette/keyspace",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@org_golang_x_net//trace",
+    ],
+)
+
+go_test(
+    name = "fragment_test",
+    srcs = [
+        "cover_set_test.go",
+        "index_test.go",
+        "persister_test.go",
+        "spool_test.go",
+        "stores_test.go",
+    ],
+    embed = [":fragment"],
+    deps = [
+        "//go/gazette/allocator",
+        "//go/gazette/broker/codecs",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/stores",
+        "//go/gazette/etcdtest",
+        "//go/gazette/keyspace",
+        "@com_github_stretchr_testify//require",
+        "@io_etcd_go_etcd_api_v3//mvccpb",
+    ],
+)

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into alert_data_processing (catalog_name, evaluation_interval)\n           values\n             ('acme/legacy', '2 hours'::interval),\n             ('acme/team-a/alert-disabled', '2 hours'::interval)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e3c25e655cad5f2b2d079bb2a450d3c841b6aac32b32e5f10ff4aee5da0e7140"
+}

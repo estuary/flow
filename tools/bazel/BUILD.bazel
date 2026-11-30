@@ -1,0 +1,63 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//:stack.bzl", "stack_binaries")
+load("@rules_go//go:def.bzl", "nogo")
+
+exports_files(["check-generator.sh", "resolve.py", "sqlx_inputs.py", "cargo_targets.bzl", "format_targets.bzl", "sqlx_inputs.bzl"])
+
+exports_files(["run-libtest.sh", "run-integration.sh", "run-db-tests.sh", "catalog-bin/docker", "format-test.sh", "catalog-test.sh", "flow-schema-test.sh", "with-bigtable.sh", "with-postgres.sh"])
+
+config_setting(
+    name = "go_ci_vet",
+    visibility = ["//visibility:public"],
+    define_values = {"flow_go_vet": "1"},
+)
+
+alias(
+    name = "ci_nogo",
+    actual = select({
+        ":go_ci_vet": ":go_test_vet",
+        "//conditions:default": "@rules_go//:default_nogo",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# Match cmd/go/internal/test.defaultVetFlags in the pinned Go SDK.
+nogo(
+    name = "go_test_vet",
+    deps = ["@org_golang_x_tools//go/analysis/passes/" + analyzer for analyzer in [
+        "atomic",
+        "bools",
+        "buildtag",
+        "directive",
+        "errorsas",
+        "ifaceassert",
+        "nilfunc",
+        "printf",
+        "slog",
+        "stringintconv",
+        "tests",
+    ]],
+)
+
+stack_binaries(
+    name = "catalog_tools",
+    visibility = ["//visibility:public"],
+    binaries = ["//crates/flowctl", "//musl:connector-init"],
+)
+
+
+rust_binary(
+    name = "check_sqlx",
+    rustc_flags = ["-Dwarnings"],
+    testonly = True,
+    srcs = ["check_sqlx.rs"],
+    edition = "2024",
+    deps = [
+        "@crate_index//:anyhow-1.0.104",
+        "@crate_index//:serde_json-1.0.154",
+        "@crate_index//:sha2-0.10.9",
+        "@crate_index//:sqlx-0.9.0",
+        "@crate_index//:tokio-1.54.1",
+    ],
+    visibility = ["//:__pkg__"],
+)

@@ -1,0 +1,95 @@
+load("//tools/bazel:cargo.bzl", "cargo_database_unit_test", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "agent_lib",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ),
+    crate_name = "agent",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "CARGO_PKG_NAME": "agent",
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "agent",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + ["//native:libsnappy.a"],
+    crate_name = "agent",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_env = {
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+# TestHarness clears tables in the seeded database. Match serial-db-tests in nextest.
+_SHARED_DB = ["integration_tests::", "discovers::test::test_prepare_discover"]
+
+# SQLx creates a database for each of these cases.
+_PRIVATE_DB = [
+    "tenant_controller::alerts::tests::card_state_and_plan_decide_alerts",
+    "tenant_controller::billing_contact::tests::",
+    "tenant_controller::free_trial::tests::starts_trials_of_tenants_exceeding_the_free_tier",
+    "tenant_controller::quotas::tests::",
+    "tenant_controller::tests::",
+]
+
+cargo_database_unit_test(
+    name = "unit_db_test",
+    crate = ":agent_lib",
+    filters = _PRIVATE_DB,
+    serial_filters = _SHARED_DB,
+    workers = 8,
+)
+
+sh_test(
+    name = "unit_local_test",
+    srcs = ["//tools/bazel:run-libtest.sh"],
+    args = ["$(rootpath :unit_harness)"] + ["--skip=" + pattern for pattern in _SHARED_DB + _PRIVATE_DB],
+    data = [":unit_harness"] + glob(["src/**/snapshots/**"]),
+    env = {"CARGO_MANIFEST_DIR": "crates/agent", "INSTA_WORKSPACE_ROOT": ".", "INSTA_UPDATE": "no"},
+    shard_count = 4,
+)
+
+test_suite(
+    name = "unit_test",
+    tests = [":unit_db_test", ":unit_local_test"],
+)
+
+filegroup(name = "test_queries", srcs = glob([".sqlx/query-*.json"], allow_empty = True))
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "agent_bin_test",
+    crate_name = "agent",
+    crate_root = "src/main.rs",
+    rocksdb = True,
+)

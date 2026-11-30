@@ -543,16 +543,7 @@ impl TestHarness {
     /// Setup a new tenant with the given name, and return the id of the user
     /// who has `admin` capabilities to it, using shared tenant provisioning
     /// with test storage mappings.
-    ///
-    /// Clears its catalog stats because the emulator outlives each test.
     pub async fn setup_tenant(&self, tenant: &str) -> sqlx::types::Uuid {
-        catalog_stats::test_util::delete_rows_with_prefix(
-            &self.catalog_stats,
-            &format!("{tenant}/"),
-        )
-        .await
-        .expect("failed to clear tenant catalog stats");
-
         let email = format!("{tenant}@{}.test", self.test_name.replace(' ', "-"));
         let meta = serde_json::json!({
             "picture": format!("http://{tenant}.test/avatar"),

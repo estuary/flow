@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            with source_image as (\n                insert into connectors (external_url, image_name, title, short_description, logo_url, recommended)\n                values ('http://test.test/', 'source/test', '{\"en-US\": \"test\"}', '{\"en-US\": \"test\"}', '{\"en-US\": \"http://test.test/\"}', false)\n                on conflict(image_name) do update set title = excluded.title\n                returning id\n            ),\n            materialize_image as (\n                insert into connectors (external_url, image_name, title, short_description, logo_url, recommended)\n                values ('http://test.test/', 'materialize/test', '{\"en-US\": \"test\"}', '{\"en-US\": \"test\"}', '{\"en-US\": \"http://test.test/\"}', false)\n                on conflict(image_name) do update set title = excluded.title\n                returning id\n            ),\n            source_tag as (\n                insert into connector_tags (\n                    connector_id,\n                    image_tag,\n                    protocol,\n                    documentation_url,\n                    endpoint_spec_schema,\n                    resource_spec_schema,\n                    resource_path_pointers,\n                    job_status\n                ) values (\n                    (select id from source_image),\n                    ':test',\n                    'capture',\n                    'http://test.test/',\n                    '{\"type\": \"object\"}',\n                    '{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\", \"x-collection-name\": true}}}',\n                    '{/id}',\n                    '{\"type\": \"success\"}'\n                ) on conflict do nothing\n            ),\n            materialize_tag as (\n                insert into connector_tags (\n                    connector_id,\n                    image_tag,\n                    protocol,\n                    documentation_url,\n                    endpoint_spec_schema,\n                    resource_spec_schema,\n                    resource_path_pointers,\n                    job_status\n                ) values (\n                    (select id from materialize_image),\n                    ':test',\n                    'materialization',\n                    'http://test.test/',\n                    '{\"type\": \"object\"}',\n                    '{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\", \"x-collection-name\": true}, \"schema\": {\"type\": \"string\", \"x-schema-name\": true}, \"delta\": {\"type\": \"boolean\", \"x-delta-updates\": true}}}',\n                    '{/id}',\n                    '{\"type\": \"success\"}'\n                ) on conflict do nothing\n            ),\n            materialize_tag_no_annotations as (\n                insert into connector_tags (\n                    connector_id,\n                    image_tag,\n                    protocol,\n                    documentation_url,\n                    endpoint_spec_schema,\n                    resource_spec_schema,\n                    resource_path_pointers,\n                    job_status\n                ) values (\n                    (select id from materialize_image),\n                    ':test-no-annotation',\n                    'materialization',\n                    'http://test.test/',\n                    '{\"type\": \"object\"}',\n                    '{\"type\": \"object\", \"properties\": {\"id\": {\"type\": \"string\", \"x-collection-name\": true}, \"schema\": {\"type\": \"string\"}, \"delta\": {\"type\": \"boolean\"}}}',\n                    '{/id}',\n                    '{\"type\": \"success\"}'\n                ) on conflict do nothing\n            ),\n            add_alert_tasks as (\n                insert into internal.tasks (task_type, wake_at) values (10, now()), (11, now())\n            )\n            select 1 as \"something: bool\";\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "something: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "88b07bc323aa3fbf77a1d3471e58e4162bc2dae8a47a8dffc2b7f8e40b27d1c7"
+}

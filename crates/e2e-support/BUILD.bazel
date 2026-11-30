@@ -1,0 +1,31 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:integration.bzl", "cargo_integration_test")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "e2e-support",
+    testonly = True,
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    crate_name = "e2e_support",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+)
+
+cargo_integration_test(
+    name = "hello_world",
+    data = glob(["tests/hello.flow.yaml", "tests/snapshots/*.snap"]),
+    fixture = "broker",
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":e2e-support",
+)

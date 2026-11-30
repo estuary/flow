@@ -1,0 +1,245 @@
+module(name = "flow")
+
+bazel_dep(name = "rules_go", version = "0.65.0")
+bazel_dep(name = "rules_cc", version = "0.2.17")
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+go_sdk.download(version = "1.26.11")
+go_sdk.nogo(nogo = "//tools/bazel:ci_nogo")
+
+bazel_dep(name = "gazelle", version = "0.54.0")
+
+go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+go_deps.from_file(go_mod = "//:go.mod")
+go_deps.module(
+    path = "golang.org/x/tools",
+    sum = "h1:k4Xc/1Om9jwkBJBo4NVLMSARBoWtK10mx+W5BnXCeAI=",
+    version = "v0.51.0",
+)
+use_repo(go_deps, "com_github_aws_aws_sdk_go", "com_github_azure_azure_pipeline_go", "com_github_azure_azure_sdk_for_go_sdk_azcore", "com_github_azure_azure_sdk_for_go_sdk_azidentity", "com_github_azure_azure_sdk_for_go_sdk_storage_azblob", "com_github_azure_azure_storage_blob_go", "com_github_bradleyjkemp_cupaloy", "com_github_datadog_zstd", "com_github_dustin_go_humanize", "com_github_dustinkirkland_golang_petname", "com_github_evanphx_json_patch_v5", "com_github_fatih_color", "com_github_gogo_gateway", "com_github_gogo_protobuf", "com_github_golang_jwt_jwt_v5", "com_github_golang_protobuf", "com_github_golang_snappy", "com_github_google_uuid", "com_github_gorilla_schema", "com_github_grpc_ecosystem_go_grpc_prometheus", "com_github_grpc_ecosystem_grpc_gateway", "com_github_hashicorp_golang_lru", "com_github_hashicorp_golang_lru_v2", "com_github_jessevdk_go_flags", "com_github_jgraettinger_cockroach_encoding", "com_github_jgraettinger_gorocksdb", "com_github_klauspost_compress", "com_github_mattn_go_sqlite3", "com_github_minio_highwayhash", "com_github_olekukonko_tablewriter", "com_github_pkg_errors", "com_github_prometheus_client_golang", "com_github_prometheus_client_model", "com_github_sirupsen_logrus", "com_github_soheilhy_cmux", "com_github_spf13_afero", "com_github_stretchr_testify", "com_google_cloud_go_storage", "in_gopkg_check_v1", "in_gopkg_yaml_v2", "io_etcd_go_etcd_api_v3", "io_etcd_go_etcd_client_v3", "org_golang_google_api", "org_golang_google_grpc", "org_golang_google_protobuf", "org_golang_x_net", "org_golang_x_oauth2", "org_golang_x_sync", "org_golang_x_tools")
+
+go_deps.gazelle_override(
+    directives = [
+        "gazelle:go_naming_convention import",
+        "gazelle:map_kind go_library go_library @@//native:rocks.bzl",
+    ],
+    path = "github.com/jgraettinger/gorocksdb",
+)
+go_deps.gazelle_default_attributes(
+    build_file_generation = "clean",
+    directives = ["gazelle:proto disable_global"],
+)
+go_deps.gazelle_override(
+    build_file_generation = "clean",
+    directives = ["gazelle:build_tags libsqlite3"],
+    path = "github.com/mattn/go-sqlite3",
+)
+
+bazel_dep(name = "rules_rust", version = "0.75.0")
+
+# From the Rust 1.100.0 release manifest for the supported Linux toolchains.
+RUST_SHA256 = {
+    "rust-std-1.100.0-wasm32-unknown-unknown.tar.xz": "19b7954d650fc0d22767eceb76b8e03d07ce0d6a9f4234f33c32a17ee8d6d7b9",
+    "rustfmt-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "f99f80bcd169e8d7de018498d61a544315ead2060fb1e7d515f8ac82c088ef83",
+    "rustfmt-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "4c9389e4722b16499e5d47d89837ec84a4ef755f105ed2a84c038156064e01ab",
+    "cargo-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "d07ee80eb6ba3c5845c554ac88086e1ff5d63f83d99c3c09cb32504cbedd6844",
+    "cargo-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "7e29ce07d7c6e92d1826870575ba27d57fff6cb3e754aa57d99099cb88fab35d",
+    "clippy-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "941f71acaf2a181d66776b3b889b72d64a90cc405b8f6c41a4b5ac8cd99a36b1",
+    "clippy-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "0d18df3bff6c852ef8243727fed075ecb33dbf93b8ab8c138c2f45e3f270102a",
+    "llvm-tools-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "929514c642010b884575525fce876d3fb9b9eeec76cd825b79b3b917a7088fc6",
+    "llvm-tools-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "2c84cada1aef73339b1a2d101a35cd78d71072c8f6a3921bf1abb852c3f42ad3",
+    "rust-std-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "c73f62fbe5d837f9807ed9e0076575dd8d3475c79af2b30e3570d328e6713f8f",
+    "rust-std-1.100.0-aarch64-unknown-linux-musl.tar.xz": "30eceb11cecdb0f4374c6c6e9b193a195949e7ae2687840ffdd3daa637c06db2",
+    "rust-std-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "4591b6486594ded52ecd6135db95bf9355bbd3ca7a380888b141528bbcf9a5d4",
+    "rust-std-1.100.0-x86_64-unknown-linux-musl.tar.xz": "9d5211bc7b40195f9700a6f9133831832a32f50d0e2a2c0ae8af801e7656de5c",
+    "rustc-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "fcbfa5b8a0cb28f0c4edfb6dda6910ee910993db31f05258613f5cd5b851263a",
+    "rustc-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "f1d0b1dec81dab6f523cd098507763487b0d4bd7fd2c87582f154128719be03b",
+}
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    extra_target_triples = ["wasm32-unknown-unknown"],
+    rustfmt_version = "1.100.0",
+    edition = "2024",
+    sha256s = RUST_SHA256,
+    versions = ["1.100.0"],
+)
+rust.repository_set(
+    name = "flow_arm_musl",
+    edition = "2024",
+    exec_triple = "aarch64-unknown-linux-gnu",
+    sha256s = RUST_SHA256,
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+        "//musl:musl",
+    ],
+    target_triple = "aarch64-unknown-linux-musl",
+    versions = ["1.100.0"],
+)
+rust.repository_set(
+    name = "flow_x86_musl",
+    edition = "2024",
+    exec_triple = "x86_64-unknown-linux-gnu",
+    sha256s = RUST_SHA256,
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+        "//musl:musl",
+    ],
+    target_triple = "x86_64-unknown-linux-musl",
+    versions = ["1.100.0"],
+)
+use_repo(rust, "flow_arm_musl__aarch64-unknown-linux-musl__stable", "flow_x86_musl__x86_64-unknown-linux-musl__stable", "rust_toolchains")
+
+tools = use_extension("@rules_rust//rust:extensions.bzl", "rust_host_tools")
+tools.host_tools(
+    name = "flow_resolver",
+    sha256s = RUST_SHA256,
+    version = "1.100.0",
+)
+use_repo(tools, "flow_resolver")
+
+native_deps = use_repo_rule("//native:repository.bzl", "flow_native")
+
+native_deps(name = "flow_native")
+
+register_toolchains("@flow_arm_musl__aarch64-unknown-linux-musl__stable//:all", "@flow_x86_musl__x86_64-unknown-linux-musl__stable//:all")
+
+register_toolchains("@rust_toolchains//:all")
+
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "crate_index",
+    cargo_lockfile = "//grouped:Cargo.lock",
+    host_tools = "@flow_resolver",
+    isolated = False,
+    manifests = ["//grouped:Cargo.toml"],
+    supported_platform_triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+use_repo(crate, "crate_index")
+
+crate.annotation(
+    build_script_data = ["@@//native:rocks_sdk"],
+    build_script_env = {
+        "ROCKSDB_INCLUDE_DIR": "$(execpath @@//native:rocks_sdk)/include",
+        "ROCKSDB_LIB_DIR": "$(execpath @@//native:rocks_sdk)/lib",
+        "SNAPPY_LIB_DIR": "$(execpath @@//native:rocks_sdk)/lib",
+        "SNAPPY_STATIC": "1",
+    },
+    crate = "librocksdb-sys",
+    repositories = ["crate_index"],
+)
+crate.annotation(
+    build_script_data = ["@@//native:jemalloc"],
+    build_script_env = {"JEMALLOC_OVERRIDE": "$(execpath @@//native:jemalloc)"},
+    crate = "jemalloc-sys",
+    repositories = ["crate_index"],
+)
+crate.from_cargo(
+    name = "musl_index",
+    cargo_lockfile = "//musl:Cargo.lock",
+    host_tools = "@flow_resolver",
+    isolated = False,
+    manifests = ["//musl:Cargo.toml"],
+    supported_platform_triples = [
+        "aarch64-unknown-linux-musl",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-unknown-linux-gnu",
+    ],
+)
+use_repo(crate, "musl_index")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+
+crate.render_config(
+    platforms_template = "@@//musl:{triple}",
+    repositories = ["musl_index"],
+)
+crate.annotation(
+    build_script_env = {"AWS_LC_SYS_TARGET_CC": "/usr/bin/musl-gcc"},
+    crate = "aws-lc-sys",
+    repositories = ["musl_index"],
+)
+
+bazel_dep(name = "rules_shell", version = "0.6.1")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "supabase_linux_arm64",
+    build_file_content = "exports_files(['supabase'])",
+    sha256 = "4f683f9a13e83c54b0a45e7bef4b8b944d39de571bf15e1837103a9afcebb00e",
+    urls = ["https://github.com/supabase/cli/releases/download/v2.54.11/supabase_linux_arm64.tar.gz"],
+)
+
+http_archive(
+    name = "supabase_linux_amd64",
+    build_file_content = "exports_files(['supabase'])",
+    sha256 = "bfec944a8d98747546dca789efcbdb17ffbd967ac538c19daab47589cb2aced3",
+    urls = ["https://github.com/supabase/cli/releases/download/v2.54.11/supabase_linux_amd64.tar.gz"],
+)
+
+http_archive(
+    name = "etcd_linux_amd64",
+    build_file_content = "exports_files(['etcd'])",
+    sha256 = "ca9f94cdc80be66923ef571d82b128819d0f5f3aa9f01522bafd991618ee29d1",
+    strip_prefix = "etcd-v3.5.35-linux-amd64",
+    urls = ["https://github.com/etcd-io/etcd/releases/download/v3.5.35/etcd-v3.5.35-linux-amd64.tar.gz"],
+)
+
+http_archive(
+    name = "etcd_linux_arm64",
+    build_file_content = "exports_files(['etcd'])",
+    sha256 = "3abf150511a6f4c61996a77d32dfa0b47204c5e6b26c966af26d057116770ed7",
+    strip_prefix = "etcd-v3.5.35-linux-arm64",
+    urls = ["https://github.com/etcd-io/etcd/releases/download/v3.5.35/etcd-v3.5.35-linux-arm64.tar.gz"],
+)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "sops_linux_amd64",
+    downloaded_file_path = "sops",
+    executable = True,
+    sha256 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
+    urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"],
+)
+
+http_file(
+    name = "sops_linux_arm64",
+    downloaded_file_path = "sops",
+    executable = True,
+    sha256 = "53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77",
+    urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.arm64"],
+)
+
+
+crate.from_cargo(
+    name = "wasm_index",
+    cargo_lockfile = "//wasm:Cargo.lock",
+    host_tools = "@flow_resolver",
+    isolated = False,
+    manifests = ["//wasm:Cargo.toml"],
+    supported_platform_triples = ["wasm32-unknown-unknown", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"],
+)
+use_repo(crate, "wasm_index")
+
+browser_tools = use_extension("//wasm:browsers.bzl", "browser_tools")
+use_repo(
+    browser_tools,
+    "flow_bindgen_amd64",
+    "flow_bindgen_arm64",
+    "flow_chrome_amd64",
+    "flow_chrome_arm64",
+    "flow_chromedriver_amd64",
+    "flow_chromedriver_arm64",
+    "flow_firefox_amd64",
+    "flow_firefox_arm64",
+    "flow_geckodriver_amd64",
+    "flow_geckodriver_arm64",
+)

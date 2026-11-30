@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "s3",
+    srcs = ["store.go"],
+    importpath = "github.com/estuary/flow/go/gazette/broker/stores/s3",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/stores",
+        "//go/gazette/broker/stores/common",
+        "@com_github_aws_aws_sdk_go//aws",
+        "@com_github_aws_aws_sdk_go//aws/awserr",
+        "@com_github_aws_aws_sdk_go//aws/session",
+        "@com_github_aws_aws_sdk_go//service/s3",
+        "@com_github_gorilla_schema//:schema",
+        "@com_github_sirupsen_logrus//:logrus",
+    ],
+)
+
+go_test(
+    name = "s3_test",
+    srcs = ["store_test.go"],
+    embed = [":s3"],
+    deps = [
+        "@com_github_aws_aws_sdk_go//aws/awserr",
+        "@com_github_aws_aws_sdk_go//service/s3",
+        "@com_github_stretchr_testify//require",
+    ],
+)

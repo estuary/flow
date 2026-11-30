@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "http_gateway",
+    srcs = ["http_gateway.go"],
+    importpath = "github.com/estuary/flow/go/gazette/broker/http_gateway",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "@com_github_gogo_protobuf//proto",
+        "@com_github_gorilla_schema//:schema",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@org_golang_google_grpc//metadata",
+    ],
+)
+
+go_test(
+    name = "http_gateway_test",
+    srcs = ["http_gateway_test.go"],
+    embed = [":http_gateway"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/teststub",
+        "@in_gopkg_check_v1//:check_v1",
+    ],
+)

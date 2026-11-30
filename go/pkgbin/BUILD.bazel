@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "pkgbin",
+    srcs = ["exec.go"],
+    importpath = "github.com/estuary/flow/go/pkgbin",
+    visibility = ["//visibility:public"],
+    deps = ["@com_github_sirupsen_logrus//:logrus"],
+)

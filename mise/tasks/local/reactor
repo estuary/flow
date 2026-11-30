@@ -2,6 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start flow reactor via systemd (for this stack)"
+#MISE depends=["build:bazel-stack"]
 #USAGE arg "<data_plane>" help="Name of the data plane"
 #USAGE arg "<base_port>" help="Base port for reactor(s)"
 #USAGE arg "<broker_port>" help="Seed port to discover broker cluster"
@@ -80,7 +81,7 @@ FLOW_NETWORK=${FLOW_NETWORK}
 FLOW_PORT_DASHBOARD=${FLOW_PORT_DASHBOARD}
 FLOW_SIDECAR_PORT=${SIDECAR_PORT}
 LOG_LEVEL=info
-SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
+SSL_CERT_FILE=${FLOW_LOCAL}/ca-bundle.crt
 
 # Test (non-production) key for local development.
 # This matches KMS_KEY in the control-plane development task.

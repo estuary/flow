@@ -1,0 +1,122 @@
+load("//tools/bazel:cargo.bzl", "cargo_database_unit_test", "cargo_target", "workspace_doc_test")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "Cargo.toml",
+    "control-plane-api.graphql",
+])
+
+cargo_target(
+    rust_library,
+    name = "control-plane-api",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [
+        "//:ops-catalog/data-plane-template.bundle.json",
+        "//:ops-catalog/reporting-L2-template.bundle.json",
+    ],
+    crate_name = "control_plane_api",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "SQLX_OFFLINE": "true",
+        "SQLX_OFFLINE_DIR": ".sqlx",
+    },
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+# SQLx tests use per-case databases. Two controller tests use only the Bigtable emulator.
+_FIXTURE_FILTERS = [
+    "billing::customer::tests::",
+    "controllers::test::bytes_processed_since_window",
+    "controllers::test::last_data_movement_ts_window",
+    "publications::specs::test::test_spec_published_messages",
+    "publications::specs::test::test_resolve_and_join_storage_mappings",
+    "test_task_dekaf_auth_",
+    "test_task_collection_auth_",
+    "test_user_collection_auth_",
+    "test_user_prefix_auth_",
+    "test_user_task_auth_",
+    "server::authorize_task_secret::",
+    "server::authorize_user_secret::",
+    "server::create_data_plane::",
+    "server::public::graphql::alert_configs::test::test_",
+    "server::public::graphql::alert_subscriptions::",
+    "server::public::graphql::billing::invoices::",
+    "server::public::graphql::billing::mutations::",
+    "server::public::graphql::billing::plan::tests::graphql_billing_plan",
+    "server::public::graphql::billing::tenant::",
+    "server::public::graphql::billing::tests::",
+    "server::public::graphql::catalog_stats::tests::",
+    "server::public::graphql::connectors::",
+    "server::public::graphql::data_planes::tests::test_",
+    "server::public::graphql::discovers::",
+    "server::public::graphql::drafts::",
+    "server::public::graphql::graphql_routes_are_documented",
+    "server::public::graphql::invite_links::",
+    "server::public::graphql::legal_terms::",
+    "server::public::graphql::live_specs::",
+    "server::public::graphql::prefixes::tests::test_graphql_prefixes",
+    "server::public::graphql::publication_history::",
+    "server::public::graphql::publications::",
+    "server::public::graphql::refresh_tokens::",
+    "server::public::graphql::sandboxes::",
+    "server::public::graphql::schema_route_serves_sdl_without_auth",
+    "server::public::graphql::secrets::",
+    "server::public::graphql::service_accounts::",
+    "server::public::graphql::storage_mappings::test::storage_mapping",
+    "server::public::graphql::tenant::test",
+    "server::public::oauth::",
+    "server::public::open_metrics::",
+    "server::public::stripe_webhooks::",
+    "server::public::token_exchange::",
+    "server::snapshot::tests::test_snapshot_fetch",
+    "server::snapshot::tests::test_storage_mapping_lookup",
+    "server::task_residency::tests::test_storage_mapping_admission",
+    "server::task_update::",
+    "server::update_l2_reporting::",
+]
+
+cargo_database_unit_test(
+    name = "unit_db_test",
+    crate = ":control-plane-api",
+    workers = 8,
+    filters = _FIXTURE_FILTERS,
+)
+
+sh_test(
+    name = "unit_local_test",
+    srcs = ["bazel-unit-local.sh"],
+    args = ["$(rootpath :unit_harness)"] + ["--skip=" + pattern for pattern in _FIXTURE_FILTERS],
+    data = [":unit_harness", "control-plane-api.graphql", "//tools/bazel:run-libtest.sh"] + glob(["src/**/snapshots/**"]),
+    env = {"CARGO_MANIFEST_DIR": "crates/control-plane-api", "INSTA_WORKSPACE_ROOT": ".", "INSTA_UPDATE": "no"},
+    shard_count = 4,
+)
+
+test_suite(
+    name = "unit_test",
+    tests = [":unit_db_test", ":unit_local_test"],
+)
+
+cargo_target(
+    rust_test,
+    name = "catalog_tests",
+    srcs = ["tests/catalog_tests.rs"],
+    crate_root = "tests/catalog_tests.rs",
+    compile_data = ["//native:libsnappy.a"],
+    rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    edition = "2024",
+)
+
+filegroup(name = "test_queries", srcs = glob([".sqlx/query-*.json"], allow_empty = True))
+
+workspace_doc_test()

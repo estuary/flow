@@ -172,19 +172,15 @@ mod tests {
 
     async fn attach_test_card(
         client: &stripe::Client,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         test_pm_token: &str,
-    ) -> stripe::PaymentMethod {
-        let pm_id: stripe::PaymentMethodId = test_pm_token.parse().unwrap();
-        stripe::PaymentMethod::attach(
-            client,
-            &pm_id,
-            stripe::AttachPaymentMethod {
-                customer: customer_id.clone(),
-            },
-        )
-        .await
-        .expect("attach test payment method")
+    ) -> stripe_shared::PaymentMethod {
+        let pm_id: stripe_shared::PaymentMethodId = test_pm_token.parse().unwrap();
+        stripe_payment::payment_method::AttachPaymentMethod::new(pm_id)
+            .customer(customer_id.as_str())
+            .send(client)
+            .await
+            .expect("attach test payment method")
     }
 
     /// Exercises every Stripe API call made by the billing GraphQL mutations:

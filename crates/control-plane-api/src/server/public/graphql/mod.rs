@@ -379,7 +379,9 @@ fn graphql_json_values_preserves_field_order() {
 // in place, so a failure is fixed by reviewing and committing the file.
 #[test]
 fn checked_in_sdl_is_current() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("control-plane-api.graphql");
+    let manifest =
+        std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let path = std::path::PathBuf::from(manifest).join("control-plane-api.graphql");
     let sdl = create_schema(models::AlertConfig::default()).sdl();
     let committed = std::fs::read_to_string(&path).unwrap();
 
@@ -392,6 +394,7 @@ fn checked_in_sdl_is_current() {
     }
 }
 
+#[cfg(test)]
 #[sqlx::test(migrations = "../../supabase/migrations")]
 async fn schema_route_serves_sdl_without_auth(pool: sqlx::PgPool) {
     let _guard = crate::test_server::init();
@@ -416,6 +419,7 @@ async fn schema_route_serves_sdl_without_auth(pool: sqlx::PgPool) {
     );
 }
 
+#[cfg(test)]
 #[sqlx::test(migrations = "../../supabase/migrations")]
 async fn graphql_routes_are_documented(pool: sqlx::PgPool) {
     let _guard = crate::test_server::init();

@@ -4,10 +4,11 @@ use std::sync::Mutex;
 
 #[derive(Debug, Default)]
 struct State {
-    customers: Vec<stripe::Customer>,
-    payment_methods: Vec<(stripe::CustomerId, stripe::PaymentMethod)>,
-    invoices: Vec<stripe::Invoice>,
-    payment_intents: Vec<stripe::PaymentIntent>,
+    deleted_customers: std::collections::HashSet<stripe_shared::CustomerId>,
+    customers: Vec<stripe_shared::Customer>,
+    payment_methods: Vec<(stripe_shared::CustomerId, stripe_shared::PaymentMethod)>,
+    invoices: Vec<stripe_shared::Invoice>,
+    payment_intents: Vec<stripe_shared::PaymentIntent>,
     setup_intent_counter: u64,
     retrieve_customer_calls: usize,
     update_billing_profile_calls: usize,
@@ -38,15 +39,15 @@ impl InMemoryBillingProvider {
 
     pub fn add_customer(&self, tenant: &str, id: &str, default_pm: Option<&str>) {
         let mut state = self.state.lock().unwrap();
-        state.customers.push(stripe::Customer {
+        state.customers.push(stripe_shared::Customer {
             id: id.parse().unwrap(),
-            invoice_settings: Some(stripe::InvoiceSettingCustomerSetting {
+            invoice_settings: Some(stripe_shared::InvoiceSettingCustomerSetting {
                 default_payment_method: default_pm
-                    .map(|pm| stripe::Expandable::Id(pm.parse().unwrap())),
-                ..Default::default()
+                    .map(|pm| stripe_types::Expandable::Id(pm.parse().unwrap())),
+                ..billing_types::stripe_fixtures::invoice_setting_customer_setting()
             }),
             metadata: Some(billing_types::tenant_metadata(tenant)),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::customer()
         });
     }
 
@@ -54,18 +55,18 @@ impl InMemoryBillingProvider {
         &self,
         customer_id: &str,
         id: &str,
-        type_: stripe::PaymentMethodType,
-        billing_details: stripe::BillingDetails,
-        card: Option<stripe::CardDetails>,
-        us_bank_account: Option<stripe::PaymentMethodUsBankAccount>,
+        type_: stripe_shared::PaymentMethodType,
+        billing_details: stripe_shared::BillingDetails,
+        card: Option<stripe_shared::PaymentMethodCard>,
+        us_bank_account: Option<stripe_shared::PaymentMethodUsBankAccount>,
     ) {
-        let pm = stripe::PaymentMethod {
+        let pm = stripe_shared::PaymentMethod {
             id: id.parse().unwrap(),
             type_,
             billing_details,
             card,
             us_bank_account,
-            ..Default::default()
+            ..billing_types::stripe_fixtures::payment_method()
         };
         self.state
             .lock()
@@ -78,16 +79,17 @@ impl InMemoryBillingProvider {
     /// and marked with Stripe's deleted flag.
     pub fn delete_customer(&self, id: &str) {
         let mut state = self.state.lock().unwrap();
-        for customer in state.customers.iter_mut().filter(|c| c.id.as_str() == id) {
-            customer.deleted = true;
+        if let Some(customer) = state.customers.iter().find(|c| c.id.as_str() == id) {
+            let id = customer.id.clone();
+            state.deleted_customers.insert(id);
         }
     }
 
-    pub fn add_invoice(&self, invoice: stripe::Invoice) {
+    pub fn add_invoice(&self, invoice: stripe_shared::Invoice) {
         self.state.lock().unwrap().invoices.push(invoice);
     }
 
-    pub fn add_payment_intent(&self, pi: stripe::PaymentIntent) {
+    pub fn add_payment_intent(&self, pi: stripe_shared::PaymentIntent) {
         self.state.lock().unwrap().payment_intents.push(pi);
     }
 }
@@ -96,15 +98,23 @@ impl InMemoryBillingProvider {
 impl BillingProvider for InMemoryBillingProvider {
     async fn retrieve_customer(
         &self,
-        customer_id: &stripe::CustomerId,
-    ) -> anyhow::Result<stripe::Customer> {
+        customer_id: &stripe_shared::CustomerId,
+    ) -> anyhow::Result<billing_types::RetrievedCustomer> {
         let mut state = self.state.lock().unwrap();
         state.retrieve_customer_calls += 1;
+        if state.deleted_customers.contains(customer_id) {
+            return Ok(billing_types::RetrievedCustomer::DeletedCustomer(
+                serde_json::from_value(
+                    serde_json::json!({"object":"customer","id": customer_id, "deleted":true}),
+                )?,
+            ));
+        }
         state
             .customers
             .iter()
             .find(|c| &c.id == customer_id)
             .cloned()
+            .map(billing_types::RetrievedCustomer::Customer)
             .ok_or_else(|| anyhow::anyhow!("customer not found: {customer_id}"))
     }
 
@@ -112,19 +122,19 @@ impl BillingProvider for InMemoryBillingProvider {
         &self,
         tenant: &str,
         email: Option<&str>,
-        address: Option<stripe::Address>,
+        address: Option<stripe_shared::Address>,
         mut metadata: std::collections::HashMap<String, String>,
-    ) -> anyhow::Result<stripe::Customer> {
+    ) -> anyhow::Result<stripe_shared::Customer> {
         let mut state = self.state.lock().unwrap();
         let id = format!("cus_mock_{}", tenant.replace('/', ""));
         // Tenant identity is authoritative even if caller metadata conflicts.
         metadata.insert(TENANT_METADATA_KEY.to_string(), tenant.to_string());
-        let customer = stripe::Customer {
+        let customer = stripe_shared::Customer {
             id: id.parse().unwrap(),
             email: email.map(str::to_string),
             address,
             metadata: Some(metadata),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::customer()
         };
         state.customers.push(customer.clone());
         Ok(customer)
@@ -132,9 +142,9 @@ impl BillingProvider for InMemoryBillingProvider {
 
     async fn update_customer_default_payment_method(
         &self,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         payment_method_id: Option<&str>,
-    ) -> anyhow::Result<stripe::Customer> {
+    ) -> anyhow::Result<stripe_shared::Customer> {
         let mut state = self.state.lock().unwrap();
         let customer = state
             .customers
@@ -143,16 +153,16 @@ impl BillingProvider for InMemoryBillingProvider {
             .ok_or_else(|| anyhow::anyhow!("customer not found: {customer_id}"))?;
         let settings = customer
             .invoice_settings
-            .get_or_insert_with(Default::default);
+            .get_or_insert_with(billing_types::stripe_fixtures::invoice_setting_customer_setting);
         settings.default_payment_method =
-            payment_method_id.map(|id| stripe::Expandable::Id(id.parse().unwrap()));
+            payment_method_id.map(|id| stripe_types::Expandable::Id(id.parse().unwrap()));
         Ok(customer.clone())
     }
 
     async fn list_payment_methods(
         &self,
-        customer_id: &stripe::CustomerId,
-    ) -> anyhow::Result<Vec<stripe::PaymentMethod>> {
+        customer_id: &stripe_shared::CustomerId,
+    ) -> anyhow::Result<Vec<stripe_shared::PaymentMethod>> {
         let state = self.state.lock().unwrap();
         Ok(state
             .payment_methods
@@ -164,26 +174,26 @@ impl BillingProvider for InMemoryBillingProvider {
 
     async fn create_setup_intent(
         &self,
-        _customer_id: &stripe::CustomerId,
+        _customer_id: &stripe_shared::CustomerId,
         tenant: &str,
-    ) -> anyhow::Result<stripe::SetupIntent> {
+    ) -> anyhow::Result<stripe_shared::SetupIntent> {
         let mut state = self.state.lock().unwrap();
         state.setup_intent_counter += 1;
-        Ok(stripe::SetupIntent {
+        Ok(stripe_shared::SetupIntent {
             client_secret: Some(format!(
                 "seti_mock_{}_secret_test",
                 state.setup_intent_counter
             )),
             // Mirror the Stripe impl: the tenant is stamped into metadata.
             metadata: Some(billing_types::tenant_metadata(tenant)),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::setup_intent()
         })
     }
 
     async fn get_payment_method(
         &self,
-        payment_method_id: &stripe::PaymentMethodId,
-    ) -> anyhow::Result<stripe::PaymentMethod> {
+        payment_method_id: &stripe_shared::PaymentMethodId,
+    ) -> anyhow::Result<stripe_shared::PaymentMethod> {
         let state = self.state.lock().unwrap();
         state
             .payment_methods
@@ -195,8 +205,8 @@ impl BillingProvider for InMemoryBillingProvider {
 
     async fn detach_payment_method(
         &self,
-        payment_method_id: &stripe::PaymentMethodId,
-    ) -> anyhow::Result<stripe::PaymentMethod> {
+        payment_method_id: &stripe_shared::PaymentMethodId,
+    ) -> anyhow::Result<stripe_shared::PaymentMethod> {
         let mut state = self.state.lock().unwrap();
         let idx = state
             .payment_methods
@@ -209,20 +219,21 @@ impl BillingProvider for InMemoryBillingProvider {
 
     async fn retrieve_invoice(
         &self,
-        invoice_id: &stripe::InvoiceId,
-    ) -> anyhow::Result<Option<stripe::Invoice>> {
+        invoice_id: &stripe_shared::InvoiceId,
+        _include_default_payment: bool,
+    ) -> anyhow::Result<Option<stripe_shared::Invoice>> {
         let state = self.state.lock().unwrap();
         Ok(state
             .invoices
             .iter()
-            .find(|invoice| &invoice.id == invoice_id)
+            .find(|invoice| invoice.id.as_ref() == Some(invoice_id))
             .cloned())
     }
 
     async fn retrieve_payment_intent(
         &self,
-        id: &stripe::PaymentIntentId,
-    ) -> anyhow::Result<stripe::PaymentIntent> {
+        id: &stripe_shared::PaymentIntentId,
+    ) -> anyhow::Result<stripe_shared::PaymentIntent> {
         let state = self.state.lock().unwrap();
         state
             .payment_intents
@@ -234,11 +245,11 @@ impl BillingProvider for InMemoryBillingProvider {
 
     async fn update_customer_billing_profile(
         &self,
-        customer_id: &stripe::CustomerId,
+        customer_id: &stripe_shared::CustomerId,
         email: Option<&str>,
         name: Option<&str>,
-        address: Option<stripe::Address>,
-    ) -> anyhow::Result<stripe::Customer> {
+        address: Option<stripe_shared::Address>,
+    ) -> anyhow::Result<stripe_shared::Customer> {
         let mut state = self.state.lock().unwrap();
         state.update_billing_profile_calls += 1;
         let customer = state

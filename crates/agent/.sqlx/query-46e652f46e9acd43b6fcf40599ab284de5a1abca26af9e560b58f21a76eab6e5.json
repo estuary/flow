@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into data_planes (\n                data_plane_name,\n                data_plane_fqdn,\n                ops_logs_name,\n                ops_stats_name,\n                ops_l1_inferred_name,\n                ops_l1_stats_name,\n                ops_l1_events_name,\n                ops_l2_inferred_transform,\n                ops_l2_stats_transform,\n                ops_l2_events_transform,\n                broker_address,\n                reactor_address,\n                hmac_keys,\n                encrypted_hmac_keys,\n                enable_l2\n            ) values (\n                $1, $2,\n                'ops/logs', 'ops/stats',\n                'ops/L1/inferred', 'ops/L1/stats', 'ops/L1/events',\n                'from-L1-inferred', 'from-L1-stats', 'from-L1-events',\n                'broker:address', 'reactor:address',\n                '{}', $3::text::json, false\n            ) on conflict (data_plane_name) do update set\n                encrypted_hmac_keys = excluded.encrypted_hmac_keys",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "catalog_name",
+            "kind": {
+              "Domain": "Text"
+            }
+          }
+        },
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46e652f46e9acd43b6fcf40599ab284de5a1abca26af9e560b58f21a76eab6e5"
+}

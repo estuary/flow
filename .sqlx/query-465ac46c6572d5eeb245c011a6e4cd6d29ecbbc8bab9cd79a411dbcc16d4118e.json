@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM internal.tasks WHERE task_type = 32767;",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "465ac46c6572d5eeb245c011a6e4cd6d29ecbbc8bab9cd79a411dbcc16d4118e"
+}

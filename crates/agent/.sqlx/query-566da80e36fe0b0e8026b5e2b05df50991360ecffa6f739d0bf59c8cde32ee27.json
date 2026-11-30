@@ -1,0 +1,119 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                        select catalog_name as \"catalog_name!\",\n                               connector_image_name,\n                               connector_image_tag,\n                               reads_from,\n                               writes_to,\n                               spec,\n                               spec_type as \"spec_type: String\"\n                        from publications p\n                        join live_specs ls on p.pub_id = ls.last_pub_id\n                        where p.id = $1::flowid\n                        order by ls.catalog_name;",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "catalog_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "catalog_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "connector_image_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "connector_image_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "connector_image_tag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "connector_image_tag"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reads_from",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "reads_from"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "writes_to",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "writes_to"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "spec",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "spec"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "spec_type: String",
+        "type_info": {
+          "Custom": {
+            "name": "catalog_spec_type",
+            "kind": {
+              "Enum": [
+                "capture",
+                "collection",
+                "materialization",
+                "test"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "spec_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "566da80e36fe0b0e8026b5e2b05df50991360ecffa6f739d0bf59c8cde32ee27"
+}

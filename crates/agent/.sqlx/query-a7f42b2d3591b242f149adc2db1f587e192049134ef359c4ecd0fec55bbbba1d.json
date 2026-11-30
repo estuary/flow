@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select arguments as \"args!: sqlx::types::Json<serde_json::Value>\"\n           from alert_history\n           where catalog_name = 'acme/team-a/stalled'\n             and alert_type = 'data_movement_stalled'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "args!: sqlx::types::Json<serde_json::Value>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "alert_history",
+            "name": "arguments"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a7f42b2d3591b242f149adc2db1f587e192049134ef359c4ecd0fec55bbbba1d"
+}

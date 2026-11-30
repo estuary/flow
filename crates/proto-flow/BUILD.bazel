@@ -1,0 +1,57 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "cargo_unit_test", "workspace_doc_test")
+load("//tools/bazel:wasm.bzl", "wasm_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "proto-flow",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "proto_flow",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_library,
+    name = "proto-flow_musl",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "proto_flow",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+cargo_unit_test()
+
+cargo_target(
+    rust_test,
+    name = "regression_test",
+    srcs = ["tests/regression.rs"],
+    crate_name = "regression",
+    crate_root = "tests/regression.rs",
+    data = glob(["tests/snapshots/**"], allow_empty = True),
+    edition = "2024",
+    env = {"INSTA_WORKSPACE_ROOT": ".", "INSTA_UPDATE": "no"},
+)
+
+wasm_library()
+
+workspace_doc_test()

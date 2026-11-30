@@ -10,7 +10,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 use itertools::Itertools;
 use num_format::{Locale, ToFormattedString};
 use std::collections::HashSet;
-use stripe::{Client, FinalizeInvoiceParams, Invoice as StripeInvoice, InvoiceId};
+use stripe::Client;
+use stripe_shared::InvoiceId;
 
 const PROGRESS_BAR_TEMPLATE: &str = "{spinner} [{elapsed_precise}] [{bar:40}] {pos}/{len} {msg}";
 
@@ -42,8 +43,9 @@ pub struct SendInvoices {
 }
 
 pub async fn do_send_invoices(cmd: &SendInvoices) -> anyhow::Result<()> {
-    let stripe_client = Client::new(cmd.stripe_api_key.to_owned())
-        .with_strategy(stripe::RequestStrategy::ExponentialBackoff(4));
+    let stripe_client = stripe::ClientBuilder::new(cmd.stripe_api_key.to_owned())
+        .request_strategy(stripe::RequestStrategy::ExponentialBackoff(4))
+        .build()?;
     let month_human_repr = cmd.month.format("%B %Y");
     tracing::info!("Loading invoice targets from the database for {month_human_repr}");
 
@@ -94,8 +96,8 @@ pub async fn do_send_invoices(cmd: &SendInvoices) -> anyhow::Result<()> {
     for (row, metadata, result) in fetched {
         match result {
             Ok(Some(invoice)) => match invoice.status() {
-                Some(stripe::InvoiceStatus::Draft) => draft_invoices.push(invoice),
-                Some(stripe::InvoiceStatus::Open) => finalized_invoices.push(invoice),
+                Some(stripe_shared::InvoiceStatus::Draft) => draft_invoices.push(invoice),
+                Some(stripe_shared::InvoiceStatus::Open) => finalized_invoices.push(invoice),
                 _ => {
                     tracing::info!(tenant = %metadata.tenant, stripe_invoice_id = ?row.stripe_invoice_id, "Skipping invoice that is no longer draft or open")
                 }
@@ -166,8 +168,11 @@ async fn retrieve_recorded_invoice(
     let invoice_id: InvoiceId = recorded_id
         .parse()
         .with_context(|| format!("Invalid recorded Stripe invoice ID {recorded_id}"))?;
-    let invoice = StripeInvoice::retrieve(stripe_client, &invoice_id, &["customer"]).await?;
-    Ok(Some(Invoice::with_metadata(invoice, metadata.clone())))
+    let invoice = stripe_billing::invoice::RetrieveInvoice::new(invoice_id.clone())
+        .expand(vec!["customer".to_owned()])
+        .send(stripe_client)
+        .await?;
+    Ok(Some(Invoice::with_metadata(invoice, metadata.clone())?))
 }
 
 /// Invoices that are created with the `charge_automatically` collection method
@@ -237,29 +242,21 @@ async fn update_collection_methods(
     stripe_client: &Client,
     invoices: Vec<Invoice>,
 ) -> anyhow::Result<Vec<Invoice>> {
-    #[derive(serde::Serialize)]
-    struct PostBody {
-        collection_method: stripe::CollectionMethod,
-        due_date: Option<i64>,
-    }
     let pb = ProgressBar::new(invoices.len() as u64);
     pb.set_message("updating collection method");
     pb.set_style(ProgressStyle::with_template(PROGRESS_BAR_TEMPLATE).unwrap());
     let mut updated = Vec::new();
     for inv in invoices {
-        let res: Result<stripe::Invoice, _> = stripe_client
-            .post_form(
-                &format!("/invoices/{}", inv.id()),
-                PostBody {
-                    collection_method: stripe::CollectionMethod::SendInvoice,
-                    due_date: Some((Utc::now() + Duration::days(30)).timestamp()),
-                },
-            )
-            .await;
+        let res: Result<stripe_shared::Invoice, _> =
+            stripe_billing::invoice::UpdateInvoice::new(inv.id().clone())
+                .collection_method(stripe_shared::InvoiceCollectionMethod::SendInvoice)
+                .due_date((Utc::now() + Duration::days(30)).timestamp())
+                .send(stripe_client)
+                .await;
         match res {
             Ok(mut invoice) => {
                 invoice.customer = inv.customer.clone();
-                updated.push(Invoice::with_metadata(invoice, inv.metadata().clone()));
+                updated.push(Invoice::with_metadata(invoice, inv.metadata().clone())?);
             }
             Err(e) => {
                 tracing::error!(
@@ -279,12 +276,12 @@ async fn update_collection_methods(
 // Missing payment methods are a late collection decision. Incorrect manual
 // invoice configuration must be repaired by publish before operator approval.
 fn collection_method_needs_update(invoice: &Invoice) -> anyhow::Result<bool> {
-    let method = invoice.collection_method()?;
+    let method = &invoice.collection_method;
     anyhow::ensure!(
-        !invoice.is_manual() || method == stripe::CollectionMethod::SendInvoice,
+        !invoice.is_manual() || method == &stripe_shared::InvoiceCollectionMethod::SendInvoice,
         "manual invoice must use send_invoice"
     );
-    if method == stripe::CollectionMethod::SendInvoice {
+    if method == &stripe_shared::InvoiceCollectionMethod::SendInvoice {
         return Ok(false);
     }
     anyhow::ensure!(
@@ -311,47 +308,38 @@ async fn finalize_invoices(
             // The operator can pause at the prompt. Re-read before enabling collection,
             // and require another send run if the approved collection decision changed.
             let current = Invoice::with_metadata(
-                StripeInvoice::retrieve(stripe_client, row.id(), &["customer"])
+                stripe_billing::invoice::RetrieveInvoice::new(row.id().clone()).expand(vec!["customer".to_owned()]).send(stripe_client)
                     .await
                     .with_context(|| {
                         format!("Refreshing invoice {} before finalization", row.id())
                     })?,
                 row.metadata().clone(),
-            );
+            )?;
             anyhow::ensure!(
-                current.status() == Some(stripe::InvoiceStatus::Draft),
+                current.status() == Some(stripe_shared::InvoiceStatus::Draft),
                 "invoice {} is no longer a draft",
                 row.id()
             );
             anyhow::ensure!(
-                current.collection_method()? == row.collection_method()?
+                current.collection_method == row.collection_method
                     && !collection_method_needs_update(&current).context(
                         "Invalid draft collection configuration; rerun publish-invoices"
                     )?,
                 "invoice {} collection decision changed; rerun send-invoices",
                 row.id()
             );
-            StripeInvoice::finalize(
-                stripe_client,
-                row.id(),
-                FinalizeInvoiceParams {
-                    auto_advance: Some(true), // Turn on auto-advance to enable automatic retries
-                },
-            )
+            stripe_billing::invoice::FinalizeInvoiceInvoice::new(row.id().clone())
+                .auto_advance(true).send(stripe_client)
             .await
             .context("Finalizing invoice")?;
             pb.inc(1);
 
-            let invoice = StripeInvoice::retrieve(
-                stripe_client,
-                row.id(),
-                vec!["customer"].as_slice(),
-            )
+            let invoice = stripe_billing::invoice::RetrieveInvoice::new(row.id().clone()).expand(vec!["customer".to_owned()]).send(stripe_client)
             .await
             .context(
                 "Invoice was finalized but could not be read back; check Stripe before retrying",
             )?;
-            Ok(Invoice::with_metadata(invoice, row.metadata().clone()))
+            Invoice::with_metadata(invoice, row.metadata().clone())
         }
         .map_err(move |error: anyhow::Error| error.context(context))
     });
@@ -384,7 +372,7 @@ async fn check_and_fix_auto_advance(
         .iter()
         .filter(|inv| {
             inv.auto_advance.map_or(false, |aa| !aa)
-                && matches!(inv.status(), Some(stripe::InvoiceStatus::Open))
+                && matches!(inv.status(), Some(stripe_shared::InvoiceStatus::Open))
         })
         .cloned()
         .collect();
@@ -441,24 +429,19 @@ async fn update_auto_advance(
     stripe_client: &Client,
     invoices: Vec<Invoice>,
 ) -> anyhow::Result<usize> {
-    #[derive(serde::Serialize)]
-    struct UpdateAutoAdvance {
-        auto_advance: bool,
-    }
-
     let pb = ProgressBar::new(invoices.len() as u64);
     pb.set_message("updating auto_advance");
     pb.set_style(ProgressStyle::with_template(PROGRESS_BAR_TEMPLATE).unwrap());
 
     let mut failures = 0;
     for inv in invoices {
-        let res: anyhow::Result<stripe::Invoice> = async {
+        let res: anyhow::Result<stripe_shared::Invoice> = async {
             let current = Invoice::with_metadata(
-                StripeInvoice::retrieve(stripe_client, inv.id(), &["customer"]).await?,
+                stripe_billing::invoice::RetrieveInvoice::new(inv.id().clone()).expand(vec!["customer".to_owned()]).send(stripe_client).await?,
                 inv.metadata().clone(),
-            );
+            )?;
             anyhow::ensure!(
-                current.status() == Some(stripe::InvoiceStatus::Open),
+                current.status() == Some(stripe_shared::InvoiceStatus::Open),
                 "invoice is no longer open"
             );
             anyhow::ensure!(
@@ -466,10 +449,8 @@ async fn update_auto_advance(
                     .context("Open invoice requires explicit correction in Stripe")?,
                 "open invoice needs collection-method correction in Stripe; leaving auto_advance disabled"
             );
-            stripe_client.post_form(
-                &format!("/invoices/{}", inv.id()),
-                UpdateAutoAdvance { auto_advance: true },
-            ).await.context("Enabling invoice collection")
+            stripe_billing::invoice::UpdateInvoice::new(inv.id().clone())
+                .auto_advance(true).send(stripe_client).await.context("Enabling invoice collection")
         }.await;
 
         match res {
@@ -535,9 +516,8 @@ fn print_invoice_table(title: &str, rows: &[Invoice]) {
     let table = build_invoice_table(
         rows.iter().map(|row| {
             let cells = row.to_table_row();
-            if row.collection_method().map_or(false, |cm| {
-                cm == stripe::CollectionMethod::ChargeAutomatically
-            }) && !row.has_cc()
+            if row.collection_method == stripe_shared::InvoiceCollectionMethod::ChargeAutomatically
+                && !row.has_cc()
             {
                 let mut red_cells = cells
                     .into_iter()
@@ -587,21 +567,23 @@ mod tests {
 
     fn invoice(manual: bool, has_payment_method: bool) -> Invoice {
         Invoice::with_metadata(
-            stripe::Invoice {
-                id: "in_test".parse().unwrap(),
-                status: Some(stripe::InvoiceStatus::Draft),
-                collection_method: Some(stripe::CollectionMethod::ChargeAutomatically),
-                customer: Some(stripe::Expandable::Object(Box::new(stripe::Customer {
-                    id: "cus_test".parse().unwrap(),
-                    invoice_settings: Some(stripe::InvoiceSettingCustomerSetting {
-                        default_payment_method: has_payment_method
-                            .then(|| stripe::Expandable::Id("pm_test".parse().unwrap())),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                }))),
+            stripe_shared::Invoice {
+                id: Some("in_test".parse().unwrap()),
+                status: Some(stripe_shared::InvoiceStatus::Draft),
+                collection_method: stripe_shared::InvoiceCollectionMethod::ChargeAutomatically,
+                customer: Some(stripe_types::Expandable::Object(Box::new(
+                    stripe_shared::Customer {
+                        id: "cus_test".parse().unwrap(),
+                        invoice_settings: Some(stripe_shared::InvoiceSettingCustomerSetting {
+                            default_payment_method: has_payment_method
+                                .then(|| stripe_types::Expandable::Id("pm_test".parse().unwrap())),
+                            ..billing_types::stripe_fixtures::invoice_setting_customer_setting()
+                        }),
+                        ..billing_types::stripe_fixtures::customer()
+                    },
+                ))),
                 metadata: None,
-                ..Default::default()
+                ..billing_types::stripe_fixtures::invoice()
             },
             billing_types::InvoiceMetadata {
                 tenant: "acmeCo/".to_string(),
@@ -614,16 +596,17 @@ mod tests {
                 period_end: "2026-08-31".to_string(),
             },
         )
+        .unwrap()
     }
 
     #[tokio::test]
     async fn recorded_id_is_retrieved_directly_and_keeps_database_context() {
-        let response_invoice = stripe::Invoice {
-            id: "in_recorded".parse().unwrap(),
-            status: Some(stripe::InvoiceStatus::Draft),
-            collection_method: Some(stripe::CollectionMethod::SendInvoice),
+        let response_invoice = stripe_shared::Invoice {
+            id: Some("in_recorded".parse().unwrap()),
+            status: Some(stripe_shared::InvoiceStatus::Draft),
+            collection_method: stripe_shared::InvoiceCollectionMethod::SendInvoice,
             metadata: None,
-            ..Default::default()
+            ..billing_types::stripe_fixtures::invoice()
         };
         let (client, requests) = stripe_stub(vec![(
             axum::http::StatusCode::OK,
@@ -659,7 +642,7 @@ mod tests {
                     .to_string()
                     .contains("manual invoice")
             );
-            manual.collection_method = Some(stripe::CollectionMethod::SendInvoice);
+            manual.collection_method = stripe_shared::InvoiceCollectionMethod::SendInvoice;
             assert!(!collection_method_needs_update(&manual).unwrap());
 
             let mut usage = invoice(false, has_payment_method);
@@ -667,21 +650,19 @@ mod tests {
                 collection_method_needs_update(&usage).unwrap(),
                 !has_payment_method
             );
-            usage.collection_method = Some(stripe::CollectionMethod::SendInvoice);
+            usage.collection_method = stripe_shared::InvoiceCollectionMethod::SendInvoice;
             assert!(!collection_method_needs_update(&usage).unwrap());
-            usage.collection_method = None;
-            assert!(collection_method_needs_update(&usage).is_err());
         }
     }
 
     #[tokio::test]
     async fn failed_conversion_is_excluded_from_finalization() {
         let mut successful = invoice(false, false);
-        successful.id = "in_success".parse().unwrap();
+        successful.id = Some("in_success".parse().unwrap());
         let mut converted = successful.clone();
-        converted.collection_method = Some(stripe::CollectionMethod::SendInvoice);
+        converted.collection_method = stripe_shared::InvoiceCollectionMethod::SendInvoice;
         let mut finalized = converted.clone();
-        finalized.status = Some(stripe::InvoiceStatus::Open);
+        finalized.status = Some(stripe_shared::InvoiceStatus::Open);
         let (client, requests) = stripe_stub(vec![
             (axum::http::StatusCode::BAD_REQUEST, serde_json::json!({"error": {"type": "invalid_request_error", "message": "update failed"}})),
             (axum::http::StatusCode::OK, serde_json::to_value(&*converted).unwrap()),
@@ -734,7 +715,7 @@ mod tests {
             (false, true, true),
         ] {
             let mut current = invoice(manual, has_payment_method);
-            current.status = Some(stripe::InvoiceStatus::Open);
+            current.status = Some(stripe_shared::InvoiceStatus::Open);
             let response = (
                 axum::http::StatusCode::OK,
                 serde_json::to_value(&*current).unwrap(),

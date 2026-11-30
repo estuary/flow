@@ -9,9 +9,9 @@ use async_graphql::{Context, Result, SimpleObject};
 
 async fn require_customer_payment_methods(
     provider: &dyn BillingProvider,
-    customer_id: &stripe::CustomerId,
+    customer_id: &stripe_shared::CustomerId,
     payment_method_id: &str,
-) -> Result<Vec<stripe::PaymentMethod>> {
+) -> Result<Vec<stripe_shared::PaymentMethod>> {
     let methods = provider
         .list_payment_methods(customer_id)
         .await
@@ -62,7 +62,7 @@ impl BillingMutation {
             .emails
             .first()
             .map_or(user_email, String::as_str);
-        let stripe_address = billing_contact.address.map(stripe::Address::from);
+        let stripe_address = billing_contact.address.map(stripe_shared::Address::from);
 
         let provider = billing_provider(ctx)?;
         let customer = billing::find_or_create_customer(
@@ -175,9 +175,10 @@ impl BillingMutation {
         let methods =
             require_customer_payment_methods(provider.as_ref(), &customer.id, &payment_method_id)
                 .await?;
-        let deleted_payment_method_id: stripe::PaymentMethodId = payment_method_id
-            .parse()
-            .map_err(|_| async_graphql::Error::new("invalid payment method ID"))?;
+        let deleted_payment_method_id: stripe_shared::PaymentMethodId =
+            payment_method_id
+                .parse()
+                .map_err(|_| async_graphql::Error::new("invalid payment method ID"))?;
         let deleted_default_payment_method = billing::default_payment_method_id(&customer)
             .as_deref()
             == Some(payment_method_id.as_str());
@@ -186,7 +187,7 @@ impl BillingMutation {
             .detach_payment_method(&deleted_payment_method_id)
             .await
             .map_err(|err| async_graphql::Error::new(err.to_string()))?;
-        let remaining_methods: Vec<stripe::PaymentMethod> = methods
+        let remaining_methods: Vec<stripe_shared::PaymentMethod> = methods
             .into_iter()
             .filter(|method| method.id.as_str() != payment_method_id)
             .collect();
@@ -263,31 +264,33 @@ mod tests {
         mock.add_payment_method(
             "cus_123",
             "pm_1",
-            stripe::PaymentMethodType::Card,
-            stripe::BillingDetails {
+            stripe_shared::PaymentMethodType::Card,
+            stripe_shared::BillingDetails {
                 name: Some("Alice".to_string()),
-                ..Default::default()
+                ..billing_types::stripe_fixtures::billing_details()
             },
-            Some(stripe::CardDetails {
+            Some(stripe_shared::PaymentMethodCard {
                 brand: "visa".to_string(),
                 last4: "4242".to_string(),
-                ..Default::default()
+                exp_month: 0,
+                exp_year: 0,
+                ..billing_types::stripe_fixtures::payment_method_card()
             }),
             None,
         );
         mock.add_payment_method(
             "cus_123",
             "pm_2",
-            stripe::PaymentMethodType::UsBankAccount,
-            stripe::BillingDetails {
+            stripe_shared::PaymentMethodType::UsBankAccount,
+            stripe_shared::BillingDetails {
                 name: Some("Alice".to_string()),
-                ..Default::default()
+                ..billing_types::stripe_fixtures::billing_details()
             },
             None,
-            Some(stripe::PaymentMethodUsBankAccount {
+            Some(stripe_shared::PaymentMethodUsBankAccount {
                 bank_name: Some("STRIPE TEST BANK".to_string()),
                 last4: Some("6789".to_string()),
-                ..Default::default()
+                ..billing_types::stripe_fixtures::payment_method_us_bank_account()
             }),
         );
         mock.add_customer("billingvictim/", "cus_victim", Some("pm_v"));
@@ -295,17 +298,17 @@ mod tests {
         mock.add_payment_method(
             "cus_victim",
             "pm_v",
-            stripe::PaymentMethodType::Card,
-            stripe::BillingDetails {
+            stripe_shared::PaymentMethodType::Card,
+            stripe_shared::BillingDetails {
                 name: Some("Victim".to_string()),
-                ..Default::default()
+                ..billing_types::stripe_fixtures::billing_details()
             },
-            Some(stripe::CardDetails {
+            Some(stripe_shared::PaymentMethodCard {
                 brand: "visa".to_string(),
                 last4: "4444".to_string(),
                 exp_month: 12,
                 exp_year: 2030,
-                ..Default::default()
+                ..billing_types::stripe_fixtures::payment_method_card()
             }),
             None,
         );

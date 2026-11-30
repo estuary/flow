@@ -1,0 +1,65 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("//tools/bazel:integration.bzl", "cargo_test")
+
+cargo_package_checks()
+
+cargo_target(
+    rust_library,
+    name = "parser",
+    srcs = glob(["src/**/*.rs"], exclude = ["src/main.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "flow-parser",
+    srcs = ["src/main.rs"],
+    crate_root = "src/main.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_test(
+    name = "unit",
+    library = ":parser",
+    compile_data = ["tests/examples/w3c-extended-log"],
+    data = glob(["src/**/snapshots/*.snap", "src/format/character_separated/detection_cases/*"]) + [
+        "tests/examples/gtfs-realtime.proto",
+        "tests/examples/iris.parquet",
+        "tests/examples/latin1.csv",
+        "tests/examples/utf-16be-without-bom.csv",
+        "tests/examples/valid-shift-jis.csv",
+        "tests/examples/valid-utf-16be.csv",
+        "tests/examples/valid-utf-16le.csv",
+        "tests/examples/valid-utf-8.csv",
+        "tests/examples/vehicle-positions.pb",
+    ],
+)
+
+cargo_test(name = "cli", library = ":flow-parser")
+
+[cargo_test(
+    name = name,
+    extra_srcs = ["tests/testutil.rs"] if name != "testutil" else [],
+    compile_data = ["tests/examples/gtfs-realtime.proto"] if name == "happy_path_test" else [],
+    # Cargo embeds the CLI path into testutil. The runner starts in this package.
+    rustc_env = {"CARGO_BIN_EXE_flow-parser": "./flow-parser"},
+    data = [":flow-parser"] + fixtures,
+) for name, fixtures in [
+    ("csv_error_absorption_test", []),
+    ("happy_path_test", glob(["tests/examples/valid*"]) + [
+        "tests/examples/csv-with-extra-steps",
+        "tests/examples/iris.parquet",
+        "tests/examples/vehicle-positions.pb",
+        "tests/examples/w3c-extended-log",
+    ]),
+    ("sanitize_test", ["tests/examples/datetimes-nested.json"]),
+    ("testutil", []),
+    ("xml_test", glob(["tests/examples/valid-*.xml", "tests/snapshots/xml_test__*.snap"])),
+]]
+
+workspace_doc_test()

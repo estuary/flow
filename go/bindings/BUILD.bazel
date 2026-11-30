@@ -1,0 +1,83 @@
+# gazelle:ignore
+# The cgo dependency and runfiles for child processes are maintained here.
+
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+load("//:stack.bzl", "stack_binaries")
+
+go_library(
+    name = "bindings",
+    srcs = [
+        "build.go",
+        "extract.go",
+        "metrics.go",
+        "pipe_bsd.go",
+        "pipe_linux.go",
+        "rocksdb_env.go",
+        "service.go",
+        "task_service.go",
+        "task_service_v2.go",
+        "upper_case.go",
+    ],
+    cdeps = ["//native:bindings"],
+    cgo = True,
+    importpath = "github.com/estuary/flow/go/bindings",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/consumer/recoverylog",
+        "//go/gazette/consumer/store-rocksdb",
+        "//go/pkgbin",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "//go/protocols/runtime",
+        "@com_github_grpc_ecosystem_go_grpc_prometheus//:go-grpc-prometheus",
+        "@com_github_jgraettinger_gorocksdb//:gorocksdb",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials/insecure",
+    ],
+)
+
+stack_binaries(
+    name = "test_helpers",
+    visibility = ["//go/bindings/testsupport:__pkg__"],
+    binaries = [
+        "//crates/flowctl",
+        "//musl:connector-init",
+    ],
+)
+
+go_test(
+    name = "bindings_test",
+    srcs = [
+        "build_test.go",
+        "extract_test.go",
+        "task_service_test.go",
+        "testdata/bazel/main_test.go",
+        "upper_case_test.go",
+    ],
+    data = glob([
+        "testdata/**",
+        ".snapshots/**",
+    ]),
+    # These tests run connectors from mutable dev images in the host daemon.
+    tags = ["external", "no-remote"],
+    embed = [":bindings"],
+    deps = [
+        "//go/bindings/testsupport",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/message",
+        "//go/protocols/catalog",
+        "//go/protocols/derive",
+        "//go/protocols/fdb/tuple",
+        "//go/protocols/flow",
+        "//go/protocols/ops",
+        "//go/protocols/runtime",
+        "@com_github_bradleyjkemp_cupaloy//:cupaloy",
+        "@com_github_gogo_protobuf//jsonpb",
+        "@com_github_stretchr_testify//require",
+    ],
+)

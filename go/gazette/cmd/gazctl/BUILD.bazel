@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "gazctl_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/estuary/flow/go/gazette/cmd/gazctl",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//go/gazette/cmd/gazctl/gazctlcmd",
+        "//go/gazette/mainboilerplate",
+        "@com_github_jessevdk_go_flags//:go-flags",
+    ],
+)
+
+go_binary(
+    name = "gazctl",
+    embed = [":gazctl_lib"],
+    visibility = ["//visibility:public"],
+)

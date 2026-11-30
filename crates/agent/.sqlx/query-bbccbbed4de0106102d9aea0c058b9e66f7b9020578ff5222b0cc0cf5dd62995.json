@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select task_id as \"task_id: models::Id\" from internal.tasks order by task_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id: models::Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "internal.tasks",
+            "name": "task_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bbccbbed4de0106102d9aea0c058b9e66f7b9020578ff5222b0cc0cf5dd62995"
+}

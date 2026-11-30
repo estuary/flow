@@ -137,7 +137,7 @@ stack-env exports, in addition to the `FLOW_PORT_*` numbers:
   no flag. An explicit `--profile` still wins.
 
 `SSL_CERT_FILE` is **not** exported ambiently (it would replace the trust store
-for unrelated tools). Export it per-command: `export SSL_CERT_FILE=~/flow-local/ca.crt`
+for unrelated tools). Export it per-command: `export SSL_CERT_FILE=~/flow-local/ca-bundle.crt`
 (`local:stack-info` prints the line).
 
 ## Unit naming: everything is a template instance
@@ -172,32 +172,33 @@ at `FLOW_PLANE_BASE` with 4 brokers, 1 reactor, and link, then publishes
 `ops-catalog/local-view.bundle.json`, waits for the stack to actually serve
 (next section), and prints the stack card. Add `--dekaf` for the Kafka shim.
 
-### One package set builds every Rust binary
+### Building the local stack
 
-`build:local-rust` builds agent, bindings, config-encryption,
-data-plane-controller, dekaf, disk-daemon, flowctl, and runtime-sidecar in a single `cargo
-build`. Every `cargo build` for a local stack goes through it: the
-`ExecStartPre` of each `flow-*@.service`, and the Dekaf CI job. Cargo resolves
-features over the set of packages you name, and that resolution reaches every
-dependency's `-C metadata` hash, so builds naming different sets share no
-artifacts. It is a dependency of `local:control-plane`, `local:data-plane`, and
-`local:data-plane-controller`, so on a cold checkout it runs once, concurrently
-with Supabase's and BigTable's Docker startup, before anything is asked to serve.
+On a provisioned Ubuntu 24.04 VM, run `mise install` and then
+`mise run local:stack`. Its control-plane prerequisite runs `bazel build //:stack` once.
+Standalone service tasks still build their prerequisites.
+The eight executables are available in this checkout's `bazel-bin/stack-bin`.
+Dev VM bootstrap installs the Flow Bazel defaults when it provisions the Btrfs mount.
+Direct Bazel commands and the stack task use `~/cargo-target/bazel-cache`
+for the shared disk cache. Bazel assigns each checkout its own output base
+under `~/cargo-target/bazel-user-root`. On a warm hit, executables share
+copy-on-write extents with their cached content and retain their own executable
+permissions. Run `mise run bootstrap:cargo-target-fs` once to update an
+existing Btrfs dev VM. `FLOW_BAZEL_DISK_CACHE` overrides the stack task's cache.
 
-Test binaries cannot share the set and are built by `ci:dekaf-e2e-build`. See
-`mise/tasks/build/local-rust`, which is where you add a binary.
+Systemd uses the checkout recorded in each instance's environment file.
+Dekaf and the optional data-plane controller still use `build:local-rust`.
 
-### Unit state is NOT a readiness signal
+For a focused build, run `mise exec -- bazel build //crates/flowctl`.
+The GNU stack shares a grouped Cargo feature resolution. The static
+`flow-connector-init` has its own musl resolution. The native build uses
+the VM's C/C++ tools, Ubuntu's mold linker, musl-gcc, RocksDB from `mise run build:rocksdb`,
+and Ubuntu's development libraries.
 
-Every `flow-*@.service` is `Type=simple` and builds in `ExecStartPre` (cargo/go).
-Two consequences that will mislead you if you script against systemd state:
+### Checking readiness
 
-- A unit reports `active` the moment `ExecStart` **forks** — before it binds its
-  port. `active` means "launched", not "serving".
-- `flow-plane@<dp>.target` aggregates its members with `Wants=`, so the target
-  reports `active` even while a member is still in `activating (start-pre)`
-  compiling. Through `local:stack` that is brief, since `build:local-rust` ran
-  first; starting a unit directly on a cold checkout takes *minutes*.
+A service can be active before its socket accepts connections. A plane target
+can also be active while a service it wants is still starting.
 
 `local:stack-wait` is a readiness check - it enumerates this stack's
 loaded units, maps each to its port or Unix socket, and blocks until all accept
@@ -240,11 +241,10 @@ ports, binary paths, or specific instances. Tasks write out:
   including the cross-instance link to `flow-etcd@<stack>` /
   `flow-dekaf-kafka@<stack>` / `flow-control-agent@<stack>`).
 
-Binaries are referenced through env vars, not hardcoded paths:
-`ExecStart=sh -c 'exec ${CARGO_TARGET_DIR}/debug/agent …'`,
-`sh -c 'exec ${GOBIN}/flowctl-go serve consumer'`. `CARGO_TARGET_DIR` is
-per-stack (`~/cargo-target/<name>`) and `GOBIN` is `${CARGO_TARGET_DIR}/go-bin`,
-so a running stack can only ever execute binaries built from *its own* worktree.
+Each stack records its checkout in `FLOW_ROOT`. The agent unit executes
+`${FLOW_ROOT}/bazel-bin/stack-bin/agent`, and the reactor unit executes
+`${FLOW_ROOT}/bazel-bin/stack-bin/flowctl-go serve consumer`. The helper
+search path starts with the same directory.
 
 **Unit templates are always re-linked** from the invoking checkout at stack
 start (+ `daemon-reload`). Templates are branch-stable but their symlinks live in
@@ -344,6 +344,9 @@ It is **shared by all stacks** (the wildcard covers `broker-<any-dp>.flow.localh
 `/etc/hosts` (systemd-resolved, RFC 6761). Ports on those hostnames distinguish
 stacks.
 
+Outbound clients use `ca-bundle.crt`, which combines Ubuntu’s system roots
+and the development CA. Gazette peer authentication uses only `ca.crt`.
+
 ## Where state lives
 
 Shared (all stacks): `~/flow-local/ca.{crt,key}`, `server.{crt,key}` (TLS);
@@ -382,6 +385,14 @@ compresses well. sccache writes with zstd already, and thus stays off the image.
 it is idempotent and Linux-only. The systemd dedup timer is
 `cargo-target-dedupe.timer`.
 
+Bazel's per-worktree output base and VM-wide disk cache both live on this
+mount. The checkout's `bazel-*` entries are symlinks. Check both filesystems
+with `df -h / "$HOME/cargo-target"`. The sparse image allocates blocks from
+the root filesystem as Btrfs writes them. Docker image layers and volumes
+also consume host space. Exhausting the backing filesystem can abort a Btrfs
+transaction and force the entire build volume read-only. To measure shared
+extents, run `btrfs filesystem du -s` on the output tree and cache.
+
 ## flowctl against a stack
 
 `local:control-plane` writes `~/.config/flowctl/<stack>.json` (write-if-absent,
@@ -390,7 +401,7 @@ to preserve any login tokens) with this stack's `agent_url`, `pg_url`,
 `pg_public_token`. Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
 inside the checkout targets this stack** — no `--profile` needed.
 
-You must `export SSL_CERT_FILE=~/flow-local/ca.crt` (per command) or you'll see
+You must `export SSL_CERT_FILE=~/flow-local/ca-bundle.crt` (per command) or you'll see
 TLS violations on broker/reactor calls.
 
 ## flowctl seals configs only for registered connectors
@@ -470,10 +481,13 @@ loaded config.
 ## Driving a local runtime QA loop
 
 Keep the stack stateful while iterating. After changing reactor-side Go or Rust,
-a reactor restart is usually enough:
+rebuild the stack and restart the affected reactor. Get its unit name from
+`mise run local:stack-info`:
 
 ```bash
+mise run build:bazel-stack
 systemctl --user restart flow-reactor@local-flow-cluster-10299.service
+mise run local:stack-wait
 ```
 
 A full `local:stop && local:stack` is useful when topology or DB state is

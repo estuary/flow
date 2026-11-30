@@ -27,5 +27,8 @@ pub async fn stripe_stub(
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    (stripe::Client::from_url(url.as_str(), "test"), requests)
+    (
+        stripe::ClientBuilder::new("test").url(url).build().unwrap(),
+        requests,
+    )
 }

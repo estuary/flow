@@ -336,7 +336,7 @@ set -a; . "$FLOW_STACK_DIR/test-tenant-test.env"; set +a
 flowctl catalog publish --source tests/soak/flow.yaml --auto-approve
 
 # Read connector ops logs (set SSL_CERT_FILE first, or you'll see TLS UnknownIssuer):
-export SSL_CERT_FILE=~/flow-local/ca.crt
+export SSL_CERT_FILE=~/flow-local/ca-bundle.crt
 flowctl logs --task test/soak/ledger --since 30m | grep -i error
 
 # Read a task's per-transaction ops stats:

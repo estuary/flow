@@ -3,6 +3,7 @@
 
 # Tool versions
 [tools]
+bazel = "9.3.0"
 go = { version = "1.26.11" }
 # `rust` is required, but installation via mise is incompatible with Swatim/rust-cache
 
@@ -101,4 +102,4 @@ _.source = "./mise/tasks/local/stack-env"
 # live in a second [[env]] table, where CARGO_TARGET_DIR / GOBIN (exported by
 # `_.source` above) are visible to its templates.
 [[env]]
-_.path = ["{{ env.CARGO_TARGET_DIR }}/debug", "{{ env.GOBIN }}"]
+_.path = ["{{config_root}}/bazel-bin/stack-bin", "{{ env.CARGO_TARGET_DIR }}/debug", "{{ env.GOBIN }}"]

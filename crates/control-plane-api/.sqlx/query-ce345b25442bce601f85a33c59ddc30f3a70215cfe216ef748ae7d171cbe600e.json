@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                 catalog_name AS \"name!: String\",\n                 build AS \"build: models::Id\",\n                 flow_document::text AS \"document!: String\"\n               FROM config_updates",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!: String",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_updates",
+            "name": "catalog_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "build: models::Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "config_updates",
+            "name": "build"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "document!: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "ce345b25442bce601f85a33c59ddc30f3a70215cfe216ef748ae7d171cbe600e"
+}

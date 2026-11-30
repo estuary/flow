@@ -44,9 +44,9 @@ pub async fn handle_post_stripe_webhook(
     let payload = std::str::from_utf8(&body)
         .map_err(|_| tonic::Status::invalid_argument("webhook body was not valid UTF-8"))?;
 
-    let event = match stripe::Webhook::construct_event(payload, signature, secret) {
+    let event = match stripe_webhook::Webhook::construct_event(payload, signature, secret) {
         Ok(event) => event,
-        Err(stripe::WebhookError::BadParse(err)) => {
+        Err(stripe_webhook::WebhookError::BadParse(err)) => {
             // The signature verified; the payload doesn't fit async-stripe's schema.
             tracing::error!(?err, "failed to parse a validly-signed Stripe event");
             return Err(tonic::Status::invalid_argument("unable to parse event").into());
@@ -66,13 +66,11 @@ pub async fn handle_post_stripe_webhook(
 
 /// Act on a verified event. Only `setup_intent.succeeded` carrying tenant
 /// metadata triggers work; every other event is acknowledged and ignored.
-async fn handle_event(app: &crate::App, event: stripe::Event) -> Result<(), crate::ApiError> {
-    if event.type_ != stripe::EventType::SetupIntentSucceeded {
-        return Ok(());
-    }
-
-    let stripe::EventObject::SetupIntent(setup_intent) = event.data.object else {
-        tracing::warn!("setup_intent.succeeded event did not carry a SetupIntent object");
+async fn handle_event(
+    app: &crate::App,
+    event: stripe_webhook::Event,
+) -> Result<(), crate::ApiError> {
+    let stripe_webhook::EventObject::SetupIntentSucceeded(setup_intent) = event.data.object else {
         return Ok(());
     };
 
@@ -135,37 +133,22 @@ pub(crate) mod tests {
     pub(crate) const DEV_WEBHOOK_SECRET: &str =
         "whsec_0c1ef79638919be66761253b6f15896fa30ddd38fcff54c85b66de122ae36933";
 
-    /// Wrap `object` in an `Event` of the given `type_`, with valid IDs. Stripe's
-    /// `EventId`/resource-id types reject the empty-string defaults on
-    /// deserialization, so tests must supply prefixed ids that round-trip.
-    fn event(type_: stripe::EventType, object: stripe::EventObject) -> stripe::Event {
-        stripe::Event {
-            id: "evt_test".parse().unwrap(),
-            type_,
-            data: stripe::NotificationEventData {
-                object,
-                ..Default::default()
-            },
-            ..Default::default()
-        }
-    }
-
-    /// A SetupIntent event object, optionally stamping `tenant` into its metadata
-    /// (as `create_setup_intent` does in production).
-    fn setup_intent(tenant: Option<&str>) -> stripe::EventObject {
-        let metadata = tenant.map(billing_types::tenant_metadata);
-        stripe::EventObject::SetupIntent(stripe::SetupIntent {
-            id: "seti_test".parse().unwrap(),
-            metadata,
-            ..Default::default()
+    // Deployed webhook endpoints can still send the pre-migration Stripe API version.
+    fn event(type_: &str, object: impl serde::Serialize) -> serde_json::Value {
+        serde_json::json!({
+            "id": "evt_test", "object": "event", "type": type_, "api_version": "2023-10-16",
+            "created": 0, "livemode": false, "pending_webhooks": 1, "data": {"object": object}
         })
     }
 
-    /// A `setup_intent.succeeded` event carrying the given tenant metadata.
-    fn setup_intent_succeeded(tenant: Option<&str>) -> stripe::Event {
+    fn setup_intent_succeeded(tenant: Option<&str>) -> serde_json::Value {
         event(
-            stripe::EventType::SetupIntentSucceeded,
-            setup_intent(tenant),
+            "setup_intent.succeeded",
+            serde_json::json!({
+                "object": "setup_intent", "id": "seti_test", "created": 0, "livemode": false,
+                "usage": "off_session", "status": "succeeded", "payment_method_types": ["card"],
+                "metadata": tenant.map(billing_types::tenant_metadata).unwrap_or_default()
+            }),
         )
     }
 
@@ -196,7 +179,7 @@ pub(crate) mod tests {
 
     /// Sign `event` with `DEV_WEBHOOK_SECRET` (the secret the test server is
     /// configured with) at the current time, then POST it.
-    async fn post_signed(server: &TestServer, event: &stripe::Event) -> reqwest::Response {
+    async fn post_signed(server: &TestServer, event: &serde_json::Value) -> reqwest::Response {
         let payload = serde_json::to_string(event).unwrap();
         let timestamp = chrono::Utc::now().timestamp();
         let signature = stripe_signature(DEV_WEBHOOK_SECRET, timestamp, &payload);
@@ -283,11 +266,13 @@ pub(crate) mod tests {
         // A validly-signed event of a type we don't subscribe to is acked (200)
         // and does no work. Use a realistic customer.updated payload (a Customer
         // object), which is what Stripe would actually deliver for this type.
-        let customer = stripe::EventObject::Customer(stripe::Customer {
-            id: "cus_test".parse().unwrap(),
-            ..Default::default()
-        });
-        let unsubscribed = event(stripe::EventType::CustomerUpdated, customer);
+        let unsubscribed = event(
+            "customer.updated",
+            serde_json::json!({
+                "object": "customer", "id": "cus_test", "created": 0,
+                "livemode": false, "metadata": {}
+            }),
+        );
         let response = post_signed(&server, &unsubscribed).await;
         assert_eq!(response.status(), 200);
     }

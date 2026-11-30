@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "sparse_push_relabel",
+    srcs = ["push_relabel.go"],
+    importpath = "github.com/estuary/flow/go/gazette/allocator/sparse_push_relabel",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "sparse_push_relabel_test",
+    srcs = ["push_relabel_test.go"],
+    embed = [":sparse_push_relabel"],
+    deps = ["@com_github_stretchr_testify//require"],
+)

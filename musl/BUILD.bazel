@@ -1,0 +1,82 @@
+load("//tools/bazel:platform_binary.bzl", "platform_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "Cargo.toml",
+    "Cargo.lock",
+])
+
+constraint_setting(name = "libc")
+
+constraint_value(
+    name = "musl",
+    constraint_setting = ":libc",
+)
+
+platform(
+    name = "arm_platform",
+    constraint_values = [
+        ":musl",
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+[platform_binary(
+    name = name,
+    binary = binary,
+    platform = select({
+        "@platforms//cpu:x86_64": ":x86_platform",
+        "@platforms//cpu:aarch64": ":arm_platform",
+    }),
+) for name, binary in {
+    "connector-init": "//crates/connector-init:flow-connector-init",
+    "capture-python": "//crates/capture-python",
+    "derive-python": "//crates/derive-python",
+    "derive-typescript": "//crates/derive-typescript",
+    "materialize-python": "//crates/materialize-python",
+}.items()]
+
+config_setting(
+    name = "aarch64-unknown-linux-musl",
+    constraint_values = [
+        ":musl",
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+config_setting(
+    name = "aarch64-unknown-linux-gnu",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+platform(
+    name = "x86_platform",
+    constraint_values = [
+        ":musl",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+config_setting(
+    name = "x86_64-unknown-linux-musl",
+    constraint_values = [
+        ":musl",
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+config_setting(
+    name = "x86_64-unknown-linux-gnu",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)

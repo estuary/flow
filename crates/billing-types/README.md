@@ -34,3 +34,5 @@ adjustments.
 
 Run focused checks through `mise exec -- cargo nextest run -p billing-types`. Integration
 tests require this checkout's `local:supabase` and `local:bigtable` services.
+
+The Stripe client uses Rustls with AWS-LC and system trust roots. The SDK pins the Stripe API version for outbound requests. `stripe_fixtures.rs` supplies synthetic objects for the in-memory provider and billing tests.

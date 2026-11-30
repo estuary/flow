@@ -18,7 +18,7 @@ pub struct BillingAddress {
     pub country: Option<String>,
 }
 
-impl From<BillingAddress> for stripe::Address {
+impl From<BillingAddress> for stripe_shared::Address {
     fn from(a: BillingAddress) -> Self {
         Self {
             line1: a.line1,

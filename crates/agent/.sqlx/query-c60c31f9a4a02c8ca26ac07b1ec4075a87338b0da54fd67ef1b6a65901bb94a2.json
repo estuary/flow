@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tenants\n        set trial_start = $2\n        where tenant = $1\n        returning 1 as \"must_exist!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "must_exist!: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c60c31f9a4a02c8ca26ac07b1ec4075a87338b0da54fd67ef1b6a65901bb94a2"
+}

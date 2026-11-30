@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# The runtime skips registry pulls for :local. Resolve that name in the Docker
+# client so concurrent tests can use different builds without retagging it.
+args=()
+if [[ "$1" == run || "$1" == create ]]; then
+    args+=("$1" --label "io.estuary.catalog-test=$FLOW_CATALOG_IMAGE_TAG")
+    shift
+fi
+for arg in "$@"; do
+    case "$arg" in
+        ghcr.io/estuary/capture-python:local|ghcr.io/estuary/materialize-python:local|ghcr.io/estuary/derive-python:local|ghcr.io/estuary/derive-typescript:local)
+            arg="${arg%:local}:$FLOW_CATALOG_IMAGE_TAG" ;;
+    esac
+    args+=("$arg")
+done
+exec "$FLOW_CATALOG_DOCKER" "${args[@]}"

@@ -1,0 +1,22 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "shardspace",
+    srcs = ["shardspace.go"],
+    importpath = "github.com/estuary/flow/go/gazette/consumer/shardspace",
+    visibility = ["//visibility:public"],
+    deps = ["//go/gazette/consumer/protocol"],
+)
+
+go_test(
+    name = "shardspace_test",
+    srcs = ["shardspace_test.go"],
+    embed = [":shardspace"],
+    deps = [
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "@in_gopkg_check_v1//:check_v1",
+        "@in_gopkg_yaml_v2//:yaml_v2",
+    ],
+)

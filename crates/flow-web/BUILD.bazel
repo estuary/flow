@@ -1,0 +1,75 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/bazel:platform_binary.bzl", "platform_binary")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/bazel:wasm.bzl", "wasm_library")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+cargo_package_checks()
+
+wasm_library()
+
+cargo_target(
+    rust_test,
+    name = "web_harness",
+    srcs = ["tests/web.rs"],
+    crate_name = "web",
+    rustc_flags = ["-Copt-level=1"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//cpu:wasm32"],
+)
+
+platform_binary(
+    name = "web_wasm",
+    binary = ":web_harness",
+    platform = "//wasm:platform",
+    testonly = True,
+)
+
+[sh_test(
+    name = browser + "_test",
+    srcs = ["//wasm:browser-test.sh"],
+    args = [
+        browser,
+        "$(rootpath :web_wasm)",
+        "$(rootpath //wasm:runner)",
+        "$(rootpath //wasm:" + browser + ")",
+        "$(rootpath //wasm:" + driver + ")",
+    ],
+    data = [
+        ":web_wasm",
+        "//wasm:runner",
+        "//wasm:" + browser,
+        "//wasm:" + browser + "_runtime",
+        "//wasm:" + driver,
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+) for browser, driver in [("chrome", "chromedriver"), ("firefox", "geckodriver")]]
+
+cargo_target(
+    rust_library,
+    name = "flow-web",
+    crate_name = "flow_web",
+    crate_root = "src/lib.rs",
+    edition = "2021",
+    version = "0.6.12",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(["src/**"], exclude = ["src/**/*.rs"], allow_empty = True),
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":flow-web",
+)
+
+workspace_harness(
+    name = "web_integration_test",
+    crate_name = "web",
+    crate_root = "tests/web.rs",
+    edition = "2021",
+)

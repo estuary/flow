@@ -8,8 +8,7 @@ TimeoutStartSec=300
 
 EnvironmentFile=%h/flow-local/env/config-encryption-%i.env
 
-ExecStartPre=sh -c 'cd ${FLOW_ROOT} && ./mise/tasks/build/local-rust'
-ExecStart=sh -c 'exec ${CARGO_TARGET_DIR}/debug/flow-config-encryption'
+ExecStart=sh -c 'exec "${FLOW_ROOT}/bazel-bin/stack-bin/flow-config-encryption"'
 
 Restart=on-failure
 RestartSec=5s

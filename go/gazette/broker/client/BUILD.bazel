@@ -1,0 +1,53 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//tools/bazel:go.bzl", "go_test")
+
+go_library(
+    name = "client",
+    srcs = [
+        "append_service.go",
+        "append_service_unix.go",
+        "append_service_win.go",
+        "appender.go",
+        "doc.go",
+        "fragment_store_health.go",
+        "list.go",
+        "reader.go",
+        "retry_reader.go",
+        "route_cache.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/broker/client",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/broker/codecs",
+        "//go/gazette/broker/protocol",
+        "@com_github_hashicorp_golang_lru//:golang-lru",
+        "@com_github_pkg_errors//:errors",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@com_github_prometheus_client_golang//prometheus/promauto",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "client_test",
+    srcs = [
+        "append_service_test.go",
+        "appender_test.go",
+        "fragment_store_health_test.go",
+        "list_test.go",
+        "reader_test.go",
+        "retry_reader_test.go",
+        "route_cache_test.go",
+    ],
+    embed = [":client"],
+    deps = [
+        "//go/gazette/broker/codecs",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/broker/teststub",
+        "@com_github_stretchr_testify//require",
+        "@in_gopkg_check_v1//:check_v1",
+    ],
+)

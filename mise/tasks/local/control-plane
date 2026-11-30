@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start control plane agent via systemd (for this stack)"
-#MISE depends=["build:local-rust", "local:tls-cert", "local:supabase", "local:bigtable"]
+#MISE depends=["build:bazel-stack", "local:tls-cert", "local:supabase", "local:bigtable"]
 
 source "$(dirname "$0")/lib.sh"
 ensure_stack_env
@@ -11,8 +11,7 @@ prepare_dirs
 NAME="${FLOW_STACK_NAME}"
 
 # Agent env: this stack's API port, per-stack builds root and DB/bigtable ports,
-# plus the common build/runtime vars (CARGO_TARGET_DIR for the binary path,
-# FLOW_ROOT for the build step) and the two CORS origins the unit passes as
+# plus the checkout (FLOW_ROOT for the Bazel binary) and the CORS origins the unit passes as
 # --allow-origin flags: the global FLOW_DASHBOARD_ORIGIN and the optional
 # per-stack UI at FLOW_PORT_DASHBOARD (base+5).
 {
@@ -34,7 +33,7 @@ SERVE_ALERT_NOTIFICATIONS=true
 NO_COLOR=1
 RUST_LOG=info
 SERVE_HANDLERS=true
-SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
+SSL_CERT_FILE=${FLOW_LOCAL}/ca-bundle.crt
 
 # Decrypts data-plane HMAC keys. Its public half is the age recipient to which
 # local:data-plane encrypts them. No other service holds this key.
@@ -74,6 +73,7 @@ fi
 
 # Config-encryption service environment for stack ${NAME}.
 API_PORT=${FLOW_PORT_CONFIG_ENC}
+SSL_CERT_FILE=${FLOW_LOCAL}/ca-bundle.crt
 RUST_LOG=info
 
 # This matches SOPS_AGE_KEY in the reactor development task.

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO config_updates (catalog_name, build, ts, flow_document)\n        VALUES ($1::catalog_name, $2::flowid, $3, $4)\n        ON CONFLICT (catalog_name)\n        DO UPDATE SET\n            build = EXCLUDED.build,\n            ts = EXCLUDED.ts,\n            flow_document = EXCLUDED.flow_document\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "catalog_name",
+            "kind": {
+              "Domain": "Text"
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        },
+        "Timestamptz",
+        "Json"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e576268789a1d6d367b78e13dce88444a2e794ea1f606d19d6c911b28e07e7ad"
+}

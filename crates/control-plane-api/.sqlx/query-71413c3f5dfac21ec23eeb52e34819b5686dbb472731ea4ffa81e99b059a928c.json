@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT valid_for = interval '0' AS \"zeroed!\" FROM public.refresh_tokens WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "zeroed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "71413c3f5dfac21ec23eeb52e34819b5686dbb472731ea4ffa81e99b059a928c"
+}

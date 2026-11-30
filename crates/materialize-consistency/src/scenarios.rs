@@ -939,10 +939,7 @@ mod test {
     /// unrelated-looking scenario that flakes.
     #[test]
     fn every_shard_reconfiguring_scenario_is_capped() {
-        let config = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml"),
-        )
-        .expect("reading the workspace nextest configuration");
+        let config = include_str!("../../../.config/nextest.toml");
 
         for scenario in all() {
             if !(scenario.split_shards || scenario.join_shards) {

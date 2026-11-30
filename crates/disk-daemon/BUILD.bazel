@@ -1,0 +1,72 @@
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "disk-daemon",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "disk_daemon",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "flow-disk-daemon",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = glob(
+        ["src/**"],
+        allow_empty = True,
+        exclude = ["src/**/*.rs"],
+    ) + [],
+    crate_name = "flow_disk_daemon",
+    crate_root = "src/main.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":disk-daemon",
+)
+
+workspace_harness(
+    name = "flow_disk_daemon_bin_test",
+    crate_name = "flow_disk_daemon",
+    crate_root = "src/main.rs",
+)
+
+[cargo_target(
+    rust_test,
+    name = name + "_inventory_test",
+    crate_name = name,
+    crate_root = "tests/" + name + ".rs",
+    srcs = ["tests/" + name + ".rs"] + glob(["tests/support/**/*.rs"]),
+    args = ["--list"],
+    data = [":flow-disk-daemon"],
+    edition = "2024",
+    rustc_env = {"CARGO_BIN_EXE_flow-disk-daemon": "$(rootpath :flow-disk-daemon)"},
+) for name in [
+    "durability",
+    "failover",
+    "lifecycle",
+    "mounts",
+    "protocol",
+    "pruning",
+    "resilience",
+]]

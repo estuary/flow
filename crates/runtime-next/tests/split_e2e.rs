@@ -469,7 +469,9 @@ async fn journal_auto_split_converges_to_floor() {
     // not-yet-evaluated leaf with keys hashing into its own range: a few
     // over-rate transactions drain its credit, it throttles, goes due, and
     // takes the terminal AtFloor off-ramp.
-    let deadline = Instant::now() + Duration::from_secs(45);
+    // Broker flow control delays each targeted append. Bound stalls between
+    // terminal outcomes as the 32 leaves drain in sequence.
+    let mut deadline = Instant::now() + Duration::from_secs(45);
     while at_floor.len() < FLOOR_PARTITIONS {
         assert!(
             Instant::now() < deadline,
@@ -489,6 +491,7 @@ async fn journal_auto_split_converges_to_floor() {
         let samples = take_samples(&mut publisher);
         observe(&mut policy, &samples, now);
 
+        let previous_count = at_floor.len();
         dispatch_one_split(
             &mut policy,
             &publisher,
@@ -497,6 +500,9 @@ async fn journal_auto_split_converges_to_floor() {
             &mut at_floor,
         )
         .await;
+        if at_floor.len() > previous_count {
+            deadline = Instant::now() + Duration::from_secs(45);
+        }
     }
 
     assert_eq!(

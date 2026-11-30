@@ -20,11 +20,9 @@ const DEQUEUE_INTERVAL: Duration = Duration::from_secs(5);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 // Amount of time each poll sleeps before responding.
 const SLEEP_FOR: Duration = Duration::from_secs(0);
-// Database under test. The local stack's Postgres port is dynamic (one stack
-// per checkout), so the URL comes from FLOW_PG_URL (set by
-// mise/tasks/local/stack-env). Run this test via mise so the env is set.
+// The harness supplies its migrated database through FLOW_PG_URL.
 fn fixed_database_url() -> String {
-    std::env::var("FLOW_PG_URL").expect("FLOW_PG_URL must be set — run via 'mise run'")
+    std::env::var("FLOW_PG_URL").expect("the test harness must set FLOW_PG_URL")
 }
 
 #[tokio::test]

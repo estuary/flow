@@ -95,13 +95,19 @@ pub enum ChargeStatus {
     Succeeded,
 }
 
-impl From<&stripe::ChargeStatus> for ChargeStatus {
-    fn from(s: &stripe::ChargeStatus) -> Self {
-        match s {
-            stripe::ChargeStatus::Failed => Self::Failed,
-            stripe::ChargeStatus::Pending => Self::Pending,
-            stripe::ChargeStatus::Succeeded => Self::Succeeded,
-        }
+impl TryFrom<&stripe_shared::ChargeStatus> for ChargeStatus {
+    type Error = async_graphql::Error;
+    fn try_from(s: &stripe_shared::ChargeStatus) -> Result<Self> {
+        Ok(match s {
+            stripe_shared::ChargeStatus::Failed => Self::Failed,
+            stripe_shared::ChargeStatus::Pending => Self::Pending,
+            stripe_shared::ChargeStatus::Succeeded => Self::Succeeded,
+            _ => {
+                return Err(async_graphql::Error::new(format!(
+                    "unknown Stripe charge status {s}"
+                )));
+            }
+        })
     }
 }
 
@@ -114,7 +120,7 @@ pub struct InvoicePaymentDetails {
 }
 
 impl InvoicePaymentDetails {
-    fn from_charge(charge: &stripe::Charge) -> Self {
+    fn from_charge(charge: &stripe_shared::Charge) -> Result<Self> {
         let (card, us_bank_account) = match charge.payment_method_details {
             Some(ref details) => (
                 details.card.as_ref().map(CardPaymentMethodDetails::from),
@@ -125,22 +131,19 @@ impl InvoicePaymentDetails {
             ),
             None => (None, None),
         };
-        Self {
-            status: ChargeStatus::from(&charge.status),
+        Ok(Self {
+            status: ChargeStatus::try_from(&charge.status)?,
             receipt_url: charge.receipt_url.clone(),
             card,
             us_bank_account,
-        }
+        })
     }
 }
 
 #[ComplexObject]
 impl Invoice {
     async fn amount_due(&self, ctx: &Context<'_>) -> Result<Option<i64>> {
-        Ok(self
-            .stripe_invoice(ctx)
-            .await?
-            .and_then(|inv| inv.amount_due))
+        Ok(self.stripe_invoice(ctx).await?.map(|inv| inv.amount_due))
     }
 
     async fn status(&self, ctx: &Context<'_>) -> Result<Option<String>> {
@@ -168,12 +171,22 @@ impl Invoice {
         let Some(invoice) = self.stripe_invoice(ctx).await? else {
             return Ok(None);
         };
-        let Some(ref pi) = invoice.payment_intent else {
+        // TODO: Expose a payments list for clients that need partial or non-default
+        // payments. Keep paymentDetails tied to the invoice's default payment.
+        let Some(pi) = invoice
+            .payments
+            .as_ref()
+            .and_then(|payments| payments.data.iter().find(|payment| payment.is_default))
+            .and_then(|payment| payment.payment.payment_intent.as_ref())
+        else {
             return Ok(None);
         };
         let loader = ctx.data::<DataLoader<ChargeDataLoader>>()?;
-        let charge = loader.load_one(pi.id()).await?;
-        Ok(charge.map(|ref c| InvoicePaymentDetails::from_charge(c)))
+        let charge = loader.load_one(pi.id().clone()).await?;
+        charge
+            .as_ref()
+            .map(InvoicePaymentDetails::from_charge)
+            .transpose()
     }
 }
 
@@ -192,11 +205,11 @@ impl Invoice {
 
     /// The finalized Stripe invoice for this bill, if one is available. Draft
     /// invoices and bills without a recorded invoice return `null`.
-    async fn stripe_invoice(&self, ctx: &Context<'_>) -> Result<Option<stripe::Invoice>> {
+    async fn stripe_invoice(&self, ctx: &Context<'_>) -> Result<Option<stripe_shared::Invoice>> {
         let Some(invoice_id) = &self.stripe_invoice_id else {
             return Ok(None);
         };
-        let invoice_id: stripe::InvoiceId = invoice_id
+        let invoice_id: stripe_shared::InvoiceId = invoice_id
             .parse()
             .map_err(|_| async_graphql::Error::new("invalid recorded Stripe invoice ID"))?;
         let loader = ctx.data::<DataLoader<StripeInvoiceLoader>>()?;
@@ -319,39 +332,51 @@ mod tests {
         }
 
         let mock = billing::InMemoryBillingProvider::new();
-        mock.add_invoice(stripe::Invoice {
-            id: "in_paid".parse().unwrap(),
-            amount_due: Some(2600),
-            status: Some(stripe::InvoiceStatus::Paid),
+        mock.add_invoice(stripe_shared::Invoice {
+            id: Some("in_paid".parse().unwrap()),
+            amount_due: 2600,
+            status: Some(stripe_shared::InvoiceStatus::Paid),
             invoice_pdf: Some("https://example.test/invoice.pdf".to_string()),
             hosted_invoice_url: Some("https://example.test/hosted".to_string()),
-            payment_intent: Some(stripe::Expandable::Id("pi_test_123".parse().unwrap())),
-            ..Default::default()
+            payments: Some(serde_json::from_value(json!({
+                "object":"list", "url":"/v1/invoice_payments", "has_more":false,
+                "data":[
+                    {"id":"inpay_other","invoice":"in_paid","amount_requested":2600,"created":0,
+                     "currency":"usd","is_default":false,"livemode":false,"status":"paid","status_transitions":{},
+                     "payment":{"type":"payment_intent","payment_intent":"pi_other"}},
+                    {"id":"inpay_default","invoice":"in_paid","amount_requested":2600,"created":0,
+                     "currency":"usd","is_default":true,"livemode":false,"status":"paid","status_transitions":{},
+                     "payment":{"type":"payment_intent","payment_intent":"pi_test_123"}}
+                ]
+            })).unwrap()),
+            ..billing_types::stripe_fixtures::invoice()
         });
-        mock.add_invoice(stripe::Invoice {
-            id: "in_draft".parse().unwrap(),
-            amount_due: Some(2500),
-            status: Some(stripe::InvoiceStatus::Draft),
-            ..Default::default()
+        mock.add_invoice(stripe_shared::Invoice {
+            id: Some("in_draft".parse().unwrap()),
+            amount_due: 2500,
+            status: Some(stripe_shared::InvoiceStatus::Draft),
+            ..billing_types::stripe_fixtures::invoice()
         });
-        mock.add_payment_intent(stripe::PaymentIntent {
+        mock.add_payment_intent(stripe_shared::PaymentIntent {
             id: "pi_test_123".parse().unwrap(),
-            latest_charge: Some(stripe::Expandable::Object(Box::new(stripe::Charge {
-                status: stripe::ChargeStatus::Succeeded,
-                receipt_url: Some("https://example.test/receipt".to_string()),
-                payment_method_details: Some(stripe::PaymentMethodDetails {
-                    card: Some(stripe::PaymentMethodDetailsCard {
-                        brand: Some("visa".to_string()),
-                        last4: Some("4242".to_string()),
-                        exp_month: 12,
-                        exp_year: 2025,
-                        ..Default::default()
+            latest_charge: Some(stripe_types::Expandable::Object(Box::new(
+                stripe_shared::Charge {
+                    status: stripe_shared::ChargeStatus::Succeeded,
+                    receipt_url: Some("https://example.test/receipt".to_string()),
+                    payment_method_details: Some(stripe_shared::PaymentMethodDetails {
+                        card: Some(stripe_shared::PaymentMethodDetailsCard {
+                            brand: Some("visa".to_string()),
+                            last4: Some("4242".to_string()),
+                            exp_month: 12,
+                            exp_year: 2025,
+                            ..billing_types::stripe_fixtures::payment_method_details_card()
+                        }),
+                        ..billing_types::stripe_fixtures::payment_method_details()
                     }),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }))),
-            ..Default::default()
+                    ..billing_types::stripe_fixtures::charge()
+                },
+            ))),
+            ..billing_types::stripe_fixtures::payment_intent()
         });
 
         let (server, token) = start_server_and_token(&pool, user_id, tenant, Arc::new(mock)).await;

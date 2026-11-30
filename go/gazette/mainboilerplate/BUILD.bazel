@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "mainboilerplate",
+    srcs = [
+        "client.go",
+        "cmdreg.go",
+        "config.go",
+        "diagnostics.go",
+        "etcd.go",
+        "logging.go",
+        "service.go",
+    ],
+    importpath = "github.com/estuary/flow/go/gazette/mainboilerplate",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//go/gazette/auth",
+        "//go/gazette/broker/client",
+        "//go/gazette/broker/protocol",
+        "//go/gazette/consumer/protocol",
+        "//go/gazette/server",
+        "@com_github_dustinkirkland_golang_petname//:golang-petname",
+        "@com_github_grpc_ecosystem_go_grpc_prometheus//:go-grpc-prometheus",
+        "@com_github_jessevdk_go_flags//:go-flags",
+        "@com_github_prometheus_client_golang//prometheus/promhttp",
+        "@com_github_sirupsen_logrus//:logrus",
+        "@io_etcd_go_etcd_client_v3//:client",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//backoff",
+    ],
+)
