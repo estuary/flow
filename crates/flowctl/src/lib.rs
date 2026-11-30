@@ -11,6 +11,7 @@ mod discover;
 mod draft;
 mod generate;
 mod graphql;
+mod live_spec;
 mod local_connector;
 pub mod local_specs;
 mod ops;

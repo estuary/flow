@@ -289,39 +289,8 @@ async fn do_split_journals(
     let selector = &args.selector;
 
     // Get collection's built spec first for better error messages
-    #[derive(serde::Deserialize)]
-    struct LiveSpecResult {
-        built_spec: Option<models::RawValue>,
-    }
-
-    let results: Vec<LiveSpecResult> = flow_client_next::postgrest::exec(
-        ctx.pg
-            .from("live_specs_ext")
-            .select("built_spec")
-            .eq("catalog_name", &selector.collection)
-            .eq("spec_type", "collection")
-            .limit(1),
-        ctx.access_token().as_deref(),
-    )
-    .await?;
-
-    let built_spec = match results.first() {
-        Some(LiveSpecResult {
-            built_spec: Some(spec),
-        }) => spec,
-        Some(LiveSpecResult { built_spec: None }) => {
-            anyhow::bail!(
-                "Collection '{}' exists but has no built spec",
-                selector.collection
-            )
-        }
-        None => {
-            anyhow::bail!("Collection '{}' not found", selector.collection)
-        }
-    };
-
-    // Parse the built spec to get partition template
-    let collection_spec: proto_flow::flow::CollectionSpec = serde_json::from_str(built_spec.get())?;
+    let collection_spec =
+        crate::live_spec::fetch_built_collection(ctx, &selector.collection).await?;
     let partition_template = collection_spec
         .partition_template
         .as_ref()
