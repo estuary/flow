@@ -28,15 +28,22 @@ impl async_graphql::extensions::Extension for AuthorizationErrors {
             let Some(denial) = error.source::<AuthorizationDenied>() else {
                 continue;
             };
-            let options = bundles_containing_capability_bit(denial.capability_bit);
-            let descriptions: Vec<_> = options.iter().map(|option| option.join(" + ")).collect();
-            error.message.push_str(&format!(
-                ". Requires capabilities: {}",
-                descriptions.join(" or ")
-            ));
+            let bundles = bundles_containing_capability_bit(denial.capability_bit);
+            // A denial names bundles as GraphQL spells them, so a client may
+            // pass a name back in its next request.
+            let names: Vec<String> = bundles
+                .iter()
+                .map(|bundle| async_graphql::InputType::to_value(bundle).to_string())
+                .collect();
+            error
+                .message
+                .push_str(&format!(". Retry with one of: {}", names.join(", ")));
             let extensions = error.extensions.get_or_insert_with(Default::default);
             extensions.set("code", "FORBIDDEN");
-            extensions.set("requiredBundleOptions", options);
+            extensions.set(
+                "requiredBundleOptions",
+                async_graphql::InputType::to_value(&bundles),
+            );
         }
         response
     }
@@ -70,7 +77,9 @@ pub(super) async fn verify_authorization(
     }
 }
 
-fn bundles_containing_capability_bit(required: models::authz::CapabilityBit) -> Vec<Vec<String>> {
+fn bundles_containing_capability_bit(
+    required: models::authz::CapabilityBit,
+) -> Vec<models::authz::CapabilityBundle> {
     use models::authz::CapabilityBundle;
     let mut options: Vec<_> = <CapabilityBundle as strum::VariantArray>::VARIANTS
         .iter()
@@ -79,17 +88,12 @@ fn bundles_containing_capability_bit(required: models::authz::CapabilityBit) -> 
             if !bits.contains(required) {
                 return None;
             }
-            let name = serde_json::to_value(bundle)
-                .expect("bundle serializes")
-                .as_str()
-                .expect("bundle is a string")
-                .to_owned();
-            Some((bits.len(), vec![name]))
+            Some((bits.len(), *bundle))
         })
         .collect();
     // Prefer the bundles that grant the fewest capability bits.
     options.sort();
-    options.into_iter().map(|(_, names)| names).collect()
+    options.into_iter().map(|(_, bundle)| bundle).collect()
 }
 
 #[cfg(test)]
@@ -173,7 +177,7 @@ mod tests {
             "data": null,
             "errors": [
               {
-                "message": "billing access denied. Requires capabilities: edit_billing or billing or admin",
+                "message": "billing access denied. Retry with one of: EditBilling, Billing, Admin",
                 "locations": [
                   {
                     "line": 1,
@@ -186,15 +190,9 @@ mod tests {
                 "extensions": {
                   "code": "FORBIDDEN",
                   "requiredBundleOptions": [
-                    [
-                      "edit_billing"
-                    ],
-                    [
-                      "billing"
-                    ],
-                    [
-                      "admin"
-                    ]
+                    "EditBilling",
+                    "Billing",
+                    "Admin"
                   ]
                 }
               }
