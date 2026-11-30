@@ -665,11 +665,11 @@ mod test {
         assert_eq!(unauth["errors"][0]["message"], "Authentication is required");
         for (capability_mask, prefix_mask) in [
             (Some(vec![]), None),
-            (Some(vec!["admin".to_string()]), None),
+            (Some(vec!["Admin".to_string()]), None),
             (None, Some(vec!["acmeCo/".to_string()])),
             (None, Some(vec![])),
             (
-                Some(vec!["admin".to_string()]),
+                Some(vec!["Admin".to_string()]),
                 Some(vec!["acmeCo/".to_string()]),
             ),
         ] {

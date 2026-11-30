@@ -96,7 +96,7 @@ mod tests {
         for (capability_mask, prefix_mask, service_account, allowed) in [
             (None, None, false, true),
             (Some(vec![]), None, false, false),
-            (Some(vec!["admin".into()]), None, false, false),
+            (Some(vec!["Admin".into()]), None, false, false),
             (None, Some(vec!["acmeCo/".into()]), false, false),
             (None, Some(vec![]), false, false),
             (None, None, true, false),

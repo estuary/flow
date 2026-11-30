@@ -84,6 +84,15 @@ impl std::fmt::Display for CapabilityBit {
     }
 }
 
+// A bundle's name is its variant's, in PascalCase (`TeamAdmin`). serde,
+// strum, and GraphQL spell it so, which makes it the one name a client sees:
+// in GraphQL, REST requests, token masks, and messages. A client may pass a
+// name from a denial straight into its next request.
+// `parse_capability_bundle` parses it. Only the Postgres `capability_bundle`
+// enum spells it in snake_case (`team_admin`).
+//
+// These notes are `//` comments because doc comments here are published as
+// the GraphQL schema's description of `CapabilityBundle`.
 /// A stable, named bundle of capability bits. Grants and token capability
 /// masks name bundles rather than bits, so bits may be added, split, or
 /// merged without changing stored grants or minted tokens.
@@ -98,9 +107,11 @@ impl std::fmt::Display for CapabilityBit {
     Hash,
     Serialize,
     Deserialize,
+    strum::Display,
+    strum::EnumString,
+    strum::IntoStaticStr,
     strum::VariantArray,
 )]
-#[serde(rename_all = "snake_case")]
 #[cfg_attr(
     feature = "sqlx-support",
     derive(sqlx::Type),
@@ -226,6 +237,50 @@ impl CapabilityBundle {
     }
 }
 
+/// Parses the name of any `CapabilityBundle`.
+pub fn parse_capability_bundle(name: &str) -> Result<CapabilityBundle, String> {
+    name.parse().map_err(|_| {
+        let known: Vec<&str> = <CapabilityBundle as strum::VariantArray>::VARIANTS
+            .iter()
+            .map(<&str>::from)
+            .collect();
+        format!(
+            "Unknown capability bundle {name:?}: use any of {}.",
+            known.join(", ")
+        )
+    })
+}
+
+/// Parses a token's capability mask into the union of its named bundles.
+pub fn parse_capability_mask(names: &[String]) -> Result<CapabilityBits, String> {
+    names
+        .iter()
+        .try_fold(CapabilityBits::empty(), |bits, name| {
+            Ok(bits | parse_capability_bundle(name)?.bits())
+        })
+}
+
+/// Parses a token's prefix mask. Each prefix must be a nonempty catalog prefix.
+/// The result is sorted, and drops duplicates and prefixes nested under
+/// another listed prefix, since they add no authority.
+pub fn parse_prefix_mask(prefixes: &[String]) -> Result<Vec<String>, String> {
+    for prefix in prefixes {
+        // CATALOG_PREFIX_RE also matches the empty string, which would be a
+        // prefix of every name.
+        if prefix.is_empty() || validator::Validate::validate(&crate::Prefix::new(prefix)).is_err()
+        {
+            return Err(format!(
+                "Invalid prefix {prefix:?}: use a nonempty catalog prefix ending in '/'."
+            ));
+        }
+    }
+    let mut prefixes = prefixes.to_vec();
+    prefixes.sort_unstable();
+    prefixes.dedup_by(|prefix, previous| prefix.starts_with(previous.as_str()));
+
+    Ok(prefixes)
+}
+
 /// Returns bundles whose bits are all contained in `bits`.
 pub fn bundles_covering(bits: CapabilityBits) -> impl Iterator<Item = CapabilityBundle> {
     <CapabilityBundle as strum::VariantArray>::VARIANTS
@@ -341,36 +396,46 @@ mod tests {
           [
             "partial",
             [
-              "catalog_read"
+              "CatalogRead"
             ]
           ],
           [
             "single_bit",
             [
-              "view_billing"
+              "ViewBilling"
             ]
           ],
           [
             "exact",
             [
-              "viewer",
-              "view_data_plane_private_networking",
-              "catalog_read"
+              "Viewer",
+              "ViewDataPlanePrivateNetworking",
+              "CatalogRead"
             ]
           ],
           [
             "overlapping",
             [
-              "viewer",
-              "writer",
-              "billing",
-              "view_billing",
-              "edit_billing",
-              "view_data_plane_private_networking",
-              "catalog_read"
+              "Viewer",
+              "Writer",
+              "Billing",
+              "ViewBilling",
+              "EditBilling",
+              "ViewDataPlanePrivateNetworking",
+              "CatalogRead"
             ]
           ]
         ]
         "#);
+    }
+
+    #[test]
+    fn bundle_names_are_serde_names() {
+        for bundle in <super::CapabilityBundle as strum::VariantArray>::VARIANTS {
+            let name: &str = bundle.into();
+            assert_eq!(serde_json::to_value(bundle).unwrap(), name);
+            assert_eq!(bundle.to_string(), name);
+            assert_eq!(super::parse_capability_bundle(name), Ok(*bundle));
+        }
     }
 }

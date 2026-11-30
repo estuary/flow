@@ -28,7 +28,8 @@ pub(crate) async fn handle_get_status(
 ) -> Result<axum::Json<Vec<StatusResponse>>, crate::ApiError> {
     let policy_result = crate::evaluate_names_authorization(
         env.snapshot(),
-        env.claims()?,
+        env.subject()?,
+        env.claims()?.email.as_deref(),
         models::authz::CapabilityBundle::Viewer,
         &name,
     );
@@ -42,16 +43,12 @@ pub(crate) async fn handle_get_status(
     let status = if connected {
         // Filter out any names that the user cannot read before fetching the statuses
         let unfiltered_names = add_connected_names(&name, &env.pg_pool).await?;
-        let (snapshot, claims) = (env.snapshot(), env.claims()?);
+        let (snapshot, subject) = (env.snapshot(), env.subject()?);
 
         let filtered = unfiltered_names
             .into_iter()
             .filter(|name| {
-                snapshot.is_user_authorized(
-                    &claims.subject(),
-                    name,
-                    models::authz::CapabilityBundle::Viewer,
-                )
+                snapshot.is_user_authorized(subject, name, models::authz::CapabilityBundle::Viewer)
             })
             .collect::<Vec<_>>();
 

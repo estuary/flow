@@ -87,7 +87,7 @@ impl LegalTermsQuery {
         let required = models::authz::CapabilityBit::CatalogRead;
         let prefixes = super::authorized_prefixes::authorized_prefixes(
             env.snapshot(),
-            &env.claims()?.subject(),
+            env.subject()?,
             required,
             Some(&tenant),
         );
@@ -156,7 +156,7 @@ impl LegalTermsMutation {
         let authorized = tables::UserGrant::is_authorized(
             &[],
             &env.snapshot().user_grants,
-            &claims.subject(),
+            env.subject()?,
             tenant.as_str(),
             required,
         );
@@ -436,7 +436,7 @@ mod test {
             .await
             .unwrap();
         let admin_mask =
-            server.make_restricted_access_token(user, None, Some(vec!["admin".to_string()]), None);
+            server.make_restricted_access_token(user, None, Some(vec!["Admin".to_string()]), None);
         let prefix_mask = server.make_restricted_access_token(
             user,
             None,
@@ -548,7 +548,7 @@ mod test {
             (None, Some(vec!["nestedCo/data/sub/".to_string()])),
             (None, Some(vec!["nestedCo/other/".to_string()])),
             (None, Some(vec!["otherCo/".to_string()])),
-            (Some(vec!["billing".to_string()]), None),
+            (Some(vec!["Billing".to_string()]), None),
         ] {
             let token =
                 server.make_restricted_access_token(user, None, capability_mask, prefix_mask);
