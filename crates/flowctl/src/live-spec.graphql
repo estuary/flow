@@ -1,0 +1,13 @@
+query FetchLiveSpec($name: Name!) {
+    liveSpecs(by: { names: [$name] }) {
+        edges {
+            node {
+                liveSpec {
+                    catalogType
+                    builtSpec
+                    dataPlaneName
+                }
+            }
+        }
+    }
+}
