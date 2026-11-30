@@ -6,18 +6,16 @@ use anyhow::Context;
 use axum::http;
 use clap::Parser;
 use control_plane_api::{App, publications::Publisher};
-use derivative::Derivative;
 use futures::FutureExt;
 use sqlx::{ConnectOptions, Connection};
 use std::sync::Arc;
 
 /// Agent is a daemon which runs server-side tasks of the Flow control-plane.
-#[derive(Derivative, Parser)]
-#[derivative(Debug)]
+#[derive(derive_more::Debug, Parser)]
 #[clap(author, version, about, long_about = None)]
 struct Args {
     /// URL of the postgres database.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[clap(
         long = "database",
         env = "DATABASE_URL",
@@ -39,24 +37,24 @@ struct Args {
     /// Stripe secret API key. When provided, the billing GraphQL queries and
     /// mutations that interact with Stripe are enabled. Without this, those
     /// operations return an error indicating billing is not configured.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[clap(long = "stripe-api-key", env = "STRIPE_API_KEY")]
     stripe_api_key: Option<String>,
     /// Token for the Fly.io Sprites API. When provided, the sandbox GraphQL
     /// mutations are enabled. Without it, those operations return an error
     /// indicating sandboxes are not configured.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[clap(long = "sprites-token", env = "SPRITES_TOKEN")]
     sprites_token: Option<String>,
     /// Signing secret for verifying inbound Stripe webhook deliveries. When
     /// unset, the Stripe webhook endpoint fails closed. Intentionally has no
     /// default: production must set it explicitly, and never silently falls back
     /// to the source-tree dev fixture.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[clap(long = "stripe-webhook-secret", env = "STRIPE_WEBHOOK_SECRET")]
     stripe_webhook_secret: Option<String>,
     /// Optional control-plane OAuth service.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[command(flatten)]
     oauth_config: Option<control_plane_api::server::public::oauth::Config>,
     /// Whether to serve job handlers within this agent instance.
@@ -129,7 +127,7 @@ struct Args {
     /// Optional api key for sending alert notification emails via resend. If
     /// not provided, then sending alert emails will be disabled, and any alert
     /// emails that would be sent will instead be logged as warnings.
-    #[derivative(Debug = "ignore")]
+    #[debug(skip)]
     #[clap(
         long,
         env,

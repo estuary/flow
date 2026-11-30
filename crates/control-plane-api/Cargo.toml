@@ -49,7 +49,6 @@ bytes = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 colored_json = { workspace = true }
-derivative = { workspace = true }
 enumset = { workspace = true }
 futures = { workspace = true }
 heck = { workspace = true }

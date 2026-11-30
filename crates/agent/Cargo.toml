@@ -50,7 +50,7 @@ bytes = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 colored_json = { workspace = true }       # Used to render ops::Logs for UI.
-derivative = { workspace = true }
+derive_more = { workspace = true }
 futures = { workspace = true }
 humantime = { workspace = true }
 humantime-serde = { workspace = true }
