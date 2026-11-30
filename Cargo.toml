@@ -254,7 +254,7 @@ yaml-merge-keys = { version = "0", features = ["serde_yaml"] }
 zerocopy = { version = "0.8", features = ["derive"] }
 zip = "9"
 zstd = "0"
-derivative = "2"
+derive_more = { version = "2", features = ["debug"] }
 
 # AWS packages
 aws-config = "1"

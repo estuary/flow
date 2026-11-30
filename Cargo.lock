@@ -113,7 +113,7 @@ dependencies = [
  "colored_json",
  "control-plane-api",
  "dekaf",
- "derivative",
+ "derive_more",
  "discover",
  "doc",
  "futures",
@@ -2219,7 +2219,6 @@ dependencies = [
  "clap",
  "colored_json",
  "coroutines",
- "derivative",
  "discover",
  "doc",
  "enumset",
@@ -2987,17 +2986,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "derivative"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcc3dd5e9e9c0b295d6e1e4d811fb6f157d5ffd784b8d202fc62eac8035a770b"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 1.0.109",
-]
-
-[[package]]
 name = "derive"
 version = "0.0.0"
 dependencies = [
@@ -3154,6 +3142,7 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
+ "unicode-xid",
 ]
 
 [[package]]
@@ -9800,6 +9789,12 @@ name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
+name = "unicode-xid"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unit-prefix"
