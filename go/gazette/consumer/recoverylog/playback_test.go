@@ -377,6 +377,22 @@ func (s *PlaybackSuite) TestMakeLive(c *gc.C) {
 	c.Check(string(b), gc.Equals, "prop-value")
 }
 
+func (s *PlaybackSuite) TestLivePath(c *gc.C) {
+	for _, tc := range []struct{ path, expect string }{
+		{"/a", "/dir/a"},
+		{"/a/b", "/dir/a/b"},
+		{"", ""},
+		{"a", ""},       // Not rooted.
+		{"/a/", ""},     // Not clean.
+		{"/a/../b", ""}, // Not clean.
+		{"/", ""},
+	} {
+		var p, err = livePath("/dir", tc.path)
+		c.Check(p, gc.Equals, tc.expect)
+		c.Check(err == nil, gc.Equals, tc.expect != "")
+	}
+}
+
 func (s *PlaybackSuite) TestPlayWithFinishAtWriteHead(c *gc.C) {
 	var broker, cleanup = newBrokerAndLog(c)
 	defer cleanup()
