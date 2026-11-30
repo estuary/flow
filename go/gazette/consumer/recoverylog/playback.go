@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/ioutil"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -717,9 +718,9 @@ func makeLive(dir string, fsm *FSM, files fnodeFileMap) error {
 
 		// Link backing-file into target paths.
 		for link := range liveNode.Links {
-			var targetPath = filepath.Join(dir, link)
-
-			if err := os.MkdirAll(filepath.Dir(targetPath), 0777); err != nil {
+			if targetPath, err := livePath(dir, link); err != nil {
+				return err
+			} else if err = os.MkdirAll(filepath.Dir(targetPath), 0777); err != nil {
 				return err
 			} else if err = os.Link(stagedPath(dir, fnode), targetPath); err != nil {
 				return err
@@ -751,10 +752,10 @@ func makeLive(dir string, fsm *FSM, files fnodeFileMap) error {
 
 	// Write property files.
 	for path, content := range fsm.Properties {
-		var targetPath = filepath.Join(dir, path)
-
 		// Write |content| to |targetPath|. Expect it to not exist.
-		if err := os.MkdirAll(filepath.Dir(targetPath), 0777); err != nil {
+		if targetPath, err := livePath(dir, path); err != nil {
+			return err
+		} else if err = os.MkdirAll(filepath.Dir(targetPath), 0777); err != nil {
 			return err
 		} else if fout, err := os.OpenFile(targetPath,
 			os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666); err != nil {
@@ -766,6 +767,13 @@ func makeLive(dir string, fsm *FSM, files fnodeFileMap) error {
 		}
 	}
 	return nil
+}
+
+func livePath(dir, p string) (string, error) {
+	if p == "/" || !path.IsAbs(p) || path.Clean(p) != p {
+		return "", fmt.Errorf("malformed recorded path %q", p)
+	}
+	return filepath.Join(dir, p), nil
 }
 
 func extendErr(err error, mFmt string, args ...interface{}) error {
