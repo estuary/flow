@@ -2483,19 +2483,23 @@ type PrefixRef {
 	entirely from the `bundles` column rather than the legacy column.
 	
 	Exists solely so the dashboard's read/write/admin prefix-bucket
-	store keeps working until it migrates to consuming `capabilities`
-	directly. Once that migration lands, this field and its derivation
-	can be deleted.
+	store keeps working until it migrates to `capabilityBundles`.
+	Once that migration lands, this field and its derivation can be
+	deleted.
 	"""
 	userCapability: Capability!
 	"""
-	Fine-grained capabilities the user has at this prefix.
+	Capability bits the user holds at this prefix.
 	"""
-	capabilityBits: [CapabilityBit!]! @deprecated(reason: "Use capabilities instead.")
+	capabilityBits: [CapabilityBit!]! @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 	"""
-	Capability bundles that cover the user's capability bits at this prefix.
+	Capability bundles whose bits the user holds at this prefix.
 	"""
-	capabilities: [CapabilityBundle!]!
+	capabilityBundles: [CapabilityBundle!]!
+	"""
+	Capability bundles whose bits the user holds at this prefix.
+	"""
+	capabilities: [CapabilityBundle!]! @deprecated(reason: "Use `PrefixRef.capabilityBundles` instead.")
 }
 
 type PrefixRefConnection {
@@ -2528,7 +2532,7 @@ input PrefixesBy {
 	Returns only prefixes where the user holds the capability bits of this
 	legacy tier.
 	"""
-	minCapability: Capability!
+	minCapability: Capability! = none
 }
 
 """
@@ -2828,7 +2832,7 @@ type QueryRoot {
 	Returns all possible alert types with their user-facing metadata.
 	"""
 	alertTypes: [AlertTypeInfo!]!
-	prefixes(by: PrefixesBy!, filter: PrefixesFilter, after: String, first: Int): PrefixRefConnection!
+	prefixes(by: PrefixesBy, filter: PrefixesFilter, after: String, first: Int): PrefixRefConnection!
 	"""
 	Returns a complete list of alert subscriptions.
 	"""
