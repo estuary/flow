@@ -1072,14 +1072,14 @@ mod tests {
         );
 
         // A `LiveSpec`'s `dataPlaneId` resolves to its data plane via the
-        // id filter.
+        // id filter, and agrees with its `dataPlaneName`.
         let spec: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
                     "query": r#"
                     query {
                         liveSpecs(by: { names: ["aliceCo/data/foo"] }) {
-                            edges { node { liveSpec { dataPlaneId } } } }
+                            edges { node { liveSpec { dataPlaneId dataPlaneName } } } }
                     }
                     "#
                 }),
@@ -1090,10 +1090,11 @@ mod tests {
             spec.get("errors").is_none(),
             "unexpected errors resolving live spec: {spec}"
         );
-        let data_plane_id =
-            spec["data"]["liveSpecs"]["edges"][0]["node"]["liveSpec"]["dataPlaneId"]
-                .as_str()
-                .expect("live spec dataPlaneId");
+        let live_spec = &spec["data"]["liveSpecs"]["edges"][0]["node"]["liveSpec"];
+        let data_plane_id = live_spec["dataPlaneId"]
+            .as_str()
+            .expect("live spec dataPlaneId");
+        assert_eq!(live_spec["dataPlaneName"], "ops/dp/public/aws-us-west-2-c1");
 
         let resolved = ids_and_names(
             &server,

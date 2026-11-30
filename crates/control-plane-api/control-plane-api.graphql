@@ -1808,6 +1808,10 @@ type LiveSpec {
 	"""
 	readBy(after: String, before: String, first: Int, last: Int): LiveSpecRefConnection
 	"""
+	Name of the data-plane of `dataPlaneId`.
+	"""
+	dataPlaneName: String
+	"""
 	The fully-resolved effective alert config for this task, merging all
 	ancestor prefix layers and controller defaults.
 	"""
