@@ -167,10 +167,10 @@ impl CliOutput for broker::fragments_response::Fragment {
         let store = if spec.backing_store.is_empty() {
             String::new()
         } else {
-            format!(
-                "{}{}{}",
-                spec.backing_store, spec.journal, spec.path_postfix
-            )
+            // Query parameters like `?region=` configure the store's client.
+            // They aren't part of the fragment's path within the store.
+            let prefix = spec.backing_store.split('?').next().unwrap();
+            format!("{prefix}{}/{}", spec.journal, spec.path_postfix)
         };
 
         let size = ::size::Size::from_bytes(spec.end - spec.begin);
@@ -401,4 +401,37 @@ async fn do_split_journals(
 
     println!("Successfully split {} journal(s)", split_operations.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_fragment_table_rows() {
+        let fragment = |backing_store: &str| broker::fragments_response::Fragment {
+            spec: Some(broker::Fragment {
+                journal: "acmeCo/widgets/0011223344556677/pivot=00".to_string(),
+                begin: 1024,
+                end: 4096,
+                backing_store: backing_store.to_string(),
+                mod_time: 1700000000,
+                path_postfix: "utc_date=2023-11-14/utc_hour=22".to_string(),
+                ..Default::default()
+            }),
+            signed_url: String::new(),
+        };
+
+        let rows = vec![
+            fragment("gs://a-bucket/collection-data/"),
+            fragment(
+                "s3://a-bucket/collection-data/?profile=acmeCo&endpoint=http%3A%2F%2Fminio.test%3A9000",
+            ),
+        ]
+        .into_iter()
+        .map(|f| f.into_table_row(false))
+        .collect::<Vec<_>>();
+
+        insta::assert_json_snapshot!(rows);
+    }
 }
