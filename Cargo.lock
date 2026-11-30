@@ -7732,7 +7732,6 @@ dependencies = [
  "libc",
  "models",
  "ops",
- "postgrest",
  "prost",
  "proto-flow",
  "proto-gazette",
