@@ -639,7 +639,7 @@ impl StorageMapping {
         ctx: &Context<'_>,
     ) -> async_graphql::Result<Vec<super::data_planes::DataPlane>> {
         let env = ctx.data::<crate::Envelope>()?;
-        let subject = env.claims()?.subject();
+        let subject = env.subject()?;
         let snapshot = env.snapshot();
 
         let data_plane_names = self.spec.data_planes.iter();
@@ -669,7 +669,7 @@ impl StorageMapping {
                 // users that have access to the storage mapping are assumed to have read access
                 // to the associated data planes, even if they don't have an explicit grant
                 let capability = snapshot
-                    .user_capability(&subject, name)
+                    .user_capability(subject, name)
                     .unwrap_or(models::authz::LegacyTier::None);
 
                 let details = details_map.get(&key);
@@ -837,7 +837,7 @@ impl StorageMappingsQuery {
         let (read_prefixes, under_prefix, exact_prefixes) =
             super::authorized_prefixes::filtered_authorized_prefixes(
                 snapshot,
-                &env.claims()?.subject(),
+                env.subject()?,
                 models::authz::CapabilityBit::CatalogRead,
                 prefix_filter,
                 "filter.catalogPrefix",
@@ -901,12 +901,12 @@ impl StorageMappingsQuery {
             .await?;
 
         let snapshot = env.snapshot();
-        let claims = env.claims()?;
+        let subject = env.subject()?;
         let edges = rows
             .into_iter()
             .map(|row| {
                 let user_capability = snapshot
-                    .user_capability(&claims.subject(), &row.catalog_prefix)
+                    .user_capability(subject, &row.catalog_prefix)
                     .ok_or_else(|| {
                         async_graphql::Error::new(format!(
                             "missing capability for catalog prefix '{}'",

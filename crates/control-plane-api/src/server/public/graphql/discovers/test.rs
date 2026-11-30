@@ -652,7 +652,7 @@ async fn submission_enforces_token_capability_masks(pool: sqlx::PgPool) {
     // Discovery needs SpecEdit on the capture and legacy `read` of its data
     // plane, which the editor bundle alone doesn't convey.
     let mut outcomes = Vec::new();
-    for mask in [&["viewer"][..], &["editor"], &["editor", "viewer"]] {
+    for mask in [&["Viewer"][..], &["Editor"], &["Editor", "Viewer"]] {
         let token = server.make_restricted_access_token(
             ALICE,
             None,

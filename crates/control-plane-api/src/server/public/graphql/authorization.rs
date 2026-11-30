@@ -30,12 +30,7 @@ impl async_graphql::extensions::Extension for AuthorizationErrors {
             };
             let bundles: Vec<models::authz::CapabilityBundle> =
                 models::authz::bundles_containing(denial.capability_bits).collect();
-            // A denial names bundles as GraphQL spells them, so a client may
-            // pass a name back in its next request.
-            let names: Vec<String> = bundles
-                .iter()
-                .map(|bundle| async_graphql::InputType::to_value(bundle).to_string())
-                .collect();
+            let names: Vec<&str> = bundles.iter().map(<&str>::from).collect();
             error
                 .message
                 .push_str(&format!(". Retry with one of: {}", names.join(", ")));
@@ -63,7 +58,8 @@ where
     let required = required.into();
     let policy_result = crate::server::evaluate_names_authorization(
         env.snapshot(),
-        env.claims()?,
+        env.subject()?,
+        env.claims()?.email.as_deref(),
         required,
         prefixes_or_names,
     );

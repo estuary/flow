@@ -18,8 +18,13 @@ pub async fn authorize_user_collection(
             tokens::DateTime::from_timestamp_secs(1 + started_unix as i64).unwrap_or_default();
     }
 
-    let policy_result =
-        evaluate_authorization(env.snapshot(), env.claims()?, &collection, capability);
+    let policy_result = evaluate_authorization(
+        env.snapshot(),
+        env.subject()?,
+        env.claims()?.email.as_deref(),
+        &collection,
+        capability,
+    );
 
     // Legacy: if `started_unix` was set then use a custom 200 response for client-side retries.
     let (expiry, (data_plane, mut claims, journal_name_prefix)) =
@@ -49,7 +54,8 @@ pub async fn authorize_user_collection(
 
 fn evaluate_authorization<'s>(
     snapshot: &'s crate::Snapshot,
-    claims: &crate::ControlClaims,
+    subject: &models::authz::Subject,
+    user_email: Option<&str>,
     collection_name: &models::Collection,
     capability: models::authz::LegacyTier,
 ) -> crate::AuthZResult<(
@@ -57,15 +63,10 @@ fn evaluate_authorization<'s>(
     proto_gazette::Claims,
     String,
 )> {
-    let subject = claims.subject();
-    let models::authorizations::ControlClaims {
-        sub: user_id,
-        email: user_email,
-        ..
-    } = claims;
-    let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
+    let user_id = subject.user_id;
+    let user_email = user_email.unwrap_or("user");
 
-    if !snapshot.is_user_authorized(&subject, collection_name, capability.bits()) {
+    if !snapshot.is_user_authorized(subject, collection_name, capability.bits()) {
         return Err(tonic::Status::permission_denied(format!(
             "{user_email} is not authorized to {collection_name} for {capability:?}",
         )));
@@ -74,7 +75,7 @@ fn evaluate_authorization<'s>(
     // For admin capability, require that the user has a transitive role grant to estuary_support/
     if capability == models::authz::LegacyTier::Admin {
         let has_support_access = snapshot.is_user_authorized(
-            &subject,
+            subject,
             "estuary_support/",
             models::authz::CapabilityBundle::Admin,
         );
@@ -342,18 +343,15 @@ mod tests {
         capability: models::authz::LegacyTier,
     ) -> Outcome {
         let snapshot = crate::Snapshot::build_fixture(None);
-        let claims = models::authorizations::ControlClaims {
-            aud: "authenticated".to_string(),
-            iat: 0,
-            exp: 0,
-            sub: user_id,
-            role: "authenticated".to_string(),
-            email,
-            capability_mask: None,
-            prefix_mask: None,
-        };
+        let subject = models::authz::Subject::unrestricted(user_id);
 
-        match evaluate_authorization(&snapshot, &claims, &collection, capability) {
+        match evaluate_authorization(
+            &snapshot,
+            &subject,
+            email.as_deref(),
+            &collection,
+            capability,
+        ) {
             Ok((cordon_at, (data_plane, mut data_claims, journal_name_prefix))) => {
                 // Zero out timestamps for stable snapshots.
                 data_claims.iat = 0;

@@ -126,7 +126,7 @@ impl ServiceAccountsQuery {
         // on a prefix covering the account's catalog_name.
         let user_accessible_prefixes = super::authorized_prefixes::authorized_prefixes(
             snapshot,
-            &env.claims()?.subject(),
+            env.subject()?,
             models::authz::CapabilityBit::QueryServiceAccounts,
             None,
         );
@@ -1274,7 +1274,7 @@ mod test {
         // Even masks that retain CreateApiKey or cover the account cannot
         // mint an unrestricted credential.
         for (capability_mask, prefix_mask) in [
-            (Some(vec!["admin".to_string()]), None),
+            (Some(vec!["Admin".to_string()]), None),
             (None, Some(vec!["aliceCo/".to_string()])),
         ] {
             let scoped_token = server.make_restricted_access_token(

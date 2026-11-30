@@ -646,8 +646,8 @@ async fn submission_enforces_token_capability_masks(pool: sqlx::PgPool) {
     // includes it, and only within a prefix mask which covers the name.
     let mut outcomes = Vec::new();
     for (case, capability_mask, prefix) in [
-        ("viewer mask", Some(vec!["viewer"]), None),
-        ("editor mask", Some(vec!["editor"]), None),
+        ("viewer mask", Some(vec!["Viewer"]), None),
+        ("editor mask", Some(vec!["Editor"]), None),
         ("scoped to aliceCo/in/", None, Some("aliceCo/in/")),
         ("scoped to aliceCo/data/", None, Some("aliceCo/data/")),
     ] {

@@ -264,7 +264,7 @@ mod test {
 
         let alice = uuid::Uuid::from_bytes([0x11; 16]);
         for (capability_mask, prefix_mask) in [
-            (Some(vec!["admin".to_string()]), None),
+            (Some(vec!["Admin".to_string()]), None),
             (None, Some(vec!["acmeCo/team/".to_string()])),
         ] {
             let scoped_token = server.make_restricted_access_token(
