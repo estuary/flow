@@ -381,7 +381,7 @@ mod test {
                           "line": 2
                         }
                       ],
-                      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/data/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
+                      "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'aliceCo/data/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
                       "path": [
                         "liveSpecs"
                       ]
@@ -1131,7 +1131,7 @@ mod test {
         assert!(denied["data"].is_null(), "mutation must not run: {denied}");
         assert_eq!(
             denied["errors"][0]["message"],
-            "PermissionDenied: carol@example.test is not authorized to access prefix or name 'bobCo2/'. Retry with one of: TeamAdmin, Admin",
+            "PermissionDenied: the presented credential (user: carol@example.test) lacks the capability bits required for this operation against 'bobCo2/'. Retry with one of: TeamAdmin, Admin",
             "the mask cannot grant admin carol lacks: {denied}"
         );
 
