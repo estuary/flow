@@ -13,9 +13,9 @@ pub struct PrefixRef {
     /// entirely from the `bundles` column rather than the legacy column.
     ///
     /// Exists solely so the dashboard's read/write/admin prefix-bucket
-    /// store keeps working until it migrates to consuming `capabilities`
-    /// directly. Once that migration lands, this field and its derivation
-    /// can be deleted.
+    /// store keeps working until it migrates to `capabilityBundles`.
+    /// Once that migration lands, this field and its derivation can be
+    /// deleted.
     pub user_capability: models::authz::LegacyTier,
     #[graphql(skip)]
     pub bits: models::authz::CapabilityBits,
@@ -23,14 +23,23 @@ pub struct PrefixRef {
 
 #[async_graphql::ComplexObject]
 impl PrefixRef {
-    /// Fine-grained capabilities the user has at this prefix.
-    #[graphql(deprecation = "Use capabilities instead.")]
+    /// Capability bits the user holds at this prefix.
+    #[graphql(deprecation = "Use `PrefixRef.capabilityBundles` instead.")]
     async fn capability_bits(&self) -> Vec<models::authz::CapabilityBit> {
         self.bits.iter().collect()
     }
 
-    /// Capability bundles that cover the user's capability bits at this prefix.
-    async fn capabilities(&self) -> Vec<models::authz::CapabilityBundle> {
+    /// Capability bundles whose bits the user holds at this prefix.
+    async fn capability_bundles(&self) -> Vec<models::authz::CapabilityBundle> {
+        models::authz::bundles_covering(self.bits).collect()
+    }
+
+    /// Capability bundles whose bits the user holds at this prefix.
+    #[graphql(
+        name = "capabilities",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    async fn deprecated_capabilities(&self) -> Vec<models::authz::CapabilityBundle> {
         models::authz::bundles_covering(self.bits).collect()
     }
 }
@@ -39,7 +48,10 @@ impl PrefixRef {
 pub struct PrefixesBy {
     /// Returns only prefixes where the user holds the capability bits of this
     /// legacy tier.
-    #[graphql(name = "minCapability")]
+    #[graphql(
+        name = "minCapability",
+        default_with = "models::authz::LegacyTier::None"
+    )]
     pub min_legacy_tier: models::authz::LegacyTier,
 }
 
@@ -69,7 +81,7 @@ impl PrefixesQuery {
     pub async fn prefixes(
         &self,
         ctx: &Context<'_>,
-        by: PrefixesBy,
+        by: Option<PrefixesBy>,
         filter: Option<PrefixesFilter>,
         after: Option<String>,
         first: Option<i32>,
@@ -85,7 +97,7 @@ impl PrefixesQuery {
             let snapshot = env.snapshot();
             let subject = env.claims()?.subject();
 
-            let min_bits = by.min_legacy_tier.bits();
+            let min_bits = by.map(|by| by.min_legacy_tier.bits()).unwrap_or_default();
             let under = starts_with.as_deref().unwrap_or_default();
 
             let reachable = snapshot.user_reachable_prefixes(&subject);
