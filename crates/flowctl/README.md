@@ -56,6 +56,14 @@ flowctl draft author --source ~/estuary/flow/examples/citi-bike/flow.yaml
 flowctl draft publish
 ```
 
+### Tasks which request VMM execution
+
+flowctl runs connectors on your machine ordinarily, ignoring a task's `vmm` and
+`egress`. When `local_connector::Router` clears these settings from a request,
+it warns once per command. Catalogs, written files and
+uploaded specifications keep both as written. See
+[Working locally with flowctl](../../docs/connector-vmm/tasks.md#working-locally-with-flowctl).
+
 ### Trace context
 
 GraphQL requests carry the `TRACEPARENT` environment value when it is a valid W3C trace context.
