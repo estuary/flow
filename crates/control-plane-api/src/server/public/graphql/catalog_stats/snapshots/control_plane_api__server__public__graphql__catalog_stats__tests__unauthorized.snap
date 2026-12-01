@@ -6,13 +6,21 @@ expression: response
   "data": null,
   "errors": [
     {
+      "extensions": {
+        "code": "FORBIDDEN",
+        "requiredBundleOptions": [
+          "Viewer",
+          "Writer",
+          "Admin"
+        ]
+      },
       "locations": [
         {
           "column": 13,
           "line": 3
         }
       ],
-      "message": "PermissionDenied: user is not authorized to access prefix or name 'bobCo/nope'",
+      "message": "PermissionDenied: user is not authorized to access prefix or name 'bobCo/nope'. Retry with one of: Viewer, Writer, Admin",
       "path": [
         "catalogStats"
       ]

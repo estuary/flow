@@ -349,13 +349,23 @@ mod test {
                   "data": null,
                   "errors": [
                     {
+                      "extensions": {
+                        "code": "FORBIDDEN",
+                        "requiredBundleOptions": [
+                          "CatalogRead",
+                          "Viewer",
+                          "Writer",
+                          "Editor",
+                          "Admin"
+                        ]
+                      },
                       "locations": [
                         {
                           "column": 17,
                           "line": 2
                         }
                       ],
-                      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/data/'",
+                      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/data/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
                       "path": [
                         "liveSpecs"
                       ]
@@ -913,7 +923,7 @@ mod test {
         assert!(denied["data"].is_null(), "mutation must not run: {denied}");
         assert_eq!(
             denied["errors"][0]["message"],
-            "PermissionDenied: carol@example.test is not authorized to access prefix or name 'bobCo2/'",
+            "PermissionDenied: carol@example.test is not authorized to access prefix or name 'bobCo2/'. Retry with one of: Admin",
             "the mask cannot grant admin carol lacks: {denied}"
         );
 

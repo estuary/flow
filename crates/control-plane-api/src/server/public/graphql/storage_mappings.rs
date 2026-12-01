@@ -208,15 +208,15 @@ impl StorageMappingsMutation {
         spec: async_graphql::Json<models::StorageDef>,
     ) -> async_graphql::Result<CreateStorageMappingResult> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
+        // Reject an unauthenticated caller before examining its inputs.
+        env.claims()?;
         let snapshot = env.snapshot();
         let async_graphql::Json(spec) = spec;
 
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -347,8 +347,7 @@ impl StorageMappingsMutation {
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -485,15 +484,15 @@ impl StorageMappingsMutation {
         spec: async_graphql::Json<models::StorageDef>,
     ) -> async_graphql::Result<ConnectionHealthTestResult> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
+        // Reject an unauthenticated caller before examining its inputs.
+        env.claims()?;
         let snapshot = env.snapshot();
         let async_graphql::Json(spec) = spec;
 
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -507,43 +506,30 @@ impl StorageMappingsMutation {
     }
 }
 
-async fn evaluate_authorization(
+/// Verifies that the caller administers `catalog_prefix`, and that
+/// `catalog_prefix` may use each of `data_plane_names`.
+async fn verify_authorization(
     env: &crate::Envelope,
-    claims: &crate::ControlClaims,
     catalog_prefix: &models::Prefix,
     data_plane_names: &[String],
-) -> Result<(), crate::ApiError> {
-    let policy_result =
-        check_authorization(&env.snapshot(), claims, catalog_prefix, data_plane_names);
+) -> async_graphql::Result<()> {
+    super::verify_authorization(
+        env,
+        [catalog_prefix],
+        models::authz::CapabilityBundle::Admin,
+    )
+    .await?;
+
+    let policy_result = evaluate_data_planes(&env.snapshot(), catalog_prefix, data_plane_names);
     env.authorization_outcome(policy_result).await?;
     Ok(())
 }
 
-fn check_authorization(
+fn evaluate_data_planes(
     snapshot: &crate::Snapshot,
-    claims: &crate::ControlClaims,
     catalog_prefix: &models::Prefix,
     data_plane_names: &[String],
 ) -> crate::AuthZResult<()> {
-    let subject = claims.subject();
-    let models::authorizations::ControlClaims {
-        email: user_email, ..
-    } = claims;
-    let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
-
-    // Verify the User admins `catalog_prefix`.
-    if !tables::UserGrant::is_authorized(
-        &snapshot.role_grants,
-        &snapshot.user_grants,
-        &subject,
-        catalog_prefix,
-        models::authz::CapabilityBundle::Admin,
-    ) {
-        return Err(tonic::Status::permission_denied(format!(
-            "{user_email} is not an authorized as an Admin of catalog prefix '{catalog_prefix}'",
-        )));
-    }
-
     for data_plane_name in data_plane_names {
         // Verify `catalog_prefix` is authorized to access the data-plane for Read.
         if !tables::RoleGrant::is_authorized(
