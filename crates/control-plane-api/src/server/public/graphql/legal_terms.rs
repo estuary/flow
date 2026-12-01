@@ -191,6 +191,13 @@ impl LegalTermsMutation {
                 .bind(terms_id)
                 .fetch_optional(&env.pg_pool)
                 .await?;
+        // TODO: Enable sandbox consent when sandboxes are ready for external use.
+        if terms_type == Some(LegalTermsType::Sandbox) {
+            return Err(async_graphql::Error::new(
+                "Sandbox legal terms cannot be accepted at this time",
+            ));
+        }
+
         if terms_type == Some(LegalTermsType::Sandbox) {
             let sensitive: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM public.tenants WHERE tenant = $1 AND sensitive)",
@@ -203,11 +210,6 @@ impl LegalTermsMutation {
                     "Sensitive tenants cannot accept sandbox legal terms",
                 ));
             }
-
-            // TODO: Enable sandbox consent when sandboxes are ready for external use.
-            return Err(async_graphql::Error::new(
-                "Sandbox legal terms cannot be accepted at this time",
-            ));
         }
 
         // Return eligible terms even when another request records consent first.
@@ -387,7 +389,7 @@ mod test {
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
-    async fn accept_sandbox_terms_rejects_sensitive_tenants(pool: sqlx::PgPool) {
+    async fn accept_sandbox_terms_rollout_block(pool: sqlx::PgPool) {
         let user = seed_accepted_terms(&pool).await;
         let server = crate::test_server::TestServer::start(
             pool.clone(),
@@ -407,13 +409,12 @@ mod test {
             "variables": {"id": terms_id.to_string()}
         });
 
-        // Read the current tenant flag even when it changes after the server snapshot.
         sqlx::query("UPDATE tenants SET sensitive = true WHERE tenant = 'acmeCo/'")
             .execute(&pool)
             .await
             .unwrap();
         let response: serde_json::Value = server.graphql(&query, Some(&token)).await;
-        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""Sensitive tenants cannot accept sandbox legal terms""#);
+        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""Sandbox legal terms cannot be accepted at this time""#);
 
         let msa_id: models::Id = sqlx::query_scalar(
             "INSERT INTO internal.legal_terms (type, version, text)
