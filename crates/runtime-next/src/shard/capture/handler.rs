@@ -240,6 +240,7 @@ where
         log_level: log_level as i32,
         sqlite_vfs_uri: String::new(),
         volume: None, // Apply doesn't get a disk
+        execution: spec.execution.clone(),
     };
     let binding_state_keys: Vec<String> =
         spec.bindings.iter().map(|b| b.state_key.clone()).collect();

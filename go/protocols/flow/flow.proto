@@ -214,6 +214,33 @@ message NetworkPort {
   bool public = 3;
 }
 
+// ConnectorExecution is how a task's connector is executed, apart from its
+// endpoint configuration. Every invocation of the connector -- Spec, Discover,
+// Validate, Apply, and Open -- uses the same settings. An unset or default
+// value selects ordinary execution.
+message ConnectorExecution {
+  // Run the connector within a VMM, rather than an ordinary container.
+  // A runtime unable to do so fails the invocation; it never falls back
+  // to ordinary execution.
+  bool vmm = 1;
+
+  // Egress a task declares.
+  message Egress {
+    // Host names declared by the task: an exact name, or `*.` and a base
+    // name for every name beneath that base but not the base itself.
+    repeated string hosts = 1;
+    // IPv4 prefixes, such as `10.0.0.0/8`, within which the connector may
+    // reach any address on any TCP or UDP port, by address or by any name
+    // resolving into them. Only private and local data planes accept them.
+    // As the task wrote them.
+    repeated string cidrs = 2;
+  }
+  // Egress the task declares. Its presence is the declaration, even with no
+  // hosts: an execution which cannot enforce egress fails the invocation.
+  // When unset, the data plane decides what the connector may reach.
+  Egress egress = 2;
+}
+
 message CollectionSpec {
   // Next tag: 13.
 
@@ -373,6 +400,8 @@ message CollectionSpec {
     // Template for disk journals of shards of this derivation, if it has a
     // persistent disk.
     protocol.JournalSpec disk_journal_template = 13;
+    // Execution of this derivation's connector, or unset if ordinary.
+    ConnectorExecution execution = 14;
   }
   Derivation derivation = 12;
 }
@@ -487,6 +516,8 @@ message CaptureSpec {
   // Template for disk journals of shards of this capture, if it has a
   // persistent disk.
   protocol.JournalSpec disk_journal_template = 15;
+  // Execution of this capture's connector, or unset if ordinary.
+  ConnectorExecution execution = 16;
 }
 
 // MaterializationSpec describes a collection and its materialization to an
@@ -621,6 +652,8 @@ message MaterializationSpec {
   // Template for disk journals of shards of this materialization, if it has a
   // persistent disk.
   protocol.JournalSpec disk_journal_template = 16;
+  // Execution of this materialization's connector, or unset if ordinary.
+  ConnectorExecution execution = 17;
 }
 
 // ConnectorSpec is a connector's response to a Spec request. Its fields match

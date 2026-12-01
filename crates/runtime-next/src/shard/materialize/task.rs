@@ -170,6 +170,7 @@ impl Task {
             linked_collections: _,
             secrets: _,
             connector_spec: _,
+            execution: _,
         } = spec;
 
         let ops::proto::ShardLabeling { range, .. } = shard;

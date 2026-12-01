@@ -532,6 +532,7 @@ Outcome {
                             },
                         ),
                         disk_journal_template: None,
+                        execution: None,
                     },
                 ),
             },

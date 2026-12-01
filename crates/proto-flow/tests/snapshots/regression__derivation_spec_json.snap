@@ -316,6 +316,10 @@ expression: json_test(msg)
         ],
         "refreshInterval": "300s"
       }
+    },
+    "execution": {
+      "vmm": true,
+      "egress": {}
     }
   }
 }
