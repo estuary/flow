@@ -2529,10 +2529,15 @@ type PrefixRefEdge {
 
 input PrefixesBy {
 	"""
+	Returns only prefixes where the user holds the capability bits of
+	every listed bundle.
+	"""
+	capabilityBundles: [CapabilityBundle!]! = []
+	"""
 	Returns only prefixes where the user holds the capability bits of this
 	legacy tier.
 	"""
-	minCapability: Capability! = none
+	minCapability: Capability! = none @deprecated(reason: "Use `PrefixesBy.capabilityBundles` instead.")
 }
 
 """

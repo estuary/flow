@@ -7,7 +7,7 @@ query ListAuthorizedPrefixes(
     $first: Int!
 ) {
     prefixes(
-        by: { minCapability: read }
+        by: { capabilityBundles: [Viewer] }
         after: $after
         first: $first
     ) {

@@ -51,11 +51,16 @@ impl PrefixRef {
 
 #[derive(Debug, Clone, async_graphql::InputObject)]
 pub struct PrefixesBy {
+    /// Returns only prefixes where the user holds the capability bits of
+    /// every listed bundle.
+    #[graphql(default)]
+    pub capability_bundles: Vec<models::authz::CapabilityBundle>,
     /// Returns only prefixes where the user holds the capability bits of this
     /// legacy tier.
     #[graphql(
         name = "minCapability",
-        default_with = "models::authz::LegacyTier::None"
+        default_with = "models::authz::LegacyTier::None",
+        deprecation = "Use `PrefixesBy.capabilityBundles` instead."
     )]
     pub min_legacy_tier: models::authz::LegacyTier,
 }
@@ -102,7 +107,15 @@ impl PrefixesQuery {
             let snapshot = env.snapshot();
             let subject = env.subject()?;
 
-            let min_bits = by.map(|by| by.min_legacy_tier.bits()).unwrap_or_default();
+            let min_bits = by
+                .map(|by| {
+                    by.capability_bundles
+                        .iter()
+                        .fold(by.min_legacy_tier.bits(), |bits, bundle| {
+                            bits | bundle.bits()
+                        })
+                })
+                .unwrap_or_default();
             let under = starts_with.as_deref().unwrap_or_default();
 
             let reachable = snapshot.user_reachable_prefixes(subject);
@@ -207,11 +220,10 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        prefixes(by: { minCapability: read }) {
+                        prefixes(by: { capabilityBundles: [Writer] }) {
                             edges {
                                 node {
                                     prefix
-                                    userCapability
                                 }
                             }
                         }
@@ -230,20 +242,12 @@ mod tests {
               "edges": [
                 {
                   "node": {
-                    "prefix": "aliceCo/",
-                    "userCapability": "admin"
+                    "prefix": "aliceCo/"
                   }
                 },
                 {
                   "node": {
-                    "prefix": "aliceCo/data/",
-                    "userCapability": "write"
-                  }
-                },
-                {
-                  "node": {
-                    "prefix": "ops/dp/public/",
-                    "userCapability": "read"
+                    "prefix": "aliceCo/data/"
                   }
                 }
               ]
@@ -262,13 +266,13 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        exact: prefixes(by: { minCapability: read }, filter: { prefix: { in: ["aliceCo/data/", "bobCo/"] } }) {
+                        exact: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { in: ["aliceCo/data/", "bobCo/"] } }) {
                             edges { node { prefix } }
                         }
-                        paged: prefixes(by: { minCapability: read }, filter: { prefix: { startsWith: "aliceCo/" } }, after: "aliceCo/") {
+                        paged: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { startsWith: "aliceCo/" } }, after: "aliceCo/") {
                             edges { node { prefix } }
                         }
-                        subtree: prefixes(by: { minCapability: read }, filter: { prefix: { startsWith: "ops/dp/public/" } }) {
+                        subtree: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { startsWith: "ops/dp/public/" } }) {
                             edges { node { prefix } }
                         }
                     }
@@ -318,7 +322,7 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        prefixes(by: { minCapability: read }) {
+                        prefixes(by: { capabilityBundles: [Viewer] }) {
                             edges {
                                 node {
                                     prefix
