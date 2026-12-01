@@ -1619,7 +1619,7 @@ type InviteLink {
 	"""
 	The legacy tier granted by this invite link.
 	"""
-	capability: Capability!
+	capability: Capability! @deprecated(reason: "Use `InviteLink.capabilityBundles` instead.")
 	"""
 	Whether this invite link can only be used once.
 	"""
@@ -1638,6 +1638,10 @@ type InviteLink {
 	flow using this provider ID (e.g. via `supabase.auth.signInWithSSO`).
 	"""
 	ssoProviderId: UUID
+	"""
+	Capability bundles granted by this invite link.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
 }
 
 type InviteLinkConnection {
@@ -2973,7 +2977,11 @@ type RedeemInviteLinkResult {
 	"""
 	The legacy tier that was granted.
 	"""
-	capability: Capability!
+	capability: Capability! @deprecated(reason: "Use `RedeemInviteLinkResult.capabilityBundles` instead.")
+	"""
+	Capability bundles that were granted.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
 }
 
 type RefreshTokenInfo {
@@ -3677,12 +3685,21 @@ type UsBankAccountPaymentMethodDetails {
 
 """
 A user_grant held by a service account: the prefix it may act on and the
-legacy tier it holds there. An account's access is the union of its grants,
-which may span multiple prefixes independent of its catalog_name anchor.
+capability bundles it holds there. An account's access is the union of its
+grants, which may span multiple prefixes independent of its catalog_name
+anchor.
 """
 type UserGrant {
 	prefix: Prefix!
-	capability: Capability!
+	"""
+	The legacy tier of the grant. It omits the grant's other bundles.
+	"""
+	capability: Capability! @deprecated(reason: "Use `UserGrant.capabilityBundles` instead.")
+	"""
+	Capability bundles the grant conveys: the equivalent bundle of its
+	legacy tier, and its other bundles.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
 	detail: String
 	createdAt: DateTime!
 	updatedAt: DateTime!

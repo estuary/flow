@@ -3,13 +3,17 @@ use async_graphql::{Context, types::connection};
 
 /// An invite link that grants access to a catalog prefix.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
+#[graphql(complex)]
 pub struct InviteLink {
     /// The secret token for this invite link.
     pub token: uuid::Uuid,
     /// The catalog prefix this invite link grants access to.
     pub catalog_prefix: models::Prefix,
     /// The legacy tier granted by this invite link.
-    #[graphql(name = "capability")]
+    #[graphql(
+        name = "capability",
+        deprecation = "Use `InviteLink.capabilityBundles` instead."
+    )]
     pub legacy_tier: models::authz::LegacyTier,
     /// Whether this invite link can only be used once.
     pub single_use: bool,
@@ -23,14 +27,34 @@ pub struct InviteLink {
     pub sso_provider_id: Option<uuid::Uuid>,
 }
 
+#[async_graphql::ComplexObject]
+impl InviteLink {
+    /// Capability bundles granted by this invite link.
+    async fn capability_bundles(&self) -> Vec<models::authz::CapabilityBundle> {
+        self.legacy_tier.bundle().into_iter().collect()
+    }
+}
+
 /// Result of redeeming an invite link.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
+#[graphql(complex)]
 pub struct RedeemInviteLinkResult {
     /// The catalog prefix that was granted.
     pub catalog_prefix: models::Prefix,
     /// The legacy tier that was granted.
-    #[graphql(name = "capability")]
+    #[graphql(
+        name = "capability",
+        deprecation = "Use `RedeemInviteLinkResult.capabilityBundles` instead."
+    )]
     pub legacy_tier: models::authz::LegacyTier,
+}
+
+#[async_graphql::ComplexObject]
+impl RedeemInviteLinkResult {
+    /// Capability bundles that were granted.
+    async fn capability_bundles(&self) -> Vec<models::authz::CapabilityBundle> {
+        self.legacy_tier.bundle().into_iter().collect()
+    }
 }
 
 pub type PaginatedInviteLinks = connection::Connection<
@@ -182,6 +206,10 @@ impl InviteLinksMutation {
         &self,
         ctx: &Context<'_>,
         catalog_prefix: models::Prefix,
+        // TODO: add a `capabilityBundles` argument and deprecate `capability`.
+        // `internal.invite_links` stores only a legacy tier, so that needs a
+        // bundles column, and redemption must merge bundles into the grant.
+        // It also needs a policy for which bundles a caller may grant.
         #[graphql(name = "capability")] legacy_tier: models::authz::LegacyTier,
         #[graphql(default = true)] single_use: bool,
         detail: Option<String>,
@@ -478,7 +506,7 @@ mod test {
                         ) {
                             token
                             catalogPrefix
-                            capability
+                            capabilityBundles
                         }
                     }"#,
                     "variables": {
@@ -507,7 +535,7 @@ mod test {
                     mutation($token: UUID!) {
                         redeemInviteLink(token: $token) {
                             catalogPrefix
-                            capability
+                            capabilityBundles
                         }
                     }"#,
                     "variables": {

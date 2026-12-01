@@ -5,7 +5,9 @@ expression: create_response
 {
   "data": {
     "createInviteLink": {
-      "capability": "write",
+      "capabilityBundles": [
+        "Writer"
+      ],
       "catalogPrefix": "aliceCo/",
       "token": "[token]"
     }

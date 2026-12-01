@@ -5,7 +5,9 @@ expression: redeem_response
 {
   "data": {
     "redeemInviteLink": {
-      "capability": "write",
+      "capabilityBundles": [
+        "Writer"
+      ],
       "catalogPrefix": "aliceCo/"
     }
   }
