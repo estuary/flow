@@ -6,13 +6,19 @@ expression: response
   "data": null,
   "errors": [
     {
+      "extensions": {
+        "code": "FORBIDDEN",
+        "requiredBundleOptions": [
+          "Admin"
+        ]
+      },
       "locations": [
         {
           "column": 29,
           "line": 3
         }
       ],
-      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/'",
+      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/'. Retry with one of: Admin",
       "path": [
         "updateAlertConfig"
       ]
