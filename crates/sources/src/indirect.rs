@@ -398,6 +398,8 @@ fn indirect_derivation(
         redact_salt: _,
         secrets: _,
         persistent_disk: _,
+        vmm: _,
+        egress: _,
     } = derivation;
     let ext = Format::from_scope(scope).extension();
     let mut is_sql = false;

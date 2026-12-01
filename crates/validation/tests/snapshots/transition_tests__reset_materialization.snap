@@ -643,6 +643,7 @@ expression: outcome.built_materializations
                 },
             ),
             disk_journal_template: None,
+            execution: None,
         },
         previous_spec: MaterializationSpec {
             name: "the/materialization",
@@ -730,6 +731,7 @@ expression: outcome.built_materializations
             secrets: {},
             connector_spec: None,
             disk_journal_template: None,
+            execution: None,
         },
         is_touch: 0,
         dependency_hash: 5b38dc32c776e2b2,

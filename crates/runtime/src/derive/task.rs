@@ -56,6 +56,7 @@ impl Task {
             secrets: _,
             connector_spec: _,
             disk_journal_template: _,
+            execution: _,
         } = derivation;
 
         if key.is_empty() {

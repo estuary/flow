@@ -322,6 +322,40 @@ pub struct NetworkPort {
     #[prost(bool, tag = "3")]
     pub public: bool,
 }
+/// ConnectorExecution is how a task's connector is executed, apart from its
+/// endpoint configuration. Every invocation of the connector -- Spec, Discover,
+/// Validate, Apply, and Open -- uses the same settings. An unset or default
+/// value selects ordinary execution.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectorExecution {
+    /// Run the connector within a VMM, rather than an ordinary container.
+    /// A runtime unable to do so fails the invocation; it never falls back
+    /// to ordinary execution.
+    #[prost(bool, tag = "1")]
+    pub vmm: bool,
+    /// Egress the task declares. Its presence is the declaration, even with no
+    /// hosts: an execution which cannot enforce egress fails the invocation.
+    /// When unset, the data plane decides what the connector may reach.
+    #[prost(message, optional, tag = "2")]
+    pub egress: ::core::option::Option<connector_execution::Egress>,
+}
+/// Nested message and enum types in `ConnectorExecution`.
+pub mod connector_execution {
+    /// Egress a task declares.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Egress {
+        /// Host names declared by the task: an exact name, or `*.` and a base
+        /// name for every name beneath that base but not the base itself.
+        #[prost(string, repeated, tag = "1")]
+        pub hosts: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+        /// IPv4 prefixes, such as `10.0.0.0/8`, within which the connector may
+        /// reach any address on any TCP or UDP port, by address or by any name
+        /// resolving into them. Only private and local data planes accept them.
+        /// As the task wrote them.
+        #[prost(string, repeated, tag = "2")]
+        pub cidrs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    }
+}
 /// Next tag: 13.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CollectionSpec {
@@ -429,6 +463,10 @@ pub mod collection_spec {
         /// persistent disk.
         #[prost(message, optional, tag = "13")]
         pub disk_journal_template: ::core::option::Option<::proto_gazette::broker::JournalSpec>,
+        /// Execution of this derivation's connector, or unset if ordinary.
+        #[prost(message, optional, boxed, tag = "14")]
+        pub execution:
+            ::core::option::Option<::prost::alloc::boxed::Box<super::ConnectorExecution>>,
     }
     /// Nested message and enum types in `Derivation`.
     pub mod derivation {
@@ -670,6 +708,9 @@ pub struct CaptureSpec {
     /// persistent disk.
     #[prost(message, optional, tag = "15")]
     pub disk_journal_template: ::core::option::Option<::proto_gazette::broker::JournalSpec>,
+    /// Execution of this capture's connector, or unset if ordinary.
+    #[prost(message, optional, boxed, tag = "16")]
+    pub execution: ::core::option::Option<::prost::alloc::boxed::Box<ConnectorExecution>>,
 }
 /// Nested message and enum types in `CaptureSpec`.
 pub mod capture_spec {
@@ -813,6 +854,9 @@ pub struct MaterializationSpec {
     /// persistent disk.
     #[prost(message, optional, tag = "16")]
     pub disk_journal_template: ::core::option::Option<::proto_gazette::broker::JournalSpec>,
+    /// Execution of this materialization's connector, or unset if ordinary.
+    #[prost(message, optional, boxed, tag = "17")]
+    pub execution: ::core::option::Option<::prost::alloc::boxed::Box<ConnectorExecution>>,
 }
 /// Nested message and enum types in `MaterializationSpec`.
 pub mod materialization_spec {
