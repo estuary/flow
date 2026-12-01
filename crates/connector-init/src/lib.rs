@@ -95,7 +95,9 @@ pub async fn run(
     let shutdown = async move {
         tokio::select! {
             () = watchdog() => (),
-            () = done.notified() => (),
+            // TODO(whb): Temporary workaround to allow the client 10 seconds
+            // to read the stream's remaining responses before stopping.
+            () = done.notified() => tokio::time::sleep(std::time::Duration::from_secs(10)).await,
         }
     };
 
@@ -239,8 +241,9 @@ mod test {
         ));
         assert!(responses.message().await.unwrap().is_none());
 
-        // `run` returns once its one stream is done, well ahead of the watchdog.
-        tokio::time::timeout(std::time::Duration::from_secs(3), server)
+        // `run` returns 10s after its one stream is done, which paused time skips.
+        tokio::time::pause();
+        tokio::time::timeout(std::time::Duration::from_secs(15), server)
             .await
             .expect("run returns after its stream")
             .unwrap()
