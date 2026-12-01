@@ -76,6 +76,9 @@ pub enum Command {
     /// endpoint. Any project files and supplemental type implementations
     /// the connector generates are written into the task's project directory,
     /// which is the directory of the specification file that defines it.
+    ///
+    /// The connector runs without a VMM sandbox or egress enforcement:
+    /// flowctl ignores the task's `vmm` and `egress`.
     Generate(generate::Generate),
     /// Locally run and preview a capture, derivation, or materialization.
     ///
@@ -99,6 +102,9 @@ pub enum Command {
     /// WARNING: previews of captures and materializations make live changes
     /// to their configured endpoints. Be sure that your task does not conflict
     /// or collide with a live task running in the Flow managed service.
+    ///
+    /// The connector runs without a VMM sandbox or egress enforcement:
+    /// flowctl ignores the task's `vmm` and `egress`.
     // Still homed under `raw` while `crates/runtime-local` is in flight; see
     // the TODO on `raw::Command::PreviewNext`.
     Preview(raw::preview_next::Preview),
@@ -300,17 +306,18 @@ impl Cli {
         };
 
         // Locally-run connectors decrypt secrets under the user's authority.
-        let connector_router = runtime_local::local_router(
-            self.connector_network.clone(),
-            registry.clone(),
-            std::sync::Arc::new(flow_client_next::secret_resolver::User::new(
-                flow_client_next::rest::Client {
-                    base_url: config.get_config_encryption_url().clone(),
-                    http_client: rest.http_client.clone(),
-                },
-                user_tokens.clone(),
-            )),
-        );
+        let connector_router =
+            std::sync::Arc::new(local_connector::Router::new(runtime_local::local_router(
+                self.connector_network.clone(),
+                registry.clone(),
+                std::sync::Arc::new(flow_client_next::secret_resolver::User::new(
+                    flow_client_next::rest::Client {
+                        base_url: config.get_config_encryption_url().clone(),
+                        http_client: rest.http_client.clone(),
+                    },
+                    user_tokens.clone(),
+                )),
+            )));
 
         let mut context = CliContext {
             pg,
