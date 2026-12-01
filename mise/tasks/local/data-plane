@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #MISE description="Start data plane with gazette brokers and reactors (for this stack)"
-#MISE depends=["build:connector-init", "build:local-rust", "build:rocksdb", "local:tls-cert", "local:etcd"]
+#MISE depends=["build:connector-init", "build:local-rust", "build:rocksdb", "build:sops", "local:tls-cert", "local:etcd"]
 #USAGE arg "<data_plane>" help="Name of the data plane"
 #USAGE arg "<base_port>" help="Base port block for data plane services (multiple of 100, within this stack's decade)"
 #USAGE flag "--num-brokers <num_brokers>" help="Number of broker instances"

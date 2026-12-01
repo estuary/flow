@@ -319,6 +319,7 @@ mise tasks
 | `build:rust-protobufs` | Generate Rust protobuf bindings            |
 | `build:gazette`        | Build gazette binaries                     |
 | `build:flowctl-go`     | Build flowctl-go binary                    |
+| `build:sops`           | Build sops binary (a go.mod tool)          |
 | `build:local-rust`     | Build Rust binaries for local-stack units  |
 
 ### Local Stack Tasks
