@@ -305,8 +305,8 @@ impl crate::publications::builds::Builder for NoopBuilder {
 /// Build grant tables from compact (subject, object, capability) tuples,
 /// shared by tests which pin grant-walk authorization semantics.
 pub fn make_grants(
-    user_grants: &[(uuid::Uuid, &str, models::Capability)],
-    role_grants: &[(&str, &str, models::Capability)],
+    user_grants: &[(uuid::Uuid, &str, models::authz::LegacyTier)],
+    role_grants: &[(&str, &str, models::authz::LegacyTier)],
 ) -> (tables::UserGrants, tables::RoleGrants) {
     let user_grants =
         tables::UserGrants::from_iter(user_grants.iter().map(|(id, obj, cap)| tables::UserGrant {
@@ -328,8 +328,8 @@ pub fn make_grants(
 
 /// Build a Snapshot holding only the given user and role grants.
 pub fn snapshot_of_grants(
-    user_grants: &[(uuid::Uuid, &str, models::Capability)],
-    role_grants: &[(&str, &str, models::Capability)],
+    user_grants: &[(uuid::Uuid, &str, models::authz::LegacyTier)],
+    role_grants: &[(&str, &str, models::authz::LegacyTier)],
 ) -> Snapshot {
     let (user_grants, role_grants) = make_grants(user_grants, role_grants);
     let mut snapshot = Snapshot::empty();

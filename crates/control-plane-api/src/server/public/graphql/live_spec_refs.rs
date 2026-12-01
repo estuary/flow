@@ -31,7 +31,7 @@ pub struct LiveSpecRef {
     /// The current user's legacy capability to the referent, retained for compatibility.
     /// Authorization is evaluated independently using the CatalogRead capability bit.
     #[graphql(deprecation = "Legacy capability reporting does not reflect effective permissions.")]
-    pub user_capability: Option<models::Capability>,
+    pub user_capability: Option<models::authz::LegacyTier>,
     // Legacy capability reporting does not reflect effective bits or token restrictions.
     #[graphql(skip)]
     pub can_read: bool,
@@ -191,7 +191,7 @@ pub fn live_spec_refs(
         let can_read = env.snapshot().is_user_authorized(
             &subject,
             &name,
-            models::authz::Capability::CatalogRead,
+            models::authz::CapabilityBit::CatalogRead,
         );
         LiveSpecRef {
             catalog_name: models::Name::new(name),
@@ -283,7 +283,7 @@ impl LiveSpecsQuery {
         let policy_result = crate::server::evaluate_names_authorization(
             env.snapshot(),
             env.claims()?,
-            models::authz::Capability::CatalogRead,
+            models::authz::CapabilityBit::CatalogRead,
             names
                 .iter()
                 .map(models::Name::as_str)

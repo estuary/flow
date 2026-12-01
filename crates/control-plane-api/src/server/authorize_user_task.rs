@@ -66,7 +66,7 @@ fn evaluate_authorization<'s>(
     snapshot: &'s crate::Snapshot,
     claims: &crate::ControlClaims,
     task_name: &models::Name,
-    capability: models::Capability,
+    capability: models::authz::LegacyTier,
 ) -> tonic::Result<(
     Option<chrono::DateTime<chrono::Utc>>,
     (
@@ -91,7 +91,7 @@ fn evaluate_authorization<'s>(
         &snapshot.user_grants,
         &subject,
         task_name,
-        capability,
+        capability.bits(),
     ) {
         return Err(tonic::Status::permission_denied(format!(
             "{user_email} is not authorized to {task_name} for {capability:?}",
@@ -99,13 +99,13 @@ fn evaluate_authorization<'s>(
     }
 
     // For admin capability, require that the user has a transitive role grant to estuary_support/
-    if capability == models::Capability::Admin {
+    if capability == models::authz::LegacyTier::Admin {
         let has_support_access = tables::UserGrant::is_authorized(
             &snapshot.role_grants,
             &snapshot.user_grants,
             &subject,
             "estuary_support/",
-            models::Capability::Admin,
+            models::authz::CapabilityBundle::Admin,
         );
 
         if !has_support_access {
@@ -193,7 +193,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("bobCo/anvils/materialize-orange"),
-            models::Capability::Read,
+            models::authz::LegacyTier::Read,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -254,7 +254,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("acmeCo/other/thing"),
-            models::Capability::Read,
+            models::authz::LegacyTier::Read,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -273,7 +273,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("bobCo/anvils/materialize-orange"),
-            models::Capability::Admin,
+            models::authz::LegacyTier::Admin,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -292,7 +292,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("bobCo/widgets/not/found"),
-            models::Capability::Read,
+            models::authz::LegacyTier::Read,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -311,7 +311,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("bobCo/widgets/materialize-mango"),
-            models::Capability::Read,
+            models::authz::LegacyTier::Read,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -374,7 +374,7 @@ mod tests {
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Name::new("bobCo/tires/materialize-wheels"),
-            models::Capability::Admin,
+            models::authz::LegacyTier::Admin,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -394,7 +394,7 @@ mod tests {
             uuid::Uuid::from_bytes([64; 16]),
             Some("alice@alice".to_string()),
             models::Name::new("aliceCo/wonderland/materialize-tea"),
-            models::Capability::Admin,
+            models::authz::LegacyTier::Admin,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -474,7 +474,7 @@ mod tests {
         user_id: uuid::Uuid,
         email: Option<String>,
         task: models::Name,
-        capability: models::Capability,
+        capability: models::authz::LegacyTier,
     ) -> Outcome {
         let snapshot = crate::Snapshot::build_fixture(None);
         let claims = models::authorizations::ControlClaims {
@@ -552,7 +552,7 @@ mod tests {
             client: server.rest_client(),
             user_tokens: user_tokens.clone(),
             task: models::Name::new("aliceCo/in/capture-foo"),
-            capability: models::Capability::Write,
+            capability: models::authz::LegacyTier::Write,
         };
         let refresh = tokens::watch(source).ready_owned().await;
 
@@ -596,7 +596,7 @@ mod tests {
             client: server.rest_client(),
             user_tokens: user_tokens.clone(),
             task: models::Name::new("Some/Other/Task"),
-            capability: models::Capability::Write,
+            capability: models::authz::LegacyTier::Write,
         };
         let refresh = tokens::watch(source).ready_owned().await;
 

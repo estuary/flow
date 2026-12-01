@@ -158,7 +158,7 @@ pub struct DataPlane {
     /// Address of reactors within the data-plane.
     pub reactor_address: String,
     /// The current user's capability to this data plane's name prefix.
-    pub user_capability: models::Capability,
+    pub user_capability: models::authz::LegacyTier,
     /// Cloud provider where this data-plane is hosted.
     pub cloud_provider: DataPlaneCloudProvider,
     /// Cloud region where this data-plane is hosted.
@@ -196,7 +196,7 @@ impl DataPlane {
     /// Returns None if the data plane's name cannot be parsed.
     pub(crate) fn build(
         dp: &crate::snapshot::DataPlane,
-        user_capability: models::Capability,
+        user_capability: models::authz::LegacyTier,
         details: Option<&DataPlaneDetails>,
     ) -> Option<Self> {
         let (cloud_provider, region, tag, is_public) = parse_data_plane_name(&dp.data_plane_name)?;
@@ -231,7 +231,7 @@ impl DataPlane {
     /// controller-observed provisioning status. Mutating links (via
     /// `addDataPlanePrivateLink` and friends) triggers reconvergence by the
     /// data-plane controller. Returns an empty list to callers that lack the
-    /// `ViewDataPlanePrivateNetworking` capability on this data plane.
+    /// `ViewDataPlanePrivateNetworking` capability bit on this data plane.
     async fn private_links(
         &self,
         ctx: &Context<'_>,
@@ -239,7 +239,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -260,7 +260,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -281,7 +281,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -302,7 +302,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -528,7 +528,8 @@ impl DataPlanesQuery {
     /// Returns data planes accessible to the current user.
     ///
     /// Results are paginated and sorted by data_plane_name.
-    /// Only data planes the user has at least read capability to are returned.
+    /// Only data planes where the user holds the capability bits of the
+    /// `Viewer` bundle are returned.
     ///
     /// `filter.closed.eq` restricts results to data planes whose `closed`
     /// flag matches it; omitting it returns both open and closed planes.
@@ -604,7 +605,7 @@ impl DataPlanesQuery {
                         &snapshot.user_grants,
                         &subject,
                         &dp.data_plane_name,
-                        models::Capability::Read,
+                        models::authz::CapabilityBundle::Viewer,
                     )
             })
             .collect();
@@ -789,7 +790,7 @@ async fn resolve_modifiable_link(
     if !super::may_access(
         ctx,
         &row.data_plane_name,
-        models::authz::Capability::ModifyDataPlanePrivateNetworking,
+        models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
     )? {
         return Err(not_found());
     }
@@ -814,7 +815,7 @@ impl DataPlanesMutation {
         super::verify_authorization(
             env,
             &data_plane_name,
-            models::authz::Capability::ModifyDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
         )
         .await?;
 

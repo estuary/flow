@@ -129,7 +129,7 @@ impl AlertConfigsQuery {
                 &snapshot.role_grants,
                 &snapshot.user_grants,
                 &claims.subject(),
-                models::Capability::Read,
+                models::authz::CapabilityBundle::Viewer,
                 filter.and_then(|f| f.catalog_prefix_or_name),
                 "filter.catalogPrefixOrName",
             )?;
@@ -226,7 +226,7 @@ impl AlertConfigsQuery {
         let policy_result = crate::server::evaluate_names_authorization(
             env.snapshot(),
             claims,
-            models::authz::Capability::CatalogRead,
+            models::authz::CapabilityBit::CatalogRead,
             [catalog_prefix_or_name.as_str()],
         );
         env.authorization_outcome(policy_result).await?;
@@ -270,7 +270,7 @@ impl AlertConfigsMutation {
         let policy_result = crate::server::evaluate_names_authorization(
             env.snapshot(),
             claims,
-            models::Capability::Admin,
+            models::authz::CapabilityBundle::Admin,
             [gov.as_str()],
         );
         env.authorization_outcome(policy_result).await?;

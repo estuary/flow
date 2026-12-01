@@ -37,7 +37,7 @@ pub async fn update_l2_reporting(
     let policy_result = super::evaluate_names_authorization(
         env.snapshot(),
         claims,
-        models::Capability::Admin,
+        models::authz::CapabilityBundle::Admin,
         ["ops/"],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;

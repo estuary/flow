@@ -318,7 +318,7 @@ impl StorageMappingsMutation {
                 catalog_prefix,
                 detail,
                 spec: async_graphql::Json(collection_spec),
-                user_capability: models::Capability::Admin,
+                user_capability: models::authz::LegacyTier::Admin,
             },
         })
     }
@@ -465,7 +465,7 @@ impl StorageMappingsMutation {
                 catalog_prefix,
                 detail,
                 spec: async_graphql::Json(collection_spec),
-                user_capability: models::Capability::Admin,
+                user_capability: models::authz::LegacyTier::Admin,
             },
             republish,
         })
@@ -537,7 +537,7 @@ fn check_authorization(
         &snapshot.user_grants,
         &subject,
         catalog_prefix,
-        models::Capability::Admin,
+        models::authz::CapabilityBundle::Admin,
     ) {
         return Err(tonic::Status::permission_denied(format!(
             "{user_email} is not an authorized as an Admin of catalog prefix '{catalog_prefix}'",
@@ -550,7 +550,7 @@ fn check_authorization(
             &snapshot.role_grants,
             catalog_prefix,
             data_plane_name,
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         ) {
             return Err(tonic::Status::permission_denied(format!(
                 "'{catalog_prefix}' is not authorized to data plane '{data_plane_name}' for Read",
@@ -643,7 +643,7 @@ pub struct StorageMapping {
     #[graphql(deprecation = "Deprecated in favor of `dataPlanes` and `fragmentStores` fields.")]
     pub spec: async_graphql::Json<models::StorageDef>,
     /// The current user's capability to this storage mapping's prefix.
-    pub user_capability: models::Capability,
+    pub user_capability: models::authz::LegacyTier,
 }
 
 #[async_graphql::ComplexObject]
@@ -685,7 +685,7 @@ impl StorageMapping {
                 // to the associated data planes, even if they don't have an explicit grant
                 let capability = snapshot
                     .user_capability(&subject, name)
-                    .unwrap_or(models::Capability::None);
+                    .unwrap_or(models::authz::LegacyTier::None);
 
                 let details = details_map.get(&key);
                 let data_plane =
@@ -833,8 +833,9 @@ const MAX_PREFIXES: usize = 20;
 impl StorageMappingsQuery {
     /// Returns storage mappings accessible to the current user.
     ///
-    /// Returns mappings under every prefix where the caller has catalog-read
-    /// capability. The optional `filter` narrows those authorized results.
+    /// Returns mappings under every prefix where the caller holds the
+    /// `CatalogRead` capability bit. The optional `filter` narrows those
+    /// authorized results.
     /// Results are paginated and sorted by catalog_prefix.
     pub async fn storage_mappings(
         &self,
@@ -878,7 +879,7 @@ impl StorageMappingsQuery {
                 &snapshot.role_grants,
                 &snapshot.user_grants,
                 &env.claims()?.subject(),
-                models::authz::Capability::CatalogRead,
+                models::authz::CapabilityBit::CatalogRead,
                 prefix_filter,
                 "filter.catalogPrefix",
             )
