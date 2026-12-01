@@ -39,3 +39,4 @@ proto-grpc = { path = "../proto-grpc", features = ["connector_client"] }
 
 insta = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
