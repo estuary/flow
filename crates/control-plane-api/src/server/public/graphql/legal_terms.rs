@@ -186,13 +186,25 @@ impl LegalTermsMutation {
             ));
         }
 
-        // TODO: Enable sandbox consent when sandboxes are ready for external use.
         let terms_type: Option<LegalTermsType> =
             sqlx::query_scalar("SELECT type FROM internal.legal_terms WHERE id = $1")
                 .bind(terms_id)
                 .fetch_optional(&env.pg_pool)
                 .await?;
         if terms_type == Some(LegalTermsType::Sandbox) {
+            let sensitive: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM public.tenants WHERE tenant = $1 AND sensitive)",
+            )
+            .bind(tenant.as_str())
+            .fetch_one(&env.pg_pool)
+            .await?;
+            if sensitive {
+                return Err(async_graphql::Error::new(
+                    "Sensitive tenants cannot accept sandbox legal terms",
+                ));
+            }
+
+            // TODO: Enable sandbox consent when sandboxes are ready for external use.
             return Err(async_graphql::Error::new(
                 "Sandbox legal terms cannot be accepted at this time",
             ));
@@ -372,6 +384,70 @@ mod test {
         .await
         .unwrap();
         assert_eq!(rows, vec![original]);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn accept_sandbox_terms_rejects_sensitive_tenants(pool: sqlx::PgPool) {
+        let user = seed_accepted_terms(&pool).await;
+        let server = crate::test_server::TestServer::start(
+            pool.clone(),
+            crate::test_server::snapshot(pool.clone(), false).await,
+        )
+        .await;
+        let token = server.make_access_token(user, None);
+        let terms_id: models::Id = sqlx::query_scalar(
+            "INSERT INTO internal.legal_terms (type, version, text)
+             VALUES ('sandbox', 99, 'Test sandbox agreement') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let query = serde_json::json!({
+            "query": "mutation($id: Id!) { legalAccept(tenant: \"acmeCo/\", termsId: $id) { type } }",
+            "variables": {"id": terms_id.to_string()}
+        });
+
+        // Read the current tenant flag even when it changes after the server snapshot.
+        sqlx::query("UPDATE tenants SET sensitive = true WHERE tenant = 'acmeCo/'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response: serde_json::Value = server.graphql(&query, Some(&token)).await;
+        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""Sensitive tenants cannot accept sandbox legal terms""#);
+
+        let msa_id: models::Id = sqlx::query_scalar(
+            "INSERT INTO internal.legal_terms (type, version, text)
+             VALUES ('msa', 99, 'Test MSA') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let mut msa = query.clone();
+        msa["variables"]["id"] = serde_json::json!(msa_id.to_string());
+        let response: serde_json::Value = server.graphql(&msa, Some(&token)).await;
+        insta::assert_json_snapshot!(response, @r#"
+        {
+          "data": {
+            "legalAccept": {
+              "type": "MSA"
+            }
+          }
+        }
+        "#);
+
+        sqlx::query("UPDATE tenants SET sensitive = false WHERE tenant = 'acmeCo/'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response: serde_json::Value = server.graphql(&query, Some(&token)).await;
+        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""Sandbox legal terms cannot be accepted at this time""#);
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM internal.tenant_consent WHERE terms_id = $1")
+                .bind(terms_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0);
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
