@@ -88,7 +88,7 @@ pub async fn create(
         .iter()
         .map(|binding| binding.target.as_str())
         .find(|target| {
-            !snapshot.is_user_authorized(subject, target, models::authz::Capability::CatalogRead)
+            !snapshot.is_user_authorized(subject, target, models::authz::CapabilityBit::CatalogRead)
         })
     {
         anyhow::bail!(tonic::Status::permission_denied(format!(
@@ -121,7 +121,11 @@ pub async fn create(
             .to_owned()
     };
     snapshot
-        .is_user_authorized(subject, &data_plane_name, models::Capability::Read)
+        .is_user_authorized(
+            subject,
+            &data_plane_name,
+            models::authz::CapabilityBundle::Viewer,
+        )
         .then(|| snapshot.data_plane_by_catalog_name(&data_plane_name))
         .flatten()
         .filter(|data_plane| data_plane.connector_route().is_ok())
@@ -178,7 +182,7 @@ fn select_capture_model(
         if !snapshot.is_user_authorized(
             subject,
             capture_name,
-            models::authz::Capability::CatalogRead,
+            models::authz::CapabilityBit::CatalogRead,
         ) {
             anyhow::bail!(tonic::Status::not_found("capture not found"));
         }
@@ -483,7 +487,7 @@ impl DiscoverHandler {
                 !snapshot.is_role_authorized(
                     capture_name.as_str(),
                     target.as_str(),
-                    models::Capability::Write,
+                    models::authz::CapabilityBundle::Writer,
                 )
             })
             .map(|target| target.as_str())
@@ -508,7 +512,7 @@ impl DiscoverHandler {
             crate::live_specs::get_live_specs_filtered(
                 subject,
                 &collection_names,
-                models::authz::Capability::CatalogRead,
+                models::authz::CapabilityBit::CatalogRead,
                 snapshot,
                 db,
             )

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            g.user_id AS \"user_id: uuid::Uuid\",\n            g.object_role AS \"object_role: models::Prefix\",\n            g.capability AS \"capability: models::Capability\",\n            g.bundles AS \"bundles: Vec<models::authz::CapabilityBundle>\"\n        FROM user_grants g\n        ",
+  "query": "\n        SELECT\n            g.user_id AS \"user_id: uuid::Uuid\",\n            g.object_role AS \"object_role: models::Prefix\",\n            g.capability AS \"capability: models::authz::LegacyTier\",\n            g.bundles AS \"bundles: Vec<models::authz::CapabilityBundle>\"\n        FROM user_grants g\n        ",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "capability: models::Capability",
+        "name": "capability: models::authz::LegacyTier",
         "type_info": {
           "Custom": {
             "name": "grant_capability",
@@ -129,5 +129,5 @@
       false
     ]
   },
-  "hash": "f474f352d1208f95578f08162a2553189fa01dad7bd53a190ccddfabb851357c"
+  "hash": "ae7e4a0775aceadb5f6f0e122c125bef229fafd2c0720a1f692ed83181a277a6"
 }

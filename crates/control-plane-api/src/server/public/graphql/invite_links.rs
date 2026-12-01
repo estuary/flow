@@ -8,8 +8,9 @@ pub struct InviteLink {
     pub token: uuid::Uuid,
     /// The catalog prefix this invite link grants access to.
     pub catalog_prefix: models::Prefix,
-    /// The capability level granted by this invite link.
-    pub capability: models::Capability,
+    /// The legacy tier granted by this invite link.
+    #[graphql(name = "capability")]
+    pub legacy_tier: models::authz::LegacyTier,
     /// Whether this invite link can only be used once.
     pub single_use: bool,
     /// Optional description of this invite link.
@@ -27,8 +28,9 @@ pub struct InviteLink {
 pub struct RedeemInviteLinkResult {
     /// The catalog prefix that was granted.
     pub catalog_prefix: models::Prefix,
-    /// The capability level that was granted.
-    pub capability: models::Capability,
+    /// The legacy tier that was granted.
+    #[graphql(name = "capability")]
+    pub legacy_tier: models::authz::LegacyTier,
 }
 
 pub type PaginatedInviteLinks = connection::Connection<
@@ -58,11 +60,11 @@ const MAX_PREFIXES: usize = 20;
 
 #[async_graphql::Object]
 impl InviteLinksQuery {
-    /// List invite links the caller has admin access to.
+    /// List invite links the caller manages.
     ///
-    /// Returns invite links under all prefixes where the caller has admin
-    /// capability, optionally narrowed by a prefix filter — a subtree
-    /// (`startsWith`) or an exact set (`in`), not both.
+    /// Returns invite links under all prefixes where the caller holds the
+    /// `ManageInviteLinks` capability bit, optionally narrowed by a prefix
+    /// filter — a subtree (`startsWith`) or an exact set (`in`), not both.
     async fn invite_links(
         &self,
         ctx: &Context<'_>,
@@ -82,7 +84,7 @@ impl InviteLinksQuery {
                 &snapshot.role_grants,
                 &snapshot.user_grants,
                 &env.claims()?.subject(),
-                models::authz::Capability::ManageInviteLinks,
+                models::authz::CapabilityBit::ManageInviteLinks,
                 filter.and_then(|f| f.catalog_prefix),
                 "filter.catalogPrefix",
             )?;
@@ -110,7 +112,7 @@ impl InviteLinksQuery {
                 SELECT
                     il.token,
                     il.catalog_prefix AS "catalog_prefix!: String",
-                    il.capability AS "capability!: models::Capability",
+                    il.capability AS "legacy_tier!: models::authz::LegacyTier",
                     il.single_use AS "single_use!: bool",
                     il.detail,
                     il.created_at AS "created_at!: chrono::DateTime<chrono::Utc>",
@@ -146,7 +148,7 @@ impl InviteLinksQuery {
                             InviteLink {
                                 token: r.token,
                                 catalog_prefix: models::Prefix::new(&r.catalog_prefix),
-                                capability: r.capability,
+                                legacy_tier: r.legacy_tier,
                                 single_use: r.single_use,
                                 detail: r.detail,
                                 created_at: r.created_at,
@@ -172,7 +174,8 @@ pub struct InviteLinksMutation;
 impl InviteLinksMutation {
     /// Create an invite link that grants access to a catalog prefix.
     ///
-    /// The caller must have ManageInviteLinks capability on the catalog prefix.
+    /// The caller must hold the `ManageInviteLinks` capability bit on the
+    /// catalog prefix. `capability` is the legacy tier the link grants.
     /// The prefix's tenant must be paid. A self-serve tenant is paid once it
     /// has a payment method.
     /// Share the returned token with the intended recipient out-of-band.
@@ -180,14 +183,14 @@ impl InviteLinksMutation {
         &self,
         ctx: &Context<'_>,
         catalog_prefix: models::Prefix,
-        capability: models::Capability,
+        #[graphql(name = "capability")] legacy_tier: models::authz::LegacyTier,
         #[graphql(default = true)] single_use: bool,
         detail: Option<String>,
     ) -> async_graphql::Result<InviteLink> {
         let env = ctx.data::<crate::Envelope>()?;
         let claims = env.claims()?;
 
-        if capability == models::Capability::None {
+        if legacy_tier == models::authz::LegacyTier::None {
             return Err(async_graphql::Error::new(
                 "capability must be one of: read, write, admin",
             ));
@@ -202,7 +205,7 @@ impl InviteLinksMutation {
         super::verify_authorization(
             env,
             &catalog_prefix,
-            models::authz::Capability::ManageInviteLinks,
+            models::authz::CapabilityBit::ManageInviteLinks,
         )
         .await?;
         super::billing::require_paid_tenant(ctx, &catalog_prefix).await?;
@@ -214,7 +217,7 @@ impl InviteLinksMutation {
             RETURNING token, created_at AS "created_at!: chrono::DateTime<chrono::Utc>"
             "#,
             catalog_prefix.as_str(),
-            capability as models::Capability,
+            legacy_tier as models::authz::LegacyTier,
             single_use,
             detail.as_deref(),
         )
@@ -239,7 +242,7 @@ impl InviteLinksMutation {
 
         tracing::info!(
             %catalog_prefix,
-            ?capability,
+            ?legacy_tier,
             %claims.sub,
             "created invite link"
         );
@@ -247,7 +250,7 @@ impl InviteLinksMutation {
         Ok(InviteLink {
             token: row.token,
             catalog_prefix,
-            capability,
+            legacy_tier,
             single_use,
             detail,
             created_at: row.created_at,
@@ -255,8 +258,8 @@ impl InviteLinksMutation {
         })
     }
 
-    /// Redeem an invite link token, granting the caller access to the associated
-    /// catalog prefix with the specified capability.
+    /// Redeem an invite link token, granting the caller the link's legacy tier
+    /// on its catalog prefix.
     ///
     /// The invite link's tenant must be paid.
     pub async fn redeem_invite_link(
@@ -291,7 +294,7 @@ impl InviteLinksMutation {
             r#"
             SELECT
                 catalog_prefix AS "catalog_prefix!: String",
-                capability AS "capability!: models::Capability",
+                capability AS "legacy_tier!: models::authz::LegacyTier",
                 single_use AS "single_use!: bool"
             FROM internal.invite_links
             WHERE token = $1
@@ -354,7 +357,7 @@ impl InviteLinksMutation {
         crate::grants::upsert_user_grant(
             claims.sub,
             &invite.catalog_prefix,
-            invite.capability,
+            invite.legacy_tier,
             Some("granted via invite link".to_string()),
             &mut txn,
         )
@@ -365,19 +368,20 @@ impl InviteLinksMutation {
         tracing::info!(
             %claims.sub,
             %invite.catalog_prefix,
-            ?invite.capability,
+            ?invite.legacy_tier,
             "redeemed invite link"
         );
 
         Ok(RedeemInviteLinkResult {
             catalog_prefix: models::Prefix::new(&invite.catalog_prefix),
-            capability: invite.capability,
+            legacy_tier: invite.legacy_tier,
         })
     }
 
     /// Delete an invite link, revoking it so it can no longer be redeemed.
     ///
-    /// The caller must have ManageInviteLinks capability on the invite link's catalog prefix.
+    /// The caller must hold the `ManageInviteLinks` capability bit on the
+    /// invite link's catalog prefix.
     pub async fn delete_invite_link(
         &self,
         ctx: &Context<'_>,
@@ -409,7 +413,7 @@ impl InviteLinksMutation {
         super::verify_authorization(
             env,
             &invite.catalog_prefix,
-            models::authz::Capability::ManageInviteLinks,
+            models::authz::CapabilityBit::ManageInviteLinks,
         )
         .await?;
 
@@ -588,7 +592,7 @@ mod test {
             )
             .await;
 
-        let bob_capability: String = sqlx::query_scalar(
+        let bob_legacy_tier: String = sqlx::query_scalar(
             "SELECT capability::text FROM user_grants WHERE user_id = $1 AND object_role = $2",
         )
         .bind(uuid::Uuid::from_bytes([0x22; 16]))
@@ -597,7 +601,7 @@ mod test {
         .await
         .unwrap();
         assert_eq!(
-            bob_capability, "write",
+            bob_legacy_tier, "write",
             "redeeming a read invite must not downgrade an existing write grant"
         );
 
@@ -639,7 +643,7 @@ mod test {
             )
             .await;
 
-        let bob_capability: String = sqlx::query_scalar(
+        let bob_legacy_tier: String = sqlx::query_scalar(
             "SELECT capability::text FROM user_grants WHERE user_id = $1 AND object_role = $2",
         )
         .bind(uuid::Uuid::from_bytes([0x22; 16]))
@@ -648,7 +652,7 @@ mod test {
         .await
         .unwrap();
         assert_eq!(
-            bob_capability, "admin",
+            bob_legacy_tier, "admin",
             "redeeming an admin invite must upgrade an existing write grant"
         );
     }

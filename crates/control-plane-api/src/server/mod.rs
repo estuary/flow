@@ -108,23 +108,23 @@ pub(crate) async fn wake_tenant_controller(
     Ok(res.rows_affected() > 0u64)
 }
 
-/// Evaluate whether the user identified by `claims` is authorized to access all
-/// of the enumerated `prefixes_or_names` with at least `min_capability`.
+/// Evaluate whether the user identified by `claims` holds the `required`
+/// capability bits to all of the enumerated `prefixes_or_names`.
 /// Return a policy_result shape which fits Envelope::authorization_outcome.
 ///
-/// `min_capability` accepts any value that converts into a `CapabilitySet`:
-/// legacy `models::Capability` (mapped via `bits_for_legacy`), a single
-/// `models::authz::Capability` bit, or an explicit `CapabilitySet`.
+/// `required` accepts any value that converts into a `CapabilityBits`:
+/// a `models::authz::CapabilityBundle`, a single `models::authz::CapabilityBit`
+/// bit, or an explicit `CapabilityBits`.
 pub fn evaluate_names_authorization<'r, Iter, S, C>(
     snapshot: &Snapshot,
     claims: &crate::ControlClaims,
-    min_capability: C,
+    required: C,
     prefixes_or_names: Iter,
 ) -> AuthZResult<()>
 where
     Iter: IntoIterator<Item = S>,
     S: AsRef<str> + std::fmt::Display,
-    C: Into<models::authz::CapabilitySet> + Copy,
+    C: Into<models::authz::CapabilityBits> + Copy,
 {
     let subject = claims.subject();
     let models::authorizations::ControlClaims {
@@ -138,7 +138,7 @@ where
             &snapshot.user_grants,
             &subject,
             prefix_or_name.as_ref(),
-            min_capability,
+            required,
         ) {
             return Err(tonic::Status::permission_denied(format!(
                 "{user_email} is not authorized to access prefix or name '{prefix_or_name}'",
@@ -376,20 +376,20 @@ fn ops_suffix(task: &snapshot::SnapshotTask) -> String {
     )
 }
 
-const fn map_capability_to_gazette(capability: models::Capability) -> u32 {
+const fn map_capability_to_gazette(capability: models::authz::LegacyTier) -> u32 {
     match capability {
-        models::Capability::None => {
+        models::authz::LegacyTier::None => {
             panic!("gazette capability mapping requires Read, Write, or Admin")
         }
-        models::Capability::Read => {
+        models::authz::LegacyTier::Read => {
             proto_gazette::capability::LIST | proto_gazette::capability::READ
         }
-        models::Capability::Write => {
+        models::authz::LegacyTier::Write => {
             proto_gazette::capability::LIST
                 | proto_gazette::capability::READ
                 | proto_gazette::capability::APPEND
         }
-        models::Capability::Admin => {
+        models::authz::LegacyTier::Admin => {
             proto_gazette::capability::LIST
                 | proto_gazette::capability::READ
                 | proto_gazette::capability::APPEND
@@ -420,10 +420,15 @@ mod tests {
     /// evaluate_names_authorization over the Snapshot's grant walk.
     #[test]
     fn test_evaluate_ops_admin_gate() {
-        use models::Capability::{Admin, Read};
+        use models::authz::LegacyTier::{Admin, Read};
         let user = uuid::Uuid::from_bytes([0x11; 16]);
         let evaluate = |snapshot: &Snapshot| {
-            evaluate_names_authorization(snapshot, &claims(user), Admin, ["ops/"])
+            evaluate_names_authorization(
+                snapshot,
+                &claims(user),
+                models::authz::CapabilityBundle::Admin,
+                ["ops/"],
+            )
         };
 
         // A direct admin grant to `ops/` is authorized.
@@ -443,7 +448,7 @@ mod tests {
         let bit_denial = evaluate_names_authorization(
             &snapshot,
             &claims(user),
-            models::authz::Capability::EditBilling,
+            models::authz::CapabilityBit::EditBilling,
             ["ops/"],
         )
         .unwrap_err();

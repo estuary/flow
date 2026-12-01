@@ -142,7 +142,7 @@ async fn fetch_alert_history_by_prefix(
     let policy_result = crate::server::evaluate_names_authorization(
         env.snapshot(),
         env.claims()?,
-        models::Capability::Read,
+        models::authz::CapabilityBundle::Viewer,
         [&by.prefix],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;

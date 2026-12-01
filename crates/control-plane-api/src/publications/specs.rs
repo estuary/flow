@@ -2,7 +2,6 @@ use super::{LockFailure, UncommittedBuild};
 use crate::draft;
 use crate::publications::db::{self, LiveRevision, LiveSpecUpdate};
 use anyhow::Context;
-use models::Capability;
 use models::{Id, ModelDef, split_image_tag};
 use serde_json::value::RawValue;
 use sqlx::types::Uuid;
@@ -661,7 +660,7 @@ pub async fn resolve_live_specs(
                 && !snapshot.is_user_authorized(
                     subject,
                     catalog_name,
-                    models::authz::Capability::SpecEdit,
+                    models::authz::CapabilityBit::SpecEdit,
                 )
             {
                 snapshot.request_refresh();
@@ -696,7 +695,11 @@ pub async fn resolve_live_specs(
                 .unwrap()
             };
             for source in reads_from {
-                if !snapshot.is_role_authorized(catalog_name, source.as_str(), Capability::Read) {
+                if !snapshot.is_role_authorized(
+                    catalog_name,
+                    source.as_str(),
+                    models::authz::CapabilityBundle::Viewer,
+                ) {
                     snapshot.request_refresh();
                     live.errors.push(tables::Error {
                         scope: scope.clone(),
@@ -708,7 +711,11 @@ pub async fn resolve_live_specs(
                 }
             }
             for target in writes_to {
-                if !snapshot.is_role_authorized(catalog_name, target.as_str(), Capability::Write) {
+                if !snapshot.is_role_authorized(
+                    catalog_name,
+                    target.as_str(),
+                    models::authz::CapabilityBundle::Writer,
+                ) {
                     snapshot.request_refresh();
                     live.errors.push(tables::Error {
                         scope: scope.clone(),
@@ -731,7 +738,7 @@ pub async fn resolve_live_specs(
                 && !snapshot.is_user_authorized(
                     subject,
                     &spec_row.catalog_name,
-                    models::authz::Capability::CatalogRead,
+                    models::authz::CapabilityBit::CatalogRead,
                 )
             {
                 snapshot.request_refresh();

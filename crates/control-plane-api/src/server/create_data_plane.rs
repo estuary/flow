@@ -69,7 +69,7 @@ pub async fn create_data_plane(
     let policy_result = super::evaluate_names_authorization(
         env.snapshot(),
         claims,
-        models::Capability::Admin,
+        models::authz::CapabilityBundle::Admin,
         ["ops/"],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;

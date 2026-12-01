@@ -16,16 +16,16 @@ pub struct PrefixRef {
     /// store keeps working until it migrates to consuming `capabilities`
     /// directly. Once that migration lands, this field and its derivation
     /// can be deleted.
-    pub user_capability: models::Capability,
+    pub user_capability: models::authz::LegacyTier,
     #[graphql(skip)]
-    pub bits: models::authz::CapabilitySet,
+    pub bits: models::authz::CapabilityBits,
 }
 
 #[async_graphql::ComplexObject]
 impl PrefixRef {
     /// Fine-grained capabilities the user has at this prefix.
     #[graphql(deprecation = "Use capabilities instead.")]
-    async fn capability_bits(&self) -> Vec<models::authz::Capability> {
+    async fn capability_bits(&self) -> Vec<models::authz::CapabilityBit> {
         self.bits.iter().collect()
     }
 
@@ -37,8 +37,10 @@ impl PrefixRef {
 
 #[derive(Debug, Clone, async_graphql::InputObject)]
 pub struct PrefixesBy {
-    /// Filter returned prefixes by user capability.
-    pub min_capability: models::Capability,
+    /// Returns only prefixes where the user holds the capability bits of this
+    /// legacy tier.
+    #[graphql(name = "minCapability")]
+    pub min_legacy_tier: models::authz::LegacyTier,
 }
 
 /// Optional filter for the `prefixes` query. A filter only narrows the
@@ -83,7 +85,7 @@ impl PrefixesQuery {
             let snapshot = env.snapshot();
             let subject = env.claims()?.subject();
 
-            let min_bits: models::authz::CapabilitySet = by.min_capability.into();
+            let min_bits = by.min_legacy_tier.bits();
             let under = starts_with.as_deref().unwrap_or_default();
 
             let reachable = tables::UserGrant::reachable_prefixes(
@@ -141,12 +143,12 @@ mod tests {
 
     #[tokio::test]
     async fn test_prefix_capability_bundles() {
-        let bits = models::authz::CapabilityBundle::Editor.capabilities()
-            & models::authz::CapabilityBundle::Viewer.capabilities();
+        let bits = models::authz::CapabilityBundle::Editor.bits()
+            & models::authz::CapabilityBundle::Viewer.bits();
         let schema = async_graphql::Schema::build(
             super::PrefixRef {
                 prefix: models::Prefix::new("acmeCo/"),
-                user_capability: models::Capability::None,
+                user_capability: models::authz::LegacyTier::None,
                 bits,
             },
             async_graphql::EmptyMutation,

@@ -29,7 +29,7 @@ pub(crate) async fn handle_get_status(
     let policy_result = crate::evaluate_names_authorization(
         env.snapshot(),
         env.claims()?,
-        models::Capability::Read,
+        models::authz::CapabilityBundle::Viewer,
         &name,
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;
@@ -52,7 +52,7 @@ pub(crate) async fn handle_get_status(
                     &snapshot.user_grants,
                     &claims.subject(),
                     name,
-                    models::Capability::Read,
+                    models::authz::CapabilityBundle::Viewer,
                 )
             })
             .collect::<Vec<_>>();
