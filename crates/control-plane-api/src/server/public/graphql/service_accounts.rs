@@ -287,12 +287,12 @@ impl ServiceAccountsMutation {
             }
         }
 
-        // Granting the account access to a prefix requires CreateGrant on that
-        // prefix — the anti-escalation guard, distinct from managing the
-        // account: a caller can't hand a service account reach they couldn't
-        // grant anyone. (Human-user grant creation still lives in PostgREST;
-        // when it migrates to GraphQL it should gate on this same CreateGrant
-        // capability.)
+        // Granting the account access to a prefix is grant creation, so it
+        // requires CreateGrant on that prefix. Managing the account doesn't
+        // suffice. A caller can't give a service account access at a prefix
+        // where they couldn't grant anyone. (Human-user grant creation still
+        // lives in PostgREST; when it migrates to GraphQL it should gate on
+        // this same bit.)
         for grant in &grants {
             super::verify_authorization(
                 env,

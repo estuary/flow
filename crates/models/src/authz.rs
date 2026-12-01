@@ -43,8 +43,17 @@ pub enum CapabilityBit {
     JournalRead,
     JournalAppend,
     SpecEdit,
+    // `CreateGrant` permits granting any legacy tier at a prefix, `admin`
+    // included. Its holder may confer that tier on an identity it controls.
+    // So holding this bit at a prefix is equivalent to holding the `Admin`
+    // tier there. This is intended. Bundles carry it only alongside the
+    // rest of `TeamAdmin`, but that is a convention: the bit is the mechanism.
     CreateGrant,
     DeleteGrant,
+    // `ManageInviteLinks` permits creating invite links that grant any legacy
+    // tier at a prefix, `admin` included. Its holder may redeem such a link
+    // itself. So, like `CreateGrant`, holding this bit at a prefix is
+    // equivalent to holding the `Admin` tier there. This is intended.
     ManageInviteLinks,
     // `ViewDataPlanePrivateNetworking` permits reading per-data-plane
     // private-networking configuration (such as the `private_links`
@@ -60,6 +69,12 @@ pub enum CapabilityBit {
     EditBilling,
     QueryServiceAccounts,
     CreateServiceAccount,
+    // `CreateApiKey` permits minting an API key for a service account anchored
+    // under a prefix. The key acts with all of the account's grants, which
+    // may lie at any prefix. So holding this bit at a prefix is, in effect,
+    // holding every capability bit granted to the service accounts anchored
+    // under it. This is intended: a grant to a service account is exercised
+    // by the holders of this bit at its anchor.
     CreateApiKey,
     RevokeApiKey,
     // `ViewSecret` permits listing the secrets under a prefix: their catalog
