@@ -17,18 +17,28 @@ pub struct ServiceAccount {
 #[derive(Debug, Clone, async_graphql::InputObject)]
 pub struct UserGrantInput {
     pub prefix: models::Prefix,
+    // TODO: add `capabilityBundles` and deprecate `capability`, as for
+    // `addServiceAccountGrant`.
     #[graphql(name = "capability")]
     pub legacy_tier: models::authz::LegacyTier,
 }
 
 /// A user_grant held by a service account: the prefix it may act on and the
-/// legacy tier it holds there. An account's access is the union of its grants,
-/// which may span multiple prefixes independent of its catalog_name anchor.
+/// capability bundles it holds there. An account's access is the union of its
+/// grants, which may span multiple prefixes independent of its catalog_name
+/// anchor.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
 pub struct UserGrant {
     pub prefix: models::Prefix,
-    #[graphql(name = "capability")]
+    /// The legacy tier of the grant. It omits the grant's other bundles.
+    #[graphql(
+        name = "capability",
+        deprecation = "Use `UserGrant.capabilityBundles` instead."
+    )]
     pub legacy_tier: models::authz::LegacyTier,
+    /// Capability bundles the grant conveys: the equivalent bundle of its
+    /// legacy tier, and its other bundles.
+    pub capability_bundles: Vec<models::authz::CapabilityBundle>,
     pub detail: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -385,6 +395,9 @@ impl ServiceAccountsMutation {
         ctx: &Context<'_>,
         catalog_name: models::Name,
         prefix: models::Prefix,
+        // TODO: add a `capabilityBundles` argument and deprecate `capability`.
+        // That needs a policy for which bundles a caller may grant, and
+        // `overwrite_user_grant` must then replace the grant's bundles too.
         #[graphql(name = "capability")] legacy_tier: models::authz::LegacyTier,
     ) -> async_graphql::Result<ServiceAccount> {
         let env = ctx.data::<crate::Envelope>()?;
@@ -905,6 +918,7 @@ async fn load_grants_by_user(
             g.user_id,
             g.object_role AS "prefix!: models::Prefix",
             g.capability AS "legacy_tier!: models::authz::LegacyTier",
+            g.bundles AS "bundles!: Vec<models::authz::CapabilityBundle>",
             g.detail,
             g.created_at AS "created_at!: chrono::DateTime<chrono::Utc>",
             g.updated_at AS "updated_at!: chrono::DateTime<chrono::Utc>"
@@ -918,9 +932,16 @@ async fn load_grants_by_user(
     .await?;
 
     for gr in rows {
+        let mut capability_bundles: Vec<_> = gr.legacy_tier.bundle().into_iter().collect();
+        for bundle in gr.bundles {
+            if !capability_bundles.contains(&bundle) {
+                capability_bundles.push(bundle);
+            }
+        }
         by_user.entry(gr.user_id).or_default().push(UserGrant {
             prefix: gr.prefix,
             legacy_tier: gr.legacy_tier,
+            capability_bundles,
             detail: gr.detail,
             created_at: gr.created_at,
             updated_at: gr.updated_at,
@@ -1463,6 +1484,15 @@ mod test {
         .await
         .unwrap();
 
+        // A grant may hold bundles beyond its legacy tier.
+        sqlx::query(
+            "UPDATE user_grants SET bundles = ARRAY['create_sandbox']::capability_bundle[]
+             WHERE object_role = 'aliceCo/data/' AND detail = 'service account grant'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         // === List service accounts ===
         let list: serde_json::Value = server
             .graphql(
@@ -1475,7 +1505,7 @@ mod test {
                                     catalogName
                                     createdByEmail
                                     lastUsedAt
-                                    grants { prefix capability detail }
+                                    grants { prefix capability capabilityBundles detail }
                                     apiKeys {
                                         id
                                         detail
@@ -1534,6 +1564,10 @@ mod test {
         assert_eq!(listed_grants[0]["detail"], "service account grant");
         assert_eq!(listed_grants[1]["prefix"], "aliceCo/data/");
         assert_eq!(listed_grants[1]["capability"], "read");
+        assert_eq!(
+            listed_grants[1]["capabilityBundles"],
+            serde_json::json!(["Viewer", "CreateSandbox"]),
+        );
 
         // Bob sees no service accounts.
         let bob_list: serde_json::Value = server
