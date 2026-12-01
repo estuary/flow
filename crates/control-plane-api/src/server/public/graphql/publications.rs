@@ -125,8 +125,20 @@ impl PublicationsMutation {
         .await
         {
             Ok(queued) => queued,
+            // A denial reports the bits of the whole operation: `SpecEdit` to
+            // the names it drafts and `CatalogRead` to the others it
+            // references (`publications::submit::submit`). A token retries
+            // with a bundle holding both, whichever check denied it.
             Err(error) => match error.downcast::<tonic::Status>() {
-                Ok(status) => env.authorization_outcome(Err(status)).await?.1,
+                Ok(status) => {
+                    super::authorization::authorization_outcome(
+                        env,
+                        Err(status),
+                        models::authz::CapabilityBit::SpecEdit
+                            | models::authz::CapabilityBit::CatalogRead,
+                    )
+                    .await?
+                }
                 Err(error) => return Err(error.into()),
             },
         };

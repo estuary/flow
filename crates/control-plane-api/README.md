@@ -36,6 +36,8 @@ Authorization denial messages omit the internal capability bits.
 The schema's `AuthorizationErrors` extension expands them into bundle suggestions
 and `FORBIDDEN` error extensions. Custom resolver checks reach this error through
 `authorization::authorization_outcome`; snapshot retries remain `ApiError::AuthZRetry`.
+`createPublication` and `createDiscover` delegate checks to `publications::submit`
+and `discovers::create`, and report the bits of the whole operation on a denial.
 Resolvers that hide resource existence replace the denial before response formatting.
 
 `discovers::create` queues discovery with the capture's `autoDiscover.addNewBindings`
