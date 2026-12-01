@@ -3,9 +3,14 @@ use anyhow::Context;
 use prost::Message;
 use proto_flow::RuntimeCheckpoint;
 use rusqlite::Connection;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-pub fn open(uri: &str, migrations: &[String]) -> anyhow::Result<(Connection, RuntimeCheckpoint)> {
-    let conn = Connection::open(uri)?;
+pub fn open(
+    uri: &str,
+    migrations: &[String],
+) -> anyhow::Result<(Connection, Arc<AtomicBool>, RuntimeCheckpoint)> {
+    let mut conn = Connection::open(uri)?;
 
     let () = set_optimal_journal_mode(&conn)?;
     run_script(&conn, BOOTSTRAP, "bootstrap").context("failed to bootstrap the database")?;
@@ -16,23 +21,29 @@ pub fn open(uri: &str, migrations: &[String]) -> anyhow::Result<(Connection, Run
     let _prior = conn
         .set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
         .context("failed to set defensive mode")?;
-    set_authorizer(&conn)?;
+    // The authorizer denies transaction control, except while `commit_and_begin`
+    // sets `allow_txn` to run the runtime's own COMMIT and BEGIN.
+    let allow_txn = Arc::new(AtomicBool::new(false));
+    let authorizer_allow_txn = allow_txn.clone();
+    conn.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
+        authorize(context, authorizer_allow_txn.load(Ordering::Relaxed))
+    }))
+    .context("failed to install SQLite authorizer")?;
 
     apply_migrations(&conn, migrations)?;
     let runtime_checkpoint = query_checkpoint(&conn)?;
 
-    Ok((conn, runtime_checkpoint))
+    Ok((conn, allow_txn, runtime_checkpoint))
 }
 
-fn set_authorizer(conn: &Connection) -> anyhow::Result<()> {
-    conn.authorizer(Some(authorize))
-        .context("failed to install SQLite authorizer")
-}
-
-fn authorize(context: rusqlite::hooks::AuthContext<'_>) -> rusqlite::hooks::Authorization {
+fn authorize(
+    context: rusqlite::hooks::AuthContext<'_>,
+    allow_txn: bool,
+) -> rusqlite::hooks::Authorization {
     use rusqlite::hooks::{AuthAction, Authorization::*};
 
     match context.action {
+        AuthAction::Transaction { .. } if allow_txn => Allow,
         // `VACUUM INTO` opens its output file through an internal ATTACH,
         // and is denied here rather than as an action of its own.
         AuthAction::Attach { .. } | AuthAction::Detach { .. } => Deny,
@@ -205,10 +216,8 @@ pub fn update_checkpoint(conn: &Connection, checkpoint: RuntimeCheckpoint) -> an
     Ok(())
 }
 
-pub fn commit_and_begin(conn: &Connection) -> anyhow::Result<()> {
-    conn.authorizer(NO_AUTHORIZER)
-        .context("failed to remove SQLite authorizer")?;
-
+pub fn commit_and_begin(conn: &Connection, allow_txn: &AtomicBool) -> anyhow::Result<()> {
+    allow_txn.store(true, Ordering::Relaxed);
     let result = conn
         .execute_batch(
             r#"
@@ -217,14 +226,10 @@ pub fn commit_and_begin(conn: &Connection) -> anyhow::Result<()> {
                 "#,
         )
         .context("failed to commit transaction");
+    allow_txn.store(false, Ordering::Relaxed);
 
-    set_authorizer(conn)?;
     result
 }
-
-const NO_AUTHORIZER: Option<
-    fn(rusqlite::hooks::AuthContext<'_>) -> rusqlite::hooks::Authorization,
-> = None;
 
 // Map a block of SQL into its constituent statements.
 pub fn sql_block_to_statements(mut block: &str) -> Result<Vec<&str>, Error> {
@@ -363,7 +368,8 @@ mod test {
             .to_string(),
         ];
 
-        let (conn, _checkpoint) = open(tmp.path().to_str().unwrap(), &migrations).unwrap();
+        let (conn, allow_txn, _checkpoint) =
+            open(tmp.path().to_str().unwrap(), &migrations).unwrap();
 
         update_checkpoint(
             &conn,
@@ -385,7 +391,7 @@ mod test {
             .unwrap();
 
         // We can close and then re-open with an added migration.
-        commit_and_begin(&conn).unwrap();
+        commit_and_begin(&conn, &allow_txn).unwrap();
         std::mem::drop(conn);
 
         migrations.push(
@@ -396,7 +402,8 @@ mod test {
             .to_string(),
         );
 
-        let (conn, checkpoint) = open(tmp.path().to_str().unwrap(), &migrations).unwrap();
+        let (conn, _allow_txn, checkpoint) =
+            open(tmp.path().to_str().unwrap(), &migrations).unwrap();
 
         assert_eq!(
             checkpoint.sources.len(),
@@ -535,9 +542,9 @@ mod test {
     #[test]
     fn authorizer_survives_commit_and_begin() {
         let tmp = tempfile::NamedTempFile::new().unwrap();
-        let (conn, _checkpoint) = open(tmp.path().to_str().unwrap(), &[]).unwrap();
+        let (conn, allow_txn, _checkpoint) = open(tmp.path().to_str().unwrap(), &[]).unwrap();
 
-        commit_and_begin(&conn).unwrap();
+        commit_and_begin(&conn, &allow_txn).unwrap();
 
         for statement in ["PRAGMA journal_mode=MEMORY;", "COMMIT;"] {
             let err = run_script(&conn, statement, "after commit").unwrap_err();
