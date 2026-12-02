@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        with resolved as (\n            update alert_history\n            set resolved_at = now()\n            where id = $1\n              and resolved_at is null\n            returning id\n        )\n        delete from internal.tasks t\n        using resolved\n        where t.task_id = resolved.id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e9e57462286e0c14d49e334a56e72e0384c6db55b0d669684f6fd0d8e98a188"
+}

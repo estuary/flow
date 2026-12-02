@@ -1,0 +1,8 @@
+---
+source: crates/agent/src/alerts/evaluator.rs
+expression: "actions.join(\"\\n\")"
+---
+resolve acmeCo/resolved null
+resolve acmeCo/resolvedWithArguments {"value":"resolved"}
+resolveSilently acmeCo/resolvedSilently
+fire acmeCo/new {"value":"new"}

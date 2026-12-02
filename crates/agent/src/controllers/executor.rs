@@ -10,14 +10,18 @@ use std::collections::VecDeque;
 
 use crate::{
     ControlPlane,
-    alerts::{AlertViewRow, evaluate_alert_actions},
+    alerts::{Observation, evaluate_alert_actions},
     controllers::{RetryableError, fallback_backoff_next_run, fetch_controller_state},
 };
 use anyhow::Context;
 use automations::{Action, Executor, TaskType};
 use control_plane_api::{alerts, controllers::Message, live_specs};
-use models::{Id, status::ControllerStatus};
+use models::{
+    Id,
+    status::{AlertState, AlertType, ControllerStatus},
+};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use super::{CONTROLLER_VERSION, ControllerState, NextRun, controller_update};
 
@@ -54,8 +58,6 @@ pub struct State {
 #[derive(Debug)]
 pub struct Outcome {
     live_spec_id: models::Id,
-    /// The catalog name of the live spec, used for alert cleanup on deletion.
-    catalog_name: String,
     /// The next status of the controller.
     next_status: ControllerStatus,
     /// When to run the controller next. This will account for any backoff after errors.
@@ -65,9 +67,9 @@ pub struct Outcome {
     failures: i32,
     /// Rendered error message, if the controller failed.
     error: Option<String>,
-    /// Whether the live spec has been deleted. If true, then the `live_specs`,
-    /// `tasks`, and `controller_jobs` rows will be deleted after a successful
-    /// controller run.
+    /// Whether the live spec has been deleted and this controller run
+    /// succeeded. If true, then the `live_specs`, `tasks`, and
+    /// `controller_jobs` rows will be deleted.
     live_spec_deleted: bool,
     /// Changes to alert states as a result of this controller run
     alert_actions: Vec<alerts::AlertAction>,
@@ -77,7 +79,6 @@ impl automations::Outcome for Outcome {
     async fn apply(self, txn: &mut sqlx::PgConnection) -> anyhow::Result<Action> {
         let Outcome {
             live_spec_id,
-            catalog_name,
             next_status: status,
             next_run,
             failures,
@@ -86,10 +87,8 @@ impl automations::Outcome for Outcome {
             alert_actions,
         } = self;
 
-        if live_spec_deleted && error.is_none() {
-            // Clean up any open alerts without sending resolution
-            // notifications, since the task is being deleted.
-            control_plane_api::alerts::cleanup_open_alerts(&catalog_name, txn)
+        if live_spec_deleted {
+            control_plane_api::alerts::apply_alert_actions(alert_actions, txn)
                 .await
                 .context("resolving alerts for deleted spec")?;
 
@@ -168,7 +167,6 @@ impl<C: ControlPlane + Send + Sync + 'static> Executor for LiveSpecControllerExe
             inbox.clear();
             return Ok(Outcome {
                 live_spec_id: models::Id::zero(),
-                catalog_name: String::new(),
                 live_spec_deleted: true,
                 failures: 0,
                 next_run: None,
@@ -190,90 +188,83 @@ impl<C: ControlPlane + Send + Sync + 'static> Executor for LiveSpecControllerExe
         )
         .await;
 
+        // A deleted spec is removed only after a successful run.
+        let deleted = controller_state.live_spec.is_none() && error.is_none();
         let alert_actions = {
             use rand::Rng;
             let id_gen_shard = rand::rng().random_range(1u16..1024u16);
             let mut id_gen = models::IdGenerator::new(id_gen_shard);
-            let alert_status = next_status.alerts_status();
-            let mut actions = evaluate_controller_alerts(
+            let observed = observe_alerts(
                 controller_state.catalog_name.as_str(),
-                alert_status,
+                next_status.alerts_status(),
+                deleted,
+            );
+            let open_alerts = alerts::fetch_open_alerts_by_catalog_name(
+                &[controller_state.catalog_name.as_str()],
                 pool,
-                &mut id_gen,
             )
             .await
-            .context("evaluating controller alerts")?;
-            for (alert_type, occurrence) in alert_events {
-                actions.push(alerts::AlertAction::Fire(alerts::FireAlert {
-                    id: id_gen.next(),
-                    catalog_name: controller_state.catalog_name.to_string(),
-                    alert_type,
-                    fired_at: occurrence.first_ts,
-                    base_arguments: models::status::alerts::to_arguments(&occurrence),
-                }));
+            .context("querying for open alerts")?;
+            let mut actions =
+                evaluate_alert_actions(chrono::Utc::now(), &mut id_gen, open_alerts, observed);
+            if !deleted {
+                for (alert_type, occurrence) in alert_events {
+                    actions.push(alerts::AlertAction::Fire(alerts::FireAlert {
+                        id: id_gen.next(),
+                        catalog_name: controller_state.catalog_name.to_string(),
+                        alert_type,
+                        fired_at: occurrence.first_ts,
+                        base_arguments: models::status::alerts::to_arguments(&occurrence),
+                    }));
+                }
             }
             actions
         };
 
         Ok(Outcome {
             live_spec_id: controller_state.live_spec_id,
-            catalog_name: controller_state.catalog_name.to_string(),
             next_status,
             failures,
             error,
             next_run,
             alert_actions,
-            live_spec_deleted: controller_state.live_spec.is_none(),
+            live_spec_deleted: deleted,
         })
     }
 }
 
-async fn evaluate_controller_alerts(
+/// Observes each alert type that live spec controllers own, which is every type
+/// that isn't a tenant alert. The alerts of a deleted spec resolve silently.
+/// Event types are fired directly, and their observation resolves only alerts
+/// that older agents left open.
+fn observe_alerts(
     catalog_name: &str,
     alerts_status: Option<&models::status::Alerts>,
-    pool: &sqlx::PgPool,
-    id_gen: &mut models::IdGenerator,
-) -> anyhow::Result<Vec<alerts::AlertAction>> {
-    // Start by fetching all of the _controller-managed_ open alerts for this
-    // task. Tenant alerts are managed by tenant controllers.
-    let open_alerts = alerts::fetch_open_alerts_by_catalog_name(&[catalog_name], pool)
-        .await
-        .context("querying for open alerts")?
-        .into_iter()
-        .filter(|alert| !alert.alert_type.is_tenant_alert())
-        .collect::<Vec<_>>();
-
-    let current_alerts = if let Some(status) = alerts_status {
-        to_alert_view(catalog_name, status)?
-    } else {
-        Vec::new()
-    };
-
-    let eval_time = chrono::Utc::now();
-    Ok(evaluate_alert_actions(
-        eval_time,
-        id_gen,
-        open_alerts,
-        current_alerts,
-    ))
-}
-
-fn to_alert_view(
-    catalog_name: &str,
-    alert_status: &models::status::Alerts,
-) -> anyhow::Result<Vec<AlertViewRow>> {
-    let mut results = Vec::with_capacity(alert_status.len());
-    for (key, status_alert) in alert_status.iter().filter(|(ty, _)| !ty.is_event()) {
-        let arguments = models::status::alerts::to_arguments(status_alert);
-        let firing = status_alert.state == models::status::AlertState::Firing;
-        results.push(AlertViewRow {
-            catalog_name: catalog_name.to_string(),
-            alert_type: *key,
-            base_arguments: arguments,
-            firing,
-        });
-    }
-    Ok(results)
+    deleted: bool,
+) -> BTreeMap<(String, AlertType), Observation> {
+    AlertType::all()
+        .iter()
+        .filter(|alert_type| !alert_type.is_tenant_alert())
+        .map(|&alert_type| {
+            let status = alerts_status
+                .and_then(|alerts| alerts.get(&alert_type))
+                .filter(|_| !alert_type.is_event());
+            let observation = match status {
+                _ if deleted => Observation::ResolvedSilently,
+                None => Observation::Resolved { arguments: None },
+                Some(alert) => {
+                    let arguments = models::status::alerts::to_arguments(alert);
+                    match alert.state {
+                        AlertState::Firing => Observation::Firing { arguments },
+                        AlertState::Resolved => Observation::Resolved {
+                            arguments: Some(arguments),
+                        },
+                    }
+                }
+            };
+            ((catalog_name.to_string(), alert_type), observation)
+        })
+        .collect()
 }
 
 #[tracing::instrument(skip_all, fields(

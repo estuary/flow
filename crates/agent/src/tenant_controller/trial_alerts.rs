@@ -1,5 +1,6 @@
-use super::alerts::{self, Observation};
+use super::alerts;
 use super::{Outcome, TaskStatus, Tenant, free_trial, retry_backoff};
+use crate::alerts::Observation;
 use control_plane_api::billing;
 use models::status::AlertType;
 use models::status::alerts::{PlanState, TrialAlertArguments, to_arguments};
@@ -229,7 +230,7 @@ mod tests {
                         .collect::<Vec<_>>()
                 };
                 let arguments = match &observed[&AlertType::FreeTrial] {
-                    Observation::Firing { arguments }
+                    Observation::Firing { arguments, .. }
                     | Observation::Resolved {
                         arguments: Some(arguments),
                     } => arguments,

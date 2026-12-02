@@ -890,6 +890,26 @@ async fn test_spec_deletion_cleans_up_alerts() {
         .assert_alert_firing("foxes/capture", AlertType::ShardFailed)
         .await;
 
+    // A tenant alert whose name is the spec's, as `{tenant}alerts/{type}`
+    // names can be.
+    let tenant_alert = models::IdGenerator::new(1).next();
+    let mut txn = harness.pool.begin().await.unwrap();
+    control_plane_api::alerts::apply_alert_actions(
+        vec![control_plane_api::alerts::AlertAction::Fire(
+            control_plane_api::alerts::FireAlert {
+                id: tenant_alert,
+                catalog_name: "foxes/capture".to_string(),
+                alert_type: AlertType::FreeTrial,
+                fired_at: chrono::Utc::now(),
+                base_arguments: Default::default(),
+            },
+        )],
+        &mut txn,
+    )
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+
     // Delete the capture.
     let mut draft = tables::DraftCatalog::default();
     draft.delete("foxes/capture", CatalogType::Capture, None);
@@ -901,7 +921,7 @@ async fn test_spec_deletion_cleans_up_alerts() {
     harness.run_pending_controllers(None).await;
     harness.assert_live_spec_hard_deleted("foxes/capture").await;
 
-    // The GQL active alerts query should no longer include the shard_failed alert.
+    // The spec's shard_failed alert resolves, and the tenant alert stays open.
     let active_after: serde_json::Value = harness
         .execute_graphql_query(
             user_id,
@@ -915,15 +935,14 @@ async fn test_spec_deletion_cleans_up_alerts() {
         .await
         .expect("graphql query failed");
     let edges = active_after["alerts"]["edges"].as_array().unwrap();
-    assert!(
-        !edges
-            .iter()
-            .any(|e| e["node"]["catalogName"] == "foxes/capture"
-                && e["node"]["alertType"] == "shard_failed"),
-        "shard_failed alert for foxes/capture should not be active after deletion, got: {edges:?}"
-    );
+    let active = edges
+        .iter()
+        .filter(|e| e["node"]["catalogName"] == "foxes/capture")
+        .map(|e| e["node"]["alertType"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(active, ["free_trial"], "got: {edges:?}");
 
-    // The notification tasks for foxes/capture alerts should have been deleted.
+    // The spec's notification task is deleted, and the tenant alert's remains.
     let orphaned_tasks = sqlx::query!(
         r#"select t.task_id as "task_id: models::Id"
         from internal.tasks t
@@ -933,9 +952,12 @@ async fn test_spec_deletion_cleans_up_alerts() {
     .fetch_all(&harness.pool)
     .await
     .unwrap();
-    assert!(
-        orphaned_tasks.is_empty(),
-        "notification tasks should have been deleted on spec deletion"
+    assert_eq!(
+        orphaned_tasks
+            .iter()
+            .map(|task| task.task_id)
+            .collect::<Vec<_>>(),
+        [tenant_alert]
     );
 }
 

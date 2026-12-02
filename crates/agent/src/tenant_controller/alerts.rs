@@ -1,22 +1,7 @@
-use crate::alerts::{AlertViewRow, evaluate_alert_actions};
+use crate::alerts::{Observation, evaluate_alert_actions};
 use anyhow::Context;
-use control_plane_api::alerts::ArgsObject;
 use models::status::AlertType;
 use std::collections::BTreeMap;
-
-/// What a tenant controller step observed about one of the tenant's alerts.
-pub enum Observation {
-    Firing {
-        arguments: ArgsObject,
-    },
-    /// An open alert resolves with `arguments`, or with the arguments it fired
-    /// with if there are none.
-    Resolved {
-        arguments: Option<ArgsObject>,
-    },
-    /// An open alert resolves without notifications.
-    ResolvedSilently,
-}
 
 pub fn catalog_name(tenant: &str, alert_type: AlertType) -> String {
     format!("{tenant}alerts/{alert_type}")
@@ -34,57 +19,25 @@ pub async fn apply(
     if observed.is_empty() {
         return Ok(());
     }
-    let names = observed
-        .keys()
-        .map(|alert_type| catalog_name(tenant, *alert_type))
-        .collect::<Vec<_>>();
-    let names = names.iter().map(String::as_str).collect::<Vec<_>>();
-    // A live spec could share one of these names, so its alerts are excluded.
-    let (silent, open): (Vec<_>, Vec<_>) =
-        control_plane_api::alerts::fetch_open_alerts_by_catalog_name(&names, pool)
-            .await
-            .context("fetching open alerts")?
-            .into_iter()
-            .filter(|alert| observed.contains_key(&alert.alert_type))
-            .partition(|alert| {
-                matches!(observed[&alert.alert_type], Observation::ResolvedSilently)
-            });
-
-    if !silent.is_empty() {
-        let ids = silent.iter().map(|alert| alert.id).collect::<Vec<_>>();
-        let mut conn = pool.acquire().await?;
-        control_plane_api::alerts::resolve_alerts_silently(ids, &mut conn)
-            .await
-            .context("closing alerts silently")?;
-        tracing::info!(%tenant, count = silent.len(), "closed tenant alerts silently");
-    }
-
-    // An observation without a row resolves any open alert of its type.
-    let rows = observed
+    let observed: BTreeMap<_, _> = observed
         .into_iter()
-        .filter_map(|(alert_type, observation)| {
-            let (arguments, firing) = match observation {
-                Observation::Firing { arguments } => (arguments, true),
-                Observation::Resolved {
-                    arguments: Some(arguments),
-                } => (arguments, false),
-                Observation::Resolved { arguments: None } | Observation::ResolvedSilently => {
-                    return None;
-                }
-            };
-            Some(AlertViewRow {
-                catalog_name: catalog_name(tenant, alert_type),
-                alert_type,
-                base_arguments: arguments,
-                firing,
-            })
+        .map(|(alert_type, observation)| {
+            ((catalog_name(tenant, alert_type), alert_type), observation)
         })
         .collect();
+    let names = observed
+        .keys()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    let open = control_plane_api::alerts::fetch_open_alerts_by_catalog_name(&names, pool)
+        .await
+        .context("fetching open alerts")?;
+
     let actions = evaluate_alert_actions(
         now,
         &mut crate::id_generator::with_random_shard(),
         open,
-        rows,
+        observed,
     );
     if actions.is_empty() {
         return Ok(());
