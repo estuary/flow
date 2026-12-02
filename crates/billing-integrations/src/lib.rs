@@ -74,7 +74,7 @@ mod tests {
     use clap::Parser;
 
     #[test]
-    fn freeze_requires_a_month_and_always_selects_all_tenants() {
+    fn freeze_requires_a_month() {
         let base = [
             "billing-integrations",
             "freeze-invoices",
@@ -97,9 +97,9 @@ mod tests {
                 "--month",
                 "2026-08",
                 "--tenants",
-                "acmeCo/",
+                "acmeCo/,otherCo/",
             ]))
-            .is_err()
+            .is_ok()
         );
     }
 

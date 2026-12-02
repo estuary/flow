@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH prior AS (\n             SELECT tenant, COALESCE((report->>'subtotal')::bigint, 0) AS subtotal\n             FROM internal.billing_historicals\n             WHERE billed_month = $3 AND tenant::text = ANY($1)\n           ), upserted AS (\n             INSERT INTO internal.billing_historicals (tenant, billed_month, report)\n             SELECT tenant::public.catalog_tenant, $3, report\n             FROM unnest($1::text[], $2::jsonb[]) AS invoices(tenant, report)\n             ON CONFLICT (tenant, billed_month) DO UPDATE SET report = excluded.report\n             RETURNING tenant, (report->>'subtotal')::bigint AS subtotal\n           )\n           SELECT upserted.tenant::text AS \"tenant!\", prior.subtotal AS \"prior_subtotal?\", upserted.subtotal AS \"subtotal!\"\n           FROM upserted LEFT JOIN prior ON prior.tenant = upserted.tenant\n           ORDER BY upserted.tenant",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "prior_subtotal?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "subtotal!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "JsonbArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "350ae7181df63a282f7cf6dd900fbd86b13c2ed26fdc0c5cd98bf67af15a89e7"
+}
