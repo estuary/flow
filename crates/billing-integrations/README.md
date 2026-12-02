@@ -10,7 +10,7 @@ approving collection.
   saving them.
   `freeze-invoices` saves the month's calculated invoices in one PostgreSQL
   transaction, reading usage, calculating invoices, and inserting them in serial
-  batches. It retains invoices already frozen and their Stripe invoice IDs.
+  batches. Without `--tenants`, it retains invoices already frozen. With `--tenants`, it replaces the named tenants' frozen invoices. Either way, Stripe invoice IDs are retained.
   It replaces the operator's `internal.freeze_billing_month(...)` call.
 - `publish.rs` classifies bills and creates or refreshes draft invoices. `--dry-run`
   performs read-only classification against Stripe. Manual bills always use
@@ -44,8 +44,10 @@ stats API. Invoice JSON goes to stdout; diagnostics go to stderr.
 Freeze a month with `freeze-invoices --month 2026-08` and the same database and
 Bigtable settings, once the month has ended. This recalculates invoices from current inputs, so amounts
 can differ from an earlier `generate-invoices` run if usage or billing terms
-changed. The command selects all tenants and prints how many invoices were newly
+changed. Without `--tenants`, the command selects all tenants and prints how many invoices were newly
 frozen.
+
+After `publish-invoices` has created drafts, recalculate named tenants with `freeze-invoices --month 2026-08 --tenants acmeCo/,otherCo/`. This replaces their frozen invoices, retains their Stripe invoice IDs, and prints each replaced invoice's prior and new subtotal. A named tenant without a frozen invoice gets one. Then run `publish-invoices` again to update the drafts, with `--clean-up` to delete the draft of a bill that publishing now skips. Freezing doesn't check Stripe, so replace invoices only before `send-invoices`. Correct a sent invoice with a billing adjustment on a later month.
 
 Publish with the same Bigtable settings used for freezing. The credentials need
 read access to `catalog_stats_monthly`. The publisher checks monthly usage for

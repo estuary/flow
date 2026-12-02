@@ -6,17 +6,30 @@ use std::collections::{BTreeMap, BTreeSet};
 // read of every tenant can exceed.
 const STATS_READ_TENANTS: usize = 500;
 
-/// Recalculate and freeze one month's invoices for every tenant in batches.
+/// Invoices written by `freeze`.
+#[derive(Debug, Default, PartialEq)]
+pub struct Frozen {
+    /// Number of tenants that had no frozen invoice for the month.
+    pub inserted: u64,
+    /// Tenant, prior subtotal, and new subtotal of each replaced invoice.
+    pub replaced: Vec<(String, i64, i64)>,
+}
+
+/// Recalculate and freeze one month's invoices in batches.
 /// The month must have ended.
-/// Existing frozen invoices and their Stripe invoice IDs are retained.
-/// Returns the number of newly frozen invoices. All new invoices commit together;
-/// a failed read, calculation, or insertion rolls back earlier batches.
+/// Without `tenants`, every tenant is frozen, and existing frozen invoices
+/// and their Stripe invoice IDs are retained.
+/// With `tenants`, only those tenants are frozen. Their existing frozen invoices
+/// are replaced, and their Stripe invoice IDs are retained.
+/// All writes commit together; a failed read, calculation, or write rolls back
+/// earlier batches.
 pub async fn freeze(
     pool: &sqlx::PgPool,
     stats: &catalog_stats::Client,
     year: i32,
     month: chrono::Month,
-) -> anyhow::Result<u64> {
+    tenants: Option<&[String]>,
+) -> anyhow::Result<Frozen> {
     let period = crate::calculate::month_range(year, month)?;
     // Later runs retain frozen invoices, so a month frozen early would keep
     // its partial usage.
@@ -26,20 +39,26 @@ pub async fn freeze(
         month.number_from_month()
     );
     let billed_month = period.start.and_hms_opt(0, 0, 0).unwrap().and_utc();
-    let inputs = load_inputs(pool, billed_month, None).await?;
+    let inputs = load_inputs(pool, billed_month, tenants).await?;
     let batches = invoice_batches(stats, &inputs, year, month, period);
     futures::pin_mut!(batches);
 
+    let mut frozen = Frozen::default();
     let Some(first) = batches.try_next().await? else {
-        return Ok(0);
+        return Ok(frozen);
     };
     let mut tx = pool.begin().await.context("starting invoice freeze")?;
-    let mut inserted = insert_batch(&mut tx, billed_month, first).await?;
-    while let Some(invoices) = batches.try_next().await? {
-        inserted += insert_batch(&mut tx, billed_month, invoices).await?;
+    let mut next = Some(first);
+    while let Some(invoices) = next {
+        if tenants.is_some() {
+            replace_batch(&mut tx, billed_month, invoices, &mut frozen).await?;
+        } else {
+            frozen.inserted += insert_batch(&mut tx, billed_month, invoices).await?;
+        }
+        next = batches.try_next().await?;
     }
     tx.commit().await.context("committing invoice freeze")?;
-    Ok(inserted)
+    Ok(frozen)
 }
 
 /// Calculate invoices for the given tenants, or every tenant when
@@ -85,6 +104,50 @@ async fn insert_batch(
     .await
     .context("freezing invoice batch")?
     .rows_affected())
+}
+
+async fn replace_batch(
+    txn: &mut sqlx::PgConnection,
+    billed_month: chrono::DateTime<chrono::Utc>,
+    invoices: Vec<crate::Invoice>,
+    frozen: &mut Frozen,
+) -> anyhow::Result<()> {
+    let (tenants, reports): (Vec<_>, Vec<_>) = invoices
+        .iter()
+        .map(|invoice| (invoice.billed_prefix.as_str(), sqlx::types::Json(invoice)))
+        .unzip();
+    // Sub-statements of a `WITH` share one snapshot, so `prior` reads reports
+    // from before the upsert. SQL-frozen months can have a null subtotal,
+    // which `internal.invoices_ext` bills as 0.
+    let rows = sqlx::query!(
+        r#"WITH prior AS (
+             SELECT tenant, COALESCE((report->>'subtotal')::bigint, 0) AS subtotal
+             FROM internal.billing_historicals
+             WHERE billed_month = $3 AND tenant::text = ANY($1)
+           ), upserted AS (
+             INSERT INTO internal.billing_historicals (tenant, billed_month, report)
+             SELECT tenant::public.catalog_tenant, $3, report
+             FROM unnest($1::text[], $2::jsonb[]) AS invoices(tenant, report)
+             ON CONFLICT (tenant, billed_month) DO UPDATE SET report = excluded.report
+             RETURNING tenant, (report->>'subtotal')::bigint AS subtotal
+           )
+           SELECT upserted.tenant::text AS "tenant!", prior.subtotal AS "prior_subtotal?", upserted.subtotal AS "subtotal!"
+           FROM upserted LEFT JOIN prior ON prior.tenant = upserted.tenant
+           ORDER BY upserted.tenant"#,
+        &tenants as &[&str],
+        &reports as &[sqlx::types::Json<&crate::Invoice>],
+        billed_month,
+    )
+    .fetch_all(txn)
+    .await
+    .context("replacing frozen invoice batch")?;
+    for row in rows {
+        match row.prior_subtotal {
+            Some(prior) => frozen.replaced.push((row.tenant, prior, row.subtotal)),
+            None => frozen.inserted += 1,
+        }
+    }
+    Ok(())
 }
 
 struct BillingInputs {
