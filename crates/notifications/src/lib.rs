@@ -996,6 +996,27 @@ mod tests {
     }
 
     #[test]
+    fn test_notifications_of_each_alert_type() {
+        // An alert type sends a notification at a stage that has a subject template.
+        let renderer = Renderer::try_new("http://dashboard.estuary.test/".to_string()).unwrap();
+        let sends = |alert_type, resolved| {
+            let (subject, _) = template_names(alert_type, resolved);
+            renderer.hb.get_template(&subject).is_some()
+        };
+        let notifications = AlertType::all()
+            .iter()
+            .map(|&alert_type| {
+                json!({
+                    "alertType": alert_type,
+                    "fired": sends(alert_type, false),
+                    "resolved": sends(alert_type, true),
+                })
+            })
+            .collect::<Vec<_>>();
+        insta::assert_json_snapshot!(notifications);
+    }
+
+    #[test]
     fn test_no_recipients() {
         let alert = || controller_alert(models::CatalogType::Capture, 6, json!({}));
         expect_no_email(

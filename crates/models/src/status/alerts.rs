@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
     Serialize,
     Deserialize,
     schemars::JsonSchema,
+    strum::VariantArray,
 )]
 #[cfg_attr(
     feature = "async-graphql",
@@ -47,10 +48,21 @@ impl std::fmt::Display for AlertType {
 impl AlertType {
     /// Events complete when recorded and send only their firing notification.
     pub fn is_event(&self) -> bool {
-        matches!(
-            self,
-            Self::BindingsAutoDisabled | Self::TaskAutoDisabledFailing | Self::TaskAutoDisabledIdle
-        )
+        match self {
+            AlertType::AutoDiscoverFailed => false,
+            AlertType::BackgroundPublicationFailed => false,
+            AlertType::BindingsAutoDisabled => true,
+            AlertType::DataMovementStalled => false,
+            AlertType::FreeTrial => false,
+            AlertType::FreeTrialEnding => false,
+            AlertType::FreeTrialStalled => false,
+            AlertType::MissingPaymentMethod => false,
+            AlertType::ShardFailed => false,
+            AlertType::TaskAutoDisabledFailing => true,
+            AlertType::TaskAutoDisabledIdle => true,
+            AlertType::TaskChronicallyFailing => false,
+            AlertType::TaskIdle => false,
+        }
     }
 
     pub fn name(&self) -> &'static str {
@@ -71,6 +83,7 @@ impl AlertType {
         }
     }
 
+    /// Every alert type, in the order that `alertTypes` lists them.
     pub fn all() -> &'static [AlertType] {
         &[
             AlertType::AutoDiscoverFailed,
@@ -370,6 +383,14 @@ pub struct BindingsAutoDisabledArguments {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_all_lists_each_alert_type_once() {
+        use super::AlertType;
+        let mut all = AlertType::all().to_vec();
+        all.sort();
+        assert_eq!(all, <AlertType as strum::VariantArray>::VARIANTS);
+    }
+
     #[test]
     fn test_event_alert_types() {
         use super::AlertType;
