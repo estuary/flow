@@ -698,41 +698,11 @@ mod tests {
     }
 
     #[test]
-    fn test_free_trial_ending_resolved() {
-        expect_no_email(
-            AlertType::FreeTrialEnding,
-            "acmeCo/",
-            arguments(trial(false, PlanState::FreeTrial), &[user_b()]),
-            State::ResolvedWith(arguments(trial(true, PlanState::Paid), &[user_b()])),
-        );
-    }
-
-    #[test]
     fn test_free_trial_stalled_fired_sends_no_email() {
         expect_no_email(
             AlertType::FreeTrialStalled,
             "acmeCo/",
             arguments(trial(false, PlanState::Paid), &[user_b()]),
-            State::Fired,
-        );
-    }
-
-    #[test]
-    fn test_free_trial_stalled_resolved_sends_no_email() {
-        expect_no_email(
-            AlertType::FreeTrialStalled,
-            "acmeCo/",
-            arguments(trial(false, PlanState::Paid), &[user_a()]),
-            State::Resolved,
-        );
-    }
-
-    #[test]
-    fn test_missing_payment_method_fired() {
-        expect_no_email(
-            AlertType::MissingPaymentMethod,
-            "acmeCo/",
-            arguments(trial(false, PlanState::FreeTier), &[user_b()]),
             State::Fired,
         );
     }
@@ -917,16 +887,6 @@ mod tests {
     }
 
     #[test]
-    fn test_task_chronically_failing_resolved() {
-        expect_no_email(
-            AlertType::TaskChronicallyFailing,
-            "acmeCo/test/capture",
-            arguments(task_chronically_failing(42), &[user_b()]),
-            State::Resolved,
-        );
-    }
-
-    #[test]
     fn test_bindings_auto_disabled_fired() {
         let binding =
             |resource_path: &[&str], collection: &str, detail: &str| AutoDisabledBinding {
@@ -973,22 +933,24 @@ mod tests {
     }
 
     #[test]
-    fn test_bindings_auto_disabled_resolved() {
-        expect_no_email(
-            AlertType::BindingsAutoDisabled,
-            "acmeCo/test/materialization",
-            arguments(
-                controller_alert(
-                    models::CatalogType::Materialization,
-                    1,
-                    BindingsAutoDisabledArguments {
-                        bindings: Vec::new(),
-                    },
-                ),
-                &[user_a()],
-            ),
-            State::Resolved,
-        );
+    fn test_notifications_of_each_alert_type() {
+        // An alert type sends a notification at a stage that has a subject template.
+        let renderer = Renderer::try_new("http://dashboard.estuary.test/".to_string()).unwrap();
+        let sends = |alert_type, resolved| {
+            let (subject, _) = template_names(alert_type, resolved);
+            renderer.hb.get_template(&subject).is_some()
+        };
+        let notifications = AlertType::all()
+            .iter()
+            .map(|&alert_type| {
+                format!(
+                    "{alert_type}: fired={} resolved={}",
+                    sends(alert_type, false),
+                    sends(alert_type, true)
+                )
+            })
+            .collect::<Vec<_>>();
+        insta::assert_snapshot!(notifications.join("\n"));
     }
 
     #[test]

@@ -1,0 +1,17 @@
+---
+source: crates/notifications/src/lib.rs
+expression: "notifications.join(\"\\n\")"
+---
+auto_discover_failed: fired=true resolved=true
+shard_failed: fired=true resolved=true
+task_chronically_failing: fired=true resolved=false
+task_auto_disabled_failing: fired=true resolved=false
+task_idle: fired=true resolved=false
+task_auto_disabled_idle: fired=true resolved=false
+data_movement_stalled: fired=true resolved=true
+free_trial: fired=true resolved=true
+free_trial_ending: fired=true resolved=false
+free_trial_stalled: fired=false resolved=false
+missing_payment_method: fired=false resolved=true
+background_publication_failed: fired=true resolved=true
+bindings_auto_disabled: fired=true resolved=false
