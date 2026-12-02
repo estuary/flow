@@ -196,7 +196,12 @@ fn starter_validated(
             "GENERATED_MODULE",
             &python_connector::module_parts(task).join("."),
         ),
-        python_connector::starter_manifest(dir),
+        // TRANSITIONAL: estuary-cdk isn't yet clean under strict pyright.
+        // Delete this override once it is, so that every starter is strict.
+        python_connector::starter_manifest(dir).replace(
+            r#"typeCheckingMode = "strict""#,
+            r#"typeCheckingMode = "standard""#,
+        ),
     ));
 
     Ok(response::Validated {

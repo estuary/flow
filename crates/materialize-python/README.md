@@ -94,9 +94,10 @@ one another relatively (`python_connector::load_task_py`).
   location has only standard-updates bindings; a `const: true` property
   makes them all delta.
 - **Delta-updates bindings are never loaded**, and have no `load_{name}`.
-- **Validate** type-checks and tests with the project's own ty and pytest
-  (its `dev` dependency group), as derive-python does. Projects need
-  `flow_generated/python` among ty's `environment.root`s, as the starter sets.
+- **Validate** type-checks and tests with the project's own type checker and
+  pytest (its `dev` dependency group), as derive-python does. Projects need
+  pyright's `extraPaths = ["flow_generated/python"]`, as the starter sets, or
+  the equivalent `environment.root` of ty.
 - **Generated types are the garden path.** Configuration and documents are
   parsed with the types a materialization declares, which aren't checked
   against its `spec`.

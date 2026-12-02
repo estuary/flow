@@ -282,7 +282,9 @@ def first_error(error: BaseException) -> BaseException:
     """The first error of a (nested) group, which is the cause of the others'
     cancellation."""
     exceptions: tuple[BaseException, ...] = getattr(error, "exceptions", ())
-    if isinstance(error, BaseExceptionGroup) and exceptions:
+    # `isinstance` would narrow `error` to a group of unknown exceptions, which
+    # pyright rejects. Testing its type leaves `error` as it's declared.
+    if issubclass(type(error), BaseExceptionGroup) and exceptions:
         return first_error(exceptions[0])
     return error
 

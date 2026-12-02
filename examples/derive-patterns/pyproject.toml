@@ -8,6 +8,8 @@ dependencies = [
 ]
 
 [dependency-groups]
+# This project type-checks with ty, rather than the starter's pyright, so that
+# `ci:catalog-test` checks generated code under both.
 dev = [
     "ty>=1",
     "pytest>=8",

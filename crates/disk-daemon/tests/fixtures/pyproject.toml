@@ -9,7 +9,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "ty>=1",
+    "pyright>=1.1",
     "pytest>=8",
 ]
 
@@ -17,11 +17,9 @@ dev = [
 package = false
 exclude-newer = "1 day"
 
-[tool.ty.environment]
-root = [".", "flow_generated/python"]
-
-[tool.ty.terminal]
-error-on-warning = true
+[tool.pyright]
+typeCheckingMode = "strict"
+extraPaths = ["flow_generated/python"]
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"

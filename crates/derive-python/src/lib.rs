@@ -224,6 +224,10 @@ fn validate(validate: &derive::request::Validate) -> anyhow::Result<derive::resp
         format!("{project_root}/pyproject.toml"),
         generate_pyproject_toml(&collection.name, &config.dependencies),
     );
+    generated_files.insert(
+        format!("{project_root}/pyrightconfig.json"),
+        generate_pyrightconfig(None), // `None` means: use relative path.
+    );
 
     // Do we need to generate a module stub?
     if !config.module.chars().any(char::is_whitespace) {
@@ -266,7 +270,7 @@ fn validate(validate: &derive::request::Validate) -> anyhow::Result<derive::resp
     }
 
     let type_check = uv_command(temp.path(), &gen_dir)
-        .args(["run", "ty", "check", MODULE_NAME, MAIN_NAME])
+        .args(["run", "pyright", MODULE_NAME, MAIN_NAME])
         .output()?;
 
     if !type_check.status.success() {
@@ -364,10 +368,34 @@ fn setup_temp_project(
         generate_pyproject_toml(&collection.name, dependencies),
     )?;
 
+    // Write pyrightconfig.json for type checking (with absolute path for temp context)
+    std::fs::write(
+        temp.path().join("pyrightconfig.json"),
+        generate_pyrightconfig(Some(gen_dir.to_str().unwrap())),
+    )?;
+
     Ok((temp, gen_dir))
 }
 
-/// Generate pyproject.toml with project dependencies and tool configuration.
+/// Generate pyrightconfig.json for IDE type checking.
+/// If `absolute_path` is provided, uses it for extraPaths (connector context).
+/// Otherwise uses GENERATED_PREFIX for relative paths (user development context).
+fn generate_pyrightconfig(absolute_path: Option<&str>) -> String {
+    let extra_paths = if let Some(path) = absolute_path {
+        vec![path.to_string()]
+    } else {
+        vec![GENERATED_PREFIX.to_string()]
+    };
+
+    let config = serde_json::json!({
+        "extraPaths": extra_paths,
+        "typeCheckingMode": "strict",
+    });
+
+    serde_json::to_string_pretty(&config).unwrap()
+}
+
+/// Generate pyproject.toml with project dependencies and IDE configuration.
 fn generate_pyproject_toml(
     collection_name: &str,
     dependencies: &std::collections::BTreeMap<String, String>,
@@ -376,12 +404,12 @@ fn generate_pyproject_toml(
 
     let mut dependencies = dependencies.clone();
 
-    // `pydantic` and `ty` are required dependencies.
+    // `pydantic` and `pyright` are required dependencies.
     if dependencies.get("pydantic").is_none() {
         dependencies.insert("pydantic".to_string(), ">=2.0".to_string());
     }
-    if dependencies.get("ty").is_none() {
-        dependencies.insert("ty".to_string(), ">=1".to_string());
+    if dependencies.get("pyright").is_none() {
+        dependencies.insert("pyright".to_string(), ">=1.1".to_string());
     }
 
     result.push_str("[project]\n");
@@ -398,15 +426,14 @@ fn generate_pyproject_toml(
     }
     result.push_str("]\n\n");
 
-    // Tool configuration of language servers, and of ty's type check.
-    result.push_str(&format!(
+    // Add tool configuration for language servers
+    result.push_str(
         r#"[tool.pylsp-mypy]
 enabled = true
 
-[tool.ty.environment]
-extra-paths = ["{GENERATED_PREFIX}"]
+# IDE configuration is in pyrightconfig.json
 "#,
-    ));
+    );
 
     result
 }

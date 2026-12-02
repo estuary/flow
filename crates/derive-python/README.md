@@ -52,8 +52,8 @@ path, as a package of a fixed name (`python_connector::load_task_py`).
 - `validate_derivation` — answers Validate:
   1. Generate the typed module (`codegen::types_py`).
   2. Stage the project and install its dependencies (`stage`).
-  3. Type-check it with its own ty, and run its tests with its own pytest
-     (`Staged::check`).
+  3. Type-check it with its own type checker (pyright or ty), and run its
+     tests with its own pytest (`Staged::check`).
   4. Run `main.py validate`, piped the Validate request with the user's own
      `config`, and the default `Validated` (`default_validated`). It calls
      the derivation's `validate`, which modifies the default.

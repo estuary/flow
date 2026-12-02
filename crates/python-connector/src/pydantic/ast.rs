@@ -139,7 +139,7 @@ impl Class {
                 ctx.into.push_str("__pydantic_extra__: dict[str, ");
                 additional.render(ctx.into);
                 ctx.into.push_str(
-                    "] = _pydantic.Field(init=False) # ty: ignore[incompatible-mutable-override]\n",
+                    "] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride] # ty: ignore[incompatible-mutable-override]\n",
                 );
             }
 

@@ -420,8 +420,9 @@ fn field_name(property: &str) -> (String, Option<String>) {
 
 /// Is `name` a public attribute of `pydantic.BaseModel`?
 /// A field of one of these names overrides its method or property. Some fail
-/// to define their class, and the rest fail ty's
-/// `incompatible-attribute-override`, so a type check of the project fails.
+/// to define their class, and the rest fail a type check of the project
+/// (pyright's `reportIncompatibleMethodOverride`, or ty's
+/// `incompatible-attribute-override`).
 fn is_unusable_field_name(name: &str) -> bool {
     matches!(
         name,

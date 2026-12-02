@@ -8,9 +8,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-# ty and pytest are required: on each Validate, ty type-checks the
-# project and then pytest runs its tests.
-dev = ["ty>=1", "pytest>=8"]
+# A type checker and pytest are required. On each Validate, each installed
+# type checker (pyright, ty, or both) checks the project, and then pytest
+# runs its tests.
+dev = ["pyright>=1.1", "pytest>=8"]
 
 [tool.uv]
 package = false
@@ -19,17 +20,14 @@ package = false
 # still arrives within a day.
 exclude-newer = "1 day"
 
-[tool.ty.environment]
-# The project root, and then the types generated from the task's declared
-# `spec` and a derivation's collections.
-root = [".", "flow_generated/python"]
-
-[tool.ty.terminal]
-error-on-warning = true
+[tool.pyright]
+typeCheckingMode = "strict"
+# Types generated from the task's declared `spec`, and a derivation's collections.
+extraPaths = ["flow_generated/python"]
 
 [tool.pytest.ini_options]
 # A task's tests import its modules relatively. The `importlib` mode imports
 # them without changing `sys.path`.
 addopts = "--import-mode=importlib"
-# As for ty: the project root, and then the generated types.
+# As for pyright: the project root, and then the generated types.
 pythonpath = [".", "flow_generated/python"]

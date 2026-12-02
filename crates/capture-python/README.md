@@ -75,8 +75,12 @@ path, as a package of a fixed name (`python_connector::load_task_py`).
   `path`, `PATH_POINTERS`, or `meta_` is prefixed `m_` and aliased.
 - **`SPEC` is never served.** Spec is answered from the declared `spec`. The
   starter's `spec()` returns `SPEC` only so that its `Connector` is complete.
-- **ty needs `flow_generated/python` among its `environment.root`s** to
-  resolve the generated module. The starter sets it.
+- **Pyright needs `extraPaths = ["flow_generated/python"]`** to resolve the
+  generated module, as ty needs it among its `environment.root`s. The starter
+  sets pyright's.
 - **The starter pins the CDK** at `python_connector::CDK_DEPENDENCY`, the CDK
   against which this connector is tested.
+- **The starter `pyproject.toml` type-checks in pyright's `standard` mode**,
+  not the `strict` of every other starter. This is transitional, until the CDK
+  is clean under `strict`. `starter_validated` marks the override to delete.
 - **No webhooks yet**: the image declares no public port.
