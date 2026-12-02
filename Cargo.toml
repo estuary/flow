@@ -70,6 +70,7 @@ bytes = "1"
 bumpalo = { version = "3", features = ["collections"] }
 bytelines = "2"
 byteorder = "1"
+calamine = { version = "0.38", features = ["chrono"] }
 caseless = "0"
 chardetng = "0"
 chrono = { version = "0", features = ["serde"] }
