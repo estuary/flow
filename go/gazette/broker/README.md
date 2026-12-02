@@ -44,7 +44,6 @@ This package is what transforms Gazette from a protocol definition into a runnin
 - **Fragment Storage** (`fragment/`): Abstracts over multiple storage backends with unified operations
 - **Protocol Layer** (`protocol/`): Defines gRPC contracts, validation, and core data types
 - **Journal Space** (`journalspace/`): Manages allocation keyspace for journal assignments
-- **HTTP Gateway** (`http_gateway/`): Provides REST interface alongside native gRPC APIs
 
 ## Architecture
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"net/http"
 	"os"
 	"syscall"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/estuary/flow/go/gazette/broker"
 	"github.com/estuary/flow/go/gazette/broker/client"
 	"github.com/estuary/flow/go/gazette/broker/fragment"
-	"github.com/estuary/flow/go/gazette/broker/http_gateway"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	pbx "github.com/estuary/flow/go/gazette/broker/protocol/ext"
 	"github.com/estuary/flow/go/gazette/keyspace"
@@ -77,9 +75,6 @@ func NewBrokerWithKeys(t require.TestingT, etcd *clientv3.Client, zone, suffix, 
 
 	require.NoError(t, allocator.StartSession(allocArgs))
 	pb.RegisterJournalServer(srv.GRPCServer, pb.NewVerifiedJournalServer(service, auth))
-
-	srv.HTTPMux = http.NewServeMux()
-	srv.HTTPMux.Handle("/", http_gateway.NewGateway(pb.NewRoutedJournalClient(lo, pb.NoopDispatchRouter{})))
 
 	// Set, but don't start a Persister for the test.
 	broker.SetSharedPersister(fragment.NewPersister(ks))

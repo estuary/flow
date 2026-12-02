@@ -35,7 +35,7 @@ for Flow's protobufs and Rust crates which import them.
 1. **Broker Service** (`/broker`)
    - Manages journal read/append operations
    - Handles fragment storage across cloud backends
-   - Provides gRPC and HTTP gateway APIs
+   - Serves gRPC, and a JSON gateway of List and Read under `/v1/`
    - Key packages: `client/`, `fragment/`, `protocol/`
    - [Protobuf](broker/protocol/protocol.proto)
 
