@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
-	"net/http"
 	"testing"
 	"time"
 
@@ -183,16 +182,6 @@ func TestGracefulStopTimeout(t *testing.T) {
 	var r = client.NewReader(ctx, rjcB, pb.ReadRequest{Journal: "foo/bar", Block: true})
 	var _, err = r.Read(nil)
 	require.NoError(t, err)
-
-	// Begin a blocking read over |bkB|'s HTTP gateway.
-	// This request is also proxied to |bkA|. Also don't make progress.
-	httpResp, err := http.Get("http://" + bkB.Server.Endpoint().URL().Host + "/foo/bar?block=true")
-	require.NoError(t, err)
-
-	var oneByte [1]byte
-	n, err := httpResp.Body.Read(oneByte[:])
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
 
 	// Shorten the graceful stop timeout for the remainder of this test.
 	// We don't want to do this before now, because CMux connections

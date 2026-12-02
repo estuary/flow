@@ -200,16 +200,10 @@ gRPC and HTTP
 --------------
 
 Brokers present a `gRPC Journal service`_ for interacting with journals.
-They also offer an HTTP *gateway* for reading from and appending to journals
-using familiar ``GET`` and ``PUT`` verbs. The gateway maps operations to
-equivalent gRPC service requests.
-
-The HTTP gateway is handy for building simple clients or reading journals from a
-web browser, but at high volumes in production a native gRPC client should be
-used instead (such as the `Go client`_).
-
-Other gateway APIs may be offered in the future to ease integration
-with common messaging systems.
+They also offer a JSON gateway of the List and Read RPCs under ``/v1/``,
+which authorizes each request with the caller's ``Authorization`` header.
+At high volumes in production a native gRPC client should be used instead
+(such as the `Go client`_).
 
 .. _gRPC Journal service: https://godoc.org/go.gazette.dev/core/broker/protocol#JournalServer
 .. _Go client: https://godoc.org/github.com/gazette/core/broker/client
