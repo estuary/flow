@@ -196,12 +196,7 @@ fn starter_validated(
             "GENERATED_MODULE",
             &python_connector::module_parts(task).join("."),
         ),
-        // TRANSITIONAL: estuary-cdk isn't yet clean under strict pyright.
-        // Delete this override once it is, so that every starter is strict.
-        python_connector::starter_manifest(dir).replace(
-            r#"typeCheckingMode = "strict""#,
-            r#"typeCheckingMode = "standard""#,
-        ),
+        python_connector::starter_manifest(dir),
     ));
 
     Ok(response::Validated {
@@ -321,7 +316,7 @@ SPEC = ConnectorSpec(
         resource_config_schema = python_literal(&resource_config_schema),
     );
 
-    // Import only what's used, as a project's pyright may check this module.
+    // Import only what's used, as a project's type checker may check this module.
     let cdk = [
         "from estuary_cdk.capture import common",
         if spec.oauth2.is_some() {
@@ -491,7 +486,7 @@ mod test {
 
     fn sentinel(spec: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
-            "files": {"pyproject.toml": "[project]\n", "source-acme/__init__.py": ""},
+            "files": {"pyproject.toml": "[project]\n", "source_acme/__init__.py": ""},
             "spec": spec,
         })
     }
@@ -501,14 +496,14 @@ mod test {
         let mut config = serde_json::json!({"_python": sentinel(serde_json::json!({}))});
         config["_python"]["files"] = serde_json::json!({
             "pyproject.toml": null,
-            "source-acme/__init__.py": null,
-            "source-acme/models.py": null,
-            "source-acme/api.py": "# Exists, and isn't given a starter.\n",
+            "source_acme/__init__.py": null,
+            "source_acme/models.py": null,
+            "source_acme/api.py": "# Exists, and isn't given a starter.\n",
             // A lock has no starter.
             "uv.lock": null,
         });
         let request: Request = serde_json::from_value(serde_json::json!({"validate": {
-            "name": "acmeCo/source-acme",
+            "name": "acmeCo/source_acme",
             "config": config,
             "bindings": [{"resourceConfig": {"name": "greetings"}}],
             "projectRoot": "file:///project/acmeCo/",
@@ -531,7 +526,7 @@ mod test {
     #[test]
     fn tasks_of_requests() {
         let config = serde_json::json!({"apiKey": "k", "_python": sentinel(serde_json::json!({}))});
-        let name = "acmeCo/source-acme";
+        let name = "acmeCo/source_acme";
 
         let cases: Vec<_> = [
             serde_json::json!({"discover": {"name": name, "config": config}}),
@@ -555,16 +550,16 @@ mod test {
         insta::assert_debug_snapshot!(cases, @r#"
         [
             Ok(
-                "acmeCo/source-acme: [\"pyproject.toml\", \"source-acme/__init__.py\"]",
+                "acmeCo/source_acme: [\"pyproject.toml\", \"source_acme/__init__.py\"]",
             ),
             Ok(
-                "acmeCo/source-acme: [\"pyproject.toml\", \"source-acme/__init__.py\"]",
+                "acmeCo/source_acme: [\"pyproject.toml\", \"source_acme/__init__.py\"]",
             ),
             Ok(
-                "acmeCo/source-acme: [\"pyproject.toml\", \"source-acme/__init__.py\"]",
+                "acmeCo/source_acme: [\"pyproject.toml\", \"source_acme/__init__.py\"]",
             ),
             Ok(
-                "acmeCo/source-acme: [\"pyproject.toml\", \"source-acme/__init__.py\"]",
+                "acmeCo/source_acme: [\"pyproject.toml\", \"source_acme/__init__.py\"]",
             ),
             Err(
                 "connector request is missing its capture",
@@ -585,7 +580,7 @@ mod test {
     #[test]
     fn sentinels_are_stripped() {
         let config = serde_json::json!({"apiKey": "k", "_python": sentinel(serde_json::json!({}))});
-        let capture = serde_json::json!({"name": "acmeCo/source-acme", "config": config});
+        let capture = serde_json::json!({"name": "acmeCo/source_acme", "config": config});
 
         let requests: Vec<Request> = [
             serde_json::json!({"discover": {"config": config}}),
@@ -650,15 +645,15 @@ mod test {
         }))
         .unwrap();
 
-        insta::assert_snapshot!(generated_module_py("acmeCo/source-acme", &spec).unwrap());
+        insta::assert_snapshot!(generated_module_py("acmeCo/source_acme", &spec).unwrap());
     }
 
     #[test]
     fn generated_module_and_entry_of_defaults() {
         insta::assert_snapshot!(format!(
             "{}\n=====\n{}",
-            generated_module_py("acmeCo/source-acme", &Spec::default()).unwrap(),
-            main_py("source-acme"),
+            generated_module_py("acmeCo/source_acme", &Spec::default()).unwrap(),
+            main_py("source_acme"),
         ));
     }
 

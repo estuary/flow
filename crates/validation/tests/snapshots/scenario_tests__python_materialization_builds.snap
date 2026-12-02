@@ -7,7 +7,7 @@ expression: "(config, generated, &spec.network_ports)"
     "config": {
       "_python": {
         "files": {
-          "materialize-acme/__init__.py": "class Materialization: pass\n",
+          "materialize_acme/__init__.py": "class Materialization: pass\n",
           "pyproject.toml": "[project]\n"
         },
         "spec": {
@@ -17,7 +17,7 @@ expression: "(config, generated, &spec.network_ports)"
             }
           },
           "resourceConfigSchema": {
-            "$id": "test://example/db-views?ptr=/materializations/testing~1materialize-acme/endpoint/python/spec/resourceConfigSchema",
+            "$id": "test://example/db-views?ptr=/materializations/testing~1materialize_acme/endpoint/python/spec/resourceConfigSchema",
             "properties": {
               "table": {
                 "type": "string",

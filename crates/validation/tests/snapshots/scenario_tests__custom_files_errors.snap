@@ -8,6 +8,14 @@ expression: errors
         error: derivation testing/from-array-key uses `files`, which requires the V2 task runtime: set `enable-runtime-v2: "true"` under its `shards.flags`,
     },
     Error {
+        scope: test://example/from-array-key#/collections/testing~1from-array-key/derive/using/python,
+        error: the final component of a Python task's name is its directory, and `from-array-key` isn't a Python identifier: use only letters, numbers, and `_`, don't start with a number, and don't use a keyword,
+    },
+    Error {
+        scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/python,
+        error: the final component of a Python task's name is its directory, and `int-halve` isn't a Python identifier: use only letters, numbers, and `_`, don't start with a number, and don't use a keyword,
+    },
+    Error {
         scope: test://example/int-halve#/collections/testing~1int-halve/derive/using/python/files,
         error: list `pyproject.toml` and `int-halve/__init__.py` in `files`: they're this task's manifest and entry point,
     },
@@ -26,6 +34,10 @@ expression: errors
     Error {
         scope: test://example/int-reverse#/collections/testing~1int-reverse/derive/using/python/files,
         error: derivation testing/int-reverse uses `files`, which requires the V2 task runtime: set `enable-runtime-v2: "true"` under its `shards.flags`,
+    },
+    Error {
+        scope: test://example/int-reverse#/collections/testing~1int-reverse/derive/using/python,
+        error: the final component of a Python task's name is its directory, and `int-reverse` isn't a Python identifier: use only letters, numbers, and `_`, don't start with a number, and don't use a keyword,
     },
     Error {
         scope: test://example/int-reverse#/collections/testing~1int-reverse/derive/using/python/files/..~1escape.py,

@@ -144,11 +144,11 @@ impl Staged {
     }
 
     /// Check the project with its own `dev` tooling, under its own
-    /// configuration: pyright type-checks it, and then pytest runs its tests.
+    /// configuration: ty type-checks it, and then pytest runs its tests.
     /// Its installed `dev` dependency group must provide both. A project
     /// having no tests passes.
     pub fn check(&self) -> anyhow::Result<()> {
-        for tool in ["pyright", "pytest"] {
+        for tool in ["ty", "pytest"] {
             if !self.root().join(".venv/bin").join(tool).exists() {
                 anyhow::bail!(
                     "the project's `dev` dependency group must include `{tool}`, which checks it on each Validate"
@@ -157,9 +157,9 @@ impl Staged {
         }
 
         let output = self
-            .command(&["pyright"])
+            .command(&["ty", "check"])
             .output()
-            .context("failed to run pyright")?;
+            .context("failed to run ty")?;
 
         if !output.status.success() {
             anyhow::bail!("Python type check failed:\n{}", self.output(&output));
@@ -181,9 +181,9 @@ impl Staged {
 
     /// Build a Command which runs `args` within the project's environment,
     /// without re-syncing it. Its PYTHONPATH is the project root, and then its
-    /// generated modules. That's the order in which pyright resolves imports:
-    /// it searches its execution root, and then its `extraPaths`. A project
-    /// isn't installed as a package, so the root is otherwise not importable.
+    /// generated modules. That's the order of the starter's ty `root`s, in
+    /// which ty resolves imports. A project isn't installed as a package, so
+    /// the root is otherwise not importable.
     pub fn command(&self, args: &[&str]) -> std::process::Command {
         let python_path = std::env::join_paths([self.root().to_path_buf(), self.generated_dir()])
             .expect("a temporary directory has no path separator");

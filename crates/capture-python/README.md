@@ -12,13 +12,13 @@ sentinel holding the project's `files` and its declared `spec`.
 ## The project
 
 A project is its listed `files`. The capture's directory is the final component
-of its name, verbatim (`acmeCo/source-acme` has `source-acme/`). Its
+of its name, verbatim (`acmeCo/source_acme` has `source_acme/`). Its
 `__init__.py` exports a `Connector`. A `pyproject.toml` declares its
 dependencies, including the CDK.
 
-The entry point loads the directory by path, as a package of a fixed name
-(`python_connector::load_task_py`). So the directory needn't be a Python
-identifier, and its modules import one another relatively.
+The directory must be a Python identifier (`python_connector::is_task_dir`),
+and its modules import one another relatively. The entry point loads it by
+path, as a package of a fixed name (`python_connector::load_task_py`).
 
 `examples/capture-python` is a multi-file reference project.
 
@@ -51,7 +51,7 @@ identifier, and its modules import one another relatively.
   configurations, including `lastCapture` and `sealedConfig`, before user code
   sees it.
 - `generated_module_py` — the module generated from the declared `spec`. For
-  `acmeCo/source-acme` it's `acmeCo.source_acme`, under `flow_generated/python/`,
+  `acmeCo/source_acme` it's `acmeCo.source_acme`, under `flow_generated/python/`,
   which is on the PYTHONPATH. It has `EndpointConfig`
   (`python_connector::endpoint_config_py`), `ResourceConfig`
   (`resource_config_py`), and `SPEC`, a CDK `ConnectorSpec` of the declared
@@ -75,11 +75,8 @@ identifier, and its modules import one another relatively.
   `path`, `PATH_POINTERS`, or `meta_` is prefixed `m_` and aliased.
 - **`SPEC` is never served.** Spec is answered from the declared `spec`. The
   starter's `spec()` returns `SPEC` only so that its `Connector` is complete.
-- **Pyright needs `extraPaths = ["flow_generated/python"]`** to resolve the
-  generated module. The starter sets it.
+- **ty needs `flow_generated/python` among its `environment.root`s** to
+  resolve the generated module. The starter sets it.
 - **The starter pins the CDK** at `python_connector::CDK_DEPENDENCY`, the CDK
   against which this connector is tested.
-- **The starter `pyproject.toml` type-checks in pyright's `standard` mode**,
-  not the `strict` of every other starter. This is transitional, until the CDK
-  is clean under `strict`. `starter_validated` marks the override to delete.
 - **No webhooks yet**: the image declares no public port.

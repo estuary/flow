@@ -29,13 +29,13 @@ The legacy path is to be deleted once no task has a `module`. Then
 ## The project
 
 A project is its listed `files`. The derivation's directory is the final
-component of the derived collection's name, verbatim (`acmeCo/2024-orders` has
-`2024-orders/`). Its `__init__.py` exports a `Derivation`. A `pyproject.toml`
+component of the derived collection's name, verbatim (`acmeCo/orders_2024` has
+`orders_2024/`). Its `__init__.py` exports a `Derivation`. A `pyproject.toml`
 declares its dependencies, including the CDK, which generated types import.
 
-The entry point loads the directory by path, as a package of a fixed name
-(`python_connector::load_task_py`). So the directory needn't be a Python
-identifier, and its modules import one another relatively.
+The directory must be a Python identifier (`python_connector::is_task_dir`),
+and its modules import one another relatively. The entry point loads it by
+path, as a package of a fixed name (`python_connector::load_task_py`).
 
 ## Entry points
 
@@ -52,7 +52,7 @@ identifier, and its modules import one another relatively.
 - `validate_derivation` — answers Validate:
   1. Generate the typed module (`codegen::types_py`).
   2. Stage the project and install its dependencies (`stage`).
-  3. Type-check it with its own pyright, and run its tests with its own pytest
+  3. Type-check it with its own ty, and run its tests with its own pytest
      (`Staged::check`).
   4. Run `main.py validate`, piped the Validate request with the user's own
      `config`, and the default `Validated` (`default_validated`). It calls
@@ -71,20 +71,20 @@ identifier, and its modules import one another relatively.
 
 ## The staged project
 
-`stage` lays out `acmeCo/2024-orders` as:
+`stage` lays out `acmeCo/orders_2024` as:
 
 ```
 <temp>/
 ├── pyproject.toml              # the user's
 ├── uv.lock                     # the user's, or resolved by this request
 ├── .venv/
-├── 2024-orders/
+├── orders_2024/
 │   ├── __init__.py             # exports `Derivation`
 │   └── helpers.py              # imported relatively
 └── flow_generated/
     ├── main.py                 # entry point (`codegen::main_py`)
     └── python/acmeCo/          # namespace package
-        └── _2024_orders/
+        └── orders_2024/
             └── __init__.py     # typed module (`codegen::types_py`)
 ```
 

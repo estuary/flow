@@ -16,7 +16,8 @@ pub struct DeriveUsingPython {
     pub module: Option<RawValue>,
     /// # Files of this derivation's Python project.
     /// The derivation's directory is named for the final component of the
-    /// collection's name: `acmeCo/orders` has directory `orders/`.
+    /// collection's name: `acmeCo/orders` has directory `orders/`, which must
+    /// be a Python identifier.
     /// Its `orders/__init__.py` defines a `Derivation` class, which directly
     /// subclasses the generated `IDerivation`.
     /// The project's `pyproject.toml` declares its dependencies. If you list a

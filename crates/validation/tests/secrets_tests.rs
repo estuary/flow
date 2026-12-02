@@ -429,10 +429,10 @@ test://example/catalog.yaml:
           config: { address: db.example.com }
       secrets:
         vendorCo/oauth/connectors/source/image/oauth-client: /credentials/token
-    acmeCo/source-python:
+    acmeCo/source_python:
       endpoint:
         python:
-          files: { pyproject.toml: "", source-python/__init__.py: "" }
+          files: { pyproject.toml: "", source_python/__init__.py: "" }
       secrets:
         # Named for the image a Python capture actually runs.
         vendorCo/oauth/connectors/ghcr.io/estuary/capture-python/oauth-client: /credentials
@@ -456,10 +456,10 @@ test://example/catalog.yaml:
           config: { token: null }
       secrets:
         vendorCo/oauth/connectors/ghcr.io/estuary/dekaf-kafka/oauth-client: /token
-    acmeCo/dest-python:
+    acmeCo/dest_python:
       endpoint:
         python:
-          files: { pyproject.toml: "", dest-python/__init__.py: "" }
+          files: { pyproject.toml: "", dest_python/__init__.py: "" }
       secrets:
         # Named for the image a Python materialization actually runs.
         vendorCo/oauth/connectors/ghcr.io/estuary/materialize-python/oauth-client: /credentials

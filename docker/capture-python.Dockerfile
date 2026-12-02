@@ -1,10 +1,8 @@
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 
-# nodejs is required for pyright.
 RUN apt update -y \
      && apt install --no-install-recommends -y \
      ca-certificates \
-     nodejs \
      && rm -rf /var/lib/apt/lists/*
 
 ARG TARGETARCH
