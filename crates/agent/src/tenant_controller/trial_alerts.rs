@@ -1,7 +1,8 @@
 use super::alerts::{self, Observation};
 use super::{Outcome, TaskStatus, Tenant, free_trial, retry_backoff};
-use control_plane_api::{alerts::ArgsObject, billing};
+use control_plane_api::billing;
 use models::status::AlertType;
+use models::status::alerts::{TrialAlertArguments, to_arguments};
 use std::collections::BTreeMap;
 
 /// `free_trial_ending` fires this many days before the trial ends.
@@ -112,20 +113,13 @@ fn observe(
         Some(_) => "paid",
     };
 
-    let arguments: ArgsObject = [
-        ("tenant", serde_json::json!(tenant)),
-        ("trial_start", serde_json::json!(trial_start)),
-        // A timestamp at midnight, which notifications render as is.
-        (
-            "trial_end",
-            serde_json::json!(trial_end.map(|end| end.and_time(chrono::NaiveTime::MIN))),
-        ),
-        ("has_credit_card", serde_json::json!(has_payment_info)),
-        ("plan_state", serde_json::json!(plan_state)),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_string(), value))
-    .collect();
+    let arguments = to_arguments(&TrialAlertArguments {
+        tenant: tenant.to_string(),
+        trial_start,
+        trial_end: trial_end.map(|end| end.and_time(chrono::NaiveTime::MIN)),
+        has_credit_card: has_payment_info,
+        plan_state,
+    });
 
     let observation = |firing, resolved_arguments| match firing {
         true => Observation::Firing {

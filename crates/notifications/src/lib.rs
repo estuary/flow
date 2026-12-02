@@ -297,6 +297,13 @@ fn register_common_templates<'a>(registry: &mut handlebars::Handlebars<'a>) -> a
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use models::status::{
+        AutoDisabledBinding, ControllerAlert,
+        alerts::{
+            BindingsAutoDisabledArguments, DataMovementStalledArguments,
+            TaskChronicallyFailingArguments, TrialAlertArguments,
+        },
+    };
     use serde_json::json;
 
     enum State {
@@ -403,15 +410,58 @@ mod tests {
         }
     }
 
+    /// Arguments as their producer writes them, with the recipients that
+    /// `control_plane_api::alerts` adds.
+    fn arguments(arguments: impl serde::Serialize, recipients: &[Recipient]) -> serde_json::Value {
+        let mut arguments = serde_json::to_value(arguments).unwrap();
+        arguments["recipients"] = json!(recipients);
+        arguments
+    }
+
+    /// A live spec alert, whose fields are its arguments.
+    fn controller_alert(
+        spec_type: models::CatalogType,
+        count: u32,
+        extra: impl serde::Serialize,
+    ) -> ControllerAlert {
+        let mut alert = ControllerAlert {
+            state: models::status::AlertState::Firing,
+            spec_type,
+            first_ts: Utc.with_ymd_and_hms(2024, 1, 15, 10, 0, 0).unwrap(),
+            last_ts: Some(Utc.with_ymd_and_hms(2024, 1, 15, 12, 0, 0).unwrap()),
+            error: "THIS MUST BE IGNORED IN THE EMAIL".to_string(),
+            count,
+            resolved_at: None,
+            extra: Default::default(),
+        };
+        alert.set_extra(&extra);
+        alert
+    }
+
+    fn trial(has_credit_card: bool, plan_state: &'static str) -> TrialAlertArguments {
+        TrialAlertArguments {
+            tenant: "acmeCo/".to_string(),
+            trial_start: chrono::NaiveDate::from_ymd_opt(2024, 1, 15),
+            trial_end: chrono::NaiveDate::from_ymd_opt(2024, 2, 14)
+                .map(|end| end.and_time(chrono::NaiveTime::MIN)),
+            has_credit_card,
+            plan_state,
+        }
+    }
+
+    fn date(year: i32, month: u32, day: u32) -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(year, month, day).unwrap()
+    }
+
     #[test]
     fn test_auto_discover_failed_fired() {
         let email = test_single_email(
             AlertType::AutoDiscoverFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [ user_a() ],
-                "spec_type": "capture",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 1, json!({})),
+                &[user_a()],
+            ),
             State::Fired,
         );
 
@@ -429,10 +479,10 @@ mod tests {
         let email = test_single_email(
             AlertType::AutoDiscoverFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "capture",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 1, json!({})),
+                &[user_a()],
+            ),
             State::Resolved,
         );
 
@@ -450,10 +500,10 @@ mod tests {
         let email = test_single_email(
             AlertType::BackgroundPublicationFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [ user_a() ],
-                "spec_type": "capture",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 1, json!({})),
+                &[user_a()],
+            ),
             State::Fired,
         );
 
@@ -471,10 +521,10 @@ mod tests {
         let email = test_single_email(
             AlertType::BackgroundPublicationFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "capture",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 1, json!({})),
+                &[user_a()],
+            ),
             State::Resolved,
         );
 
@@ -492,12 +542,17 @@ mod tests {
         let email = test_single_email(
             AlertType::DataMovementStalled,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_b()],
-                "spec_type": "materialization",
-                "evaluation_interval": "04:00:00",
-                "bytes_processed": 0,
-            }),
+            arguments(
+                controller_alert(
+                    models::CatalogType::Materialization,
+                    1,
+                    DataMovementStalledArguments {
+                        bytes_processed: 0,
+                        evaluation_interval: "4h".to_string(),
+                    },
+                ),
+                &[user_b()],
+            ),
             State::Fired,
         );
 
@@ -515,12 +570,17 @@ mod tests {
         let email = test_single_email(
             AlertType::DataMovementStalled,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_b()],
-                "spec_type": "materialization",
-                "evaluation_interval": "02:00:00",
-                "bytes_processed": 0,
-            }),
+            arguments(
+                controller_alert(
+                    models::CatalogType::Materialization,
+                    1,
+                    DataMovementStalledArguments {
+                        bytes_processed: 0,
+                        evaluation_interval: "2h".to_string(),
+                    },
+                ),
+                &[user_b()],
+            ),
             State::Resolved,
         );
 
@@ -538,13 +598,7 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrial,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": true,
-            }),
+            arguments(trial(true, "free_trial"), &[user_a()]),
             State::Fired,
         );
 
@@ -562,13 +616,7 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrial,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
+            arguments(trial(false, "free_trial"), &[user_a()]),
             State::Fired,
         );
 
@@ -586,20 +634,8 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrial,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": true,
-            })),
+            arguments(trial(false, "free_trial"), &[user_a()]),
+            State::ResolvedWith(arguments(trial(true, "paid"), &[user_b()])),
         );
 
         assert_email(
@@ -616,20 +652,8 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrial,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            })),
+            arguments(trial(false, "free_trial"), &[user_b()]),
+            State::ResolvedWith(arguments(trial(false, "paid"), &[user_a()])),
         );
 
         assert_email(
@@ -646,13 +670,7 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrialEnding,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": true,
-            }),
+            arguments(trial(true, "free_trial"), &[user_a()]),
             State::Fired,
         );
 
@@ -670,13 +688,7 @@ mod tests {
         let email = test_single_email(
             AlertType::FreeTrialEnding,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
+            arguments(trial(false, "free_trial"), &[user_b()]),
             State::Fired,
         );
 
@@ -694,20 +706,8 @@ mod tests {
         expect_no_email(
             AlertType::FreeTrialEnding,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": true,
-            })),
+            arguments(trial(false, "free_trial"), &[user_b()]),
+            State::ResolvedWith(arguments(trial(true, "paid"), &[user_b()])),
         );
     }
 
@@ -716,12 +716,7 @@ mod tests {
         expect_no_email(
             AlertType::FreeTrialStalled,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-            }),
+            arguments(trial(false, "paid"), &[user_b()]),
             State::Fired,
         );
     }
@@ -731,12 +726,7 @@ mod tests {
         expect_no_email(
             AlertType::FreeTrialStalled,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-            }),
+            arguments(trial(false, "paid"), &[user_a()]),
             State::Resolved,
         );
     }
@@ -746,13 +736,7 @@ mod tests {
         expect_no_email(
             AlertType::MissingPaymentMethod,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "free_tier",
-            }),
+            arguments(trial(false, "free_tier"), &[user_b()]),
             State::Fired,
         );
     }
@@ -762,20 +746,8 @@ mod tests {
         let email = test_single_email(
             AlertType::MissingPaymentMethod,
             "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "free_tier",
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "free_trial",
-            })),
+            arguments(trial(false, "free_tier"), &[user_b()]),
+            State::ResolvedWith(arguments(trial(true, "free_trial"), &[user_a()])),
         );
 
         assert_email(
@@ -795,20 +767,8 @@ mod tests {
         let email = test_single_email(
             AlertType::MissingPaymentMethod,
             "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "free_tier",
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "paid",
-            })),
+            arguments(trial(false, "free_tier"), &[user_a()]),
+            State::ResolvedWith(arguments(trial(true, "paid"), &[user_b()])),
         );
 
         assert_email(
@@ -825,14 +785,10 @@ mod tests {
         let email = test_single_email(
             AlertType::ShardFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "capture",
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 5,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 5, json!({})),
+                &[user_a()],
+            ),
             State::Fired,
         );
 
@@ -850,14 +806,10 @@ mod tests {
         let email = test_single_email(
             AlertType::ShardFailed,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_b()],
-                "spec_type": "capture",
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 5,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            arguments(
+                controller_alert(models::CatalogType::Capture, 5, json!({})),
+                &[user_b()],
+            ),
             State::Resolved,
         );
 
@@ -874,18 +826,12 @@ mod tests {
     fn test_multiple_emails() {
         // Tests rendering multiple emails at a time, and asserts that we've generated correct idempotency keys.
         let renderer = Renderer::try_new("http://dashboard.estuary.test/".to_string()).unwrap();
+        let alert = || controller_alert(models::CatalogType::Materialization, 6, json!({}));
 
         let fired_alert = make_alert(
             AlertType::ShardFailed,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_a(), user_b()],
-                "spec_type": "materialization",
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 6,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            arguments(alert(), &[user_a(), user_b()]),
             State::Fired,
         );
 
@@ -903,23 +849,9 @@ mod tests {
         let resolved_alert = make_alert(
             AlertType::ShardFailed,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_a(), user_b()],
-                "spec_type": "materialization",
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 6,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            arguments(alert(), &[user_a(), user_b()]),
             // Switch the order of recipients
-            State::ResolvedWith(json!({
-                "recipients": [user_b(), user_a()],
-                "spec_type": "materialization",
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 6,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            })),
+            State::ResolvedWith(arguments(alert(), &[user_b(), user_a()])),
         );
 
         let emails = renderer
@@ -934,19 +866,23 @@ mod tests {
         assert_eq!("0102030405060708-resolved-1", &emails[1].idempotency_key);
     }
 
+    fn task_chronically_failing(count: u32) -> ControllerAlert {
+        controller_alert(
+            models::CatalogType::Capture,
+            count,
+            TaskChronicallyFailingArguments {
+                disable_at: date(2025, 6, 8),
+                failing_since: date(2025, 5, 1),
+            },
+        )
+    }
+
     #[test]
     fn test_task_chronically_failing_fired() {
         let email = test_single_email(
             AlertType::TaskChronicallyFailing,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "capture",
-                "count": 42,
-
-                "disable_at": "2025-06-08",
-                "failing_since": "2025-05-01",
-            }),
+            arguments(task_chronically_failing(42), &[user_a()]),
             State::Fired,
         );
 
@@ -964,14 +900,7 @@ mod tests {
         let email = test_single_email(
             AlertType::TaskChronicallyFailing,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "capture",
-                "count": 0,
-
-                "disable_at": "2025-06-08",
-                "failing_since": "2025-05-01",
-            }),
+            arguments(task_chronically_failing(0), &[user_a()]),
             State::Fired,
         );
 
@@ -996,43 +925,45 @@ mod tests {
         expect_no_email(
             AlertType::TaskChronicallyFailing,
             "acmeCo/test/capture",
-            json!({
-                "recipients": [user_b()],
-                "spec_type": "capture",
-                "count": 42,
-                "disable_at": "2025-06-08",
-            }),
+            arguments(task_chronically_failing(42), &[user_b()]),
             State::Resolved,
         );
     }
 
     #[test]
     fn test_bindings_auto_disabled_fired() {
+        let binding =
+            |resource_path: &[&str], collection: &str, detail: &str| AutoDisabledBinding {
+                resource_path: resource_path.iter().map(|p| p.to_string()).collect(),
+                collection: models::Collection::new(collection),
+                reason: models::status::AutoDisabledReason::IncompatibleSchemaChange,
+                detail: detail.to_string(),
+                pub_id: models::Id::from_hex("1a2b3c4d5e6f7a8b").unwrap(),
+            };
         let email = test_single_email(
             AlertType::BindingsAutoDisabled,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "materialization",
-                "count": 2,
-                "error": "2 bindings disabled because of incompatible schema changes",
-                "bindings": [
-                    {
-                        "resource_path": ["public", "orders"],
-                        "collection": "acmeCo/test/orders",
-                        "reason": "incompatible_schema_change",
-                        "detail": "group-by key changed from [\"id\"] to [\"order_id\"]",
-                        "pub_id": "1a2b3c4d5e6f7a8b",
+            arguments(
+                controller_alert(
+                    models::CatalogType::Materialization,
+                    2,
+                    BindingsAutoDisabledArguments {
+                        bindings: vec![
+                            binding(
+                                &["public", "orders"],
+                                "acmeCo/test/orders",
+                                "group-by key changed from [\"id\"] to [\"order_id\"]",
+                            ),
+                            binding(
+                                &["customers"],
+                                "acmeCo/test/customers",
+                                "conflict for field \"amount\": field is within the desired depth but connector cannot support this field without a backfill (field type changed)",
+                            ),
+                        ],
                     },
-                    {
-                        "resource_path": ["customers"],
-                        "collection": "acmeCo/test/customers",
-                        "reason": "incompatible_schema_change",
-                        "detail": "conflict for field \"amount\": field is within the desired depth but connector cannot support this field without a backfill (field type changed)",
-                        "pub_id": "1a2b3c4d5e6f7a8b",
-                    },
-                ],
-            }),
+                ),
+                &[user_a()],
+            ),
             State::Fired,
         );
 
@@ -1050,39 +981,33 @@ mod tests {
         expect_no_email(
             AlertType::BindingsAutoDisabled,
             "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "materialization",
-                "count": 1,
-                "bindings": [],
-            }),
+            arguments(
+                controller_alert(
+                    models::CatalogType::Materialization,
+                    1,
+                    BindingsAutoDisabledArguments {
+                        bindings: Vec::new(),
+                    },
+                ),
+                &[user_a()],
+            ),
             State::Resolved,
         );
     }
 
     #[test]
     fn test_no_recipients() {
+        let alert = || controller_alert(models::CatalogType::Capture, 6, json!({}));
         expect_no_email(
             AlertType::AutoDiscoverFailed,
             "acmeCo/capture",
-            json!({
-                "recipients": [],
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 6,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            arguments(alert(), &[]),
             State::Fired,
         );
         expect_no_email(
             AlertType::AutoDiscoverFailed,
             "acmeCo/capture",
-            json!({
-                "first_ts": "2024-01-15T10:00:00Z",
-                "last_ts": "2024-01-15T12:00:00Z",
-                "count": 6,
-                "error": "THIS MUST BE IGNORED IN THE EMAIL",
-            }),
+            serde_json::to_value(alert()).unwrap(),
             State::Fired,
         );
     }
