@@ -284,7 +284,8 @@ impl Shape {
         let default = union_option(lhs.default, rhs.default);
         let secret = union_option(lhs.secret, rhs.secret);
         let nonsensitive = union_option(lhs.nonsensitive, rhs.nonsensitive);
-        let content_media_type = union_option(lhs.content_media_type, rhs.content_media_type);
+        let content_media_type =
+            union_content_media_type(lhs.content_media_type, rhs.content_media_type);
 
         // Union of annotations is actually an _intersection_, which yields only
         // the annotations that are guaranteed to apply at a given location.
@@ -347,6 +348,36 @@ impl Shape {
 
 fn union_option<T: Eq>(lhs: Option<T>, rhs: Option<T>) -> Option<T> {
     if lhs == rhs { lhs } else { None }
+}
+
+// Union of `contentMediaType` keeps a media type that both sides agree on,
+// along with the parameters that both sides hold with equal values.
+// For example `a/b; size=20; charset=utf8` union `a/b; size=30; charset=utf8`
+// is `a/b; charset=utf8`.
+//
+// Names are lower-cased and parameters are ordered by name. A value keeps the
+// left-hand side's quoting, so writers must always write a value the same way.
+fn union_content_media_type(lhs: Option<Box<str>>, rhs: Option<Box<str>>) -> Option<Box<str>> {
+    use mediatype::{MediaType, ReadParams};
+
+    if lhs == rhs {
+        return lhs;
+    }
+    let (lhs, rhs) = (lhs?, rhs?);
+    let (lhs, rhs) = (MediaType::parse(&lhs).ok()?, MediaType::parse(&rhs).ok()?);
+
+    if lhs.essence() != rhs.essence() {
+        return None;
+    }
+    let rhs_params: BTreeMap<_, _> = rhs.params().collect();
+
+    let mut out = lhs.essence().to_string().to_ascii_lowercase();
+    for (name, value) in lhs.params().sorted() {
+        if rhs_params.get(&name) == Some(&value) {
+            out += &format!("; {}={value}", name.as_str().to_ascii_lowercase());
+        }
+    }
+    Some(out.into())
 }
 
 fn union_additional(lhs: Option<Box<Shape>>, rhs: Option<Box<Shape>>) -> Option<Box<Shape>> {
@@ -417,6 +448,94 @@ mod test {
                 maximum: None,
             },
             actual
+        );
+    }
+
+    #[test]
+    fn content_media_type_union() {
+        let cases: &[(&str, &str, Option<&str>)] = &[
+            // Equal media types are kept as they are.
+            ("A/B; Z=1; a=2", "A/B; Z=1; a=2", Some("A/B; Z=1; a=2")),
+            // A parameter which differs is removed, and the others are kept.
+            (
+                "application/vnd.acme.varchar; size=20; charset=utf8",
+                "application/vnd.acme.varchar; size=30; charset=utf8",
+                Some("application/vnd.acme.varchar; charset=utf8"),
+            ),
+            (
+                "a/b; precision=10; scale=2; unsigned=true",
+                "a/b; precision=12; scale=2; unsigned=true",
+                Some("a/b; scale=2; unsigned=true"),
+            ),
+            // As is a parameter held by only one side.
+            ("a/b; size=20", "a/b", Some("a/b")),
+            (
+                "a/b; size=20; scale=2",
+                "a/b; size=20",
+                Some("a/b; size=20"),
+            ),
+            // Types, subtypes and parameter names are case-insensitive, and
+            // are lower-cased.
+            (
+                "Text/Plain; Size=20; n=1",
+                "text/plain;n=2;size=20",
+                Some("text/plain; size=20"),
+            ),
+            // Parameters are ordered by name.
+            (
+                "a/b; size=20; Scale=2; n=1; size2=4",
+                "a/b; n=2; size2=4; scale=2; size=20",
+                Some("a/b; scale=2; size=20; size2=4"),
+            ),
+            // Values are case-sensitive.
+            ("a/b; charset=UTF8", "a/b; charset=utf8", Some("a/b")),
+            // Differing types or subtypes have no union.
+            ("a/b; size=20", "a/c; size=20", None),
+            ("x/b; size=20", "a/b; size=20", None),
+            ("application/json", "application/vnd.acme.jsonb+json", None),
+            // Nor do media types which don't parse.
+            ("a/b; size=20", "a/b; size", None),
+            ("a/b; size=20", "a/b; size=2 0", None),
+            ("a/b; size=20", "a/b; size=\"20", None),
+            ("a/b; size=20", "a b; size=20", None),
+            ("a/b; size=20", "", None),
+        ];
+
+        for (lhs, rhs, expect) in cases {
+            for (lhs, rhs) in [(lhs, rhs), (rhs, lhs)] {
+                assert_eq!(
+                    union_content_media_type(Some((*lhs).into()), Some((*rhs).into())).as_deref(),
+                    *expect,
+                    "{lhs:?} union {rhs:?}"
+                );
+            }
+        }
+
+        // Quoting isn't significant, and is kept as the left-hand side wrote it.
+        let (quoted, plain) = ("a/b; size=\"20\"; n=1", "a/b; n=2; size=20");
+        assert_eq!(
+            union_content_media_type(Some(quoted.into()), Some(plain.into())).as_deref(),
+            Some("a/b; size=\"20\"")
+        );
+        assert_eq!(
+            union_content_media_type(Some(plain.into()), Some(quoted.into())).as_deref(),
+            Some("a/b; size=20")
+        );
+
+        assert_eq!(union_content_media_type(Some("a/b".into()), None), None);
+        assert_eq!(union_content_media_type(None, Some("a/b".into())), None);
+        assert_eq!(union_content_media_type(None, None), None);
+
+        let shape = shape_from(
+            r#"
+            anyOf:
+            - {type: string, contentMediaType: "application/vnd.acme.varchar; size=20"}
+            - {type: string, contentMediaType: "application/vnd.acme.varchar; size=30"}
+            "#,
+        );
+        assert_eq!(
+            shape.content_media_type.as_deref(),
+            Some("application/vnd.acme.varchar")
         );
     }
 }
