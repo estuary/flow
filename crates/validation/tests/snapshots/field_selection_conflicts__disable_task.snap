@@ -21,6 +21,8 @@ expression: "(selections, errors)"
                     ),
                     secrets: {},
                     persistent_disk: None,
+                    vmm: false,
+                    egress: None,
                     bindings: [
                         MaterializationBinding {
                             resource: RawValue(
