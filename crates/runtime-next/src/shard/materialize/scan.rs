@@ -1,4 +1,4 @@
-use super::{Binding, LoadKeys, boundaries::Boundaries};
+use super::{LoadKeys, Task, boundaries::Boundaries};
 use anyhow::Context;
 use bytes::Buf;
 use bytes::{BufMut, Bytes};
@@ -49,7 +49,8 @@ impl Scanner {
     /// `Ok(false)` once the frontier has been fully consumed.
     pub fn step(
         &mut self,
-        bindings: &[Binding],
+        task: &Task,
+        validation_error: &mut Option<anyhow::Error>,
         boundaries: &Boundaries,
         load_keys: &mut LoadKeys,
         max_keys: &mut [(Bytes, Bytes)],
@@ -78,11 +79,9 @@ impl Scanner {
             producer: _,
         } in self.scan.block_iter()
         {
-            // Was the document successfully validated against its JSON schema?
-            let known_valid = meta.flags.to_native() & shuffle::FLAGS_SCHEMA_VALID != 0;
-
             let binding_index = meta.binding.to_native() as u32;
-            let binding = bindings
+            let binding = task
+                .bindings
                 .get(meta.binding.to_native() as usize)
                 .context("scan entry has invalid meta.binding")?;
 
@@ -110,13 +109,35 @@ impl Scanner {
                 continue;
             }
 
+            // Don't combine or load documents of a transaction which will fail.
+            if validation_error.is_some() {
+                continue;
+            }
+            // The shuffle validated against the same schema and kept only the
+            // validity bit. Validating again recovers the diagnostic.
+            if meta.flags.to_native() & shuffle::FLAGS_SCHEMA_VALID == 0 {
+                let source = binding.source as usize;
+                let collection = &task.sources[source].collection_name;
+                let err = task.source_validators()?[source]
+                    .validate(doc.doc.get(), |_| None)
+                    .map(|_| ())
+                    .with_context(|| {
+                        format!(
+                            "source document of binding {binding_index} (collection {collection}) is invalid",
+                        )
+                    })
+                    .expect_err("shuffle flagged a document which its schema accepts");
+                *validation_error = Some(err);
+                continue;
+            }
+
             memtable
                 .add_embedded(
                     meta.binding.to_native(),
                     &doc.packed_key_prefix,
                     doc.doc.to_heap(alloc),
                     false,
-                    known_valid,
+                    true, // Unflagged documents `continue` above.
                 )
                 .context("MemTable::add_embedded failed")?;
 
