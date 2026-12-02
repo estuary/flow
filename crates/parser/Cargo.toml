@@ -23,6 +23,7 @@ doc = { path = "../doc" }
 apache-avro = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
+calamine = { workspace = true }
 caseless = { workspace = true }
 chardetng = { workspace = true }
 chrono = { workspace = true }
