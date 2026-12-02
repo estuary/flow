@@ -1,0 +1,39 @@
+---
+source: crates/agent/src/alerts/evaluator.rs
+expression: actions
+---
+[
+  {
+    "arguments": null,
+    "id": "0303030303030303",
+    "resolve": "acmeCo/resolved"
+  },
+  {
+    "arguments": {
+      "value": "resolved"
+    },
+    "id": "0404040404040404",
+    "resolve": "acmeCo/resolvedWithArguments"
+  },
+  {
+    "id": "0505050505050505",
+    "resolveSilently": "acmeCo/resolvedSilently"
+  },
+  {
+    "arguments": null,
+    "id": "0606060606060606",
+    "resolve": "acmeCo/earlierPeriod"
+  },
+  {
+    "arguments": {
+      "value": "next period"
+    },
+    "fire": "acmeCo/earlierPeriod"
+  },
+  {
+    "arguments": {
+      "value": "new"
+    },
+    "fire": "acmeCo/new"
+  }
+]

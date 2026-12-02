@@ -44,6 +44,13 @@ pub struct ResolveAlert {
 pub enum AlertAction {
     Fire(FireAlert),
     Resolve(ResolveAlert),
+    /// Resolves an open alert and deletes its notification task, so that no
+    /// resolution notifications are sent.
+    ResolveSilently {
+        id: models::Id,
+        catalog_name: String,
+        alert_type: AlertType,
+    },
 }
 
 /// An alert from the alert_history table
@@ -194,6 +201,17 @@ pub async fn apply_alert_actions(
                 .await
                 .with_context(|| format!("resolving {alert_type} alert for {catalog_name}"))?;
             }
+            AlertAction::ResolveSilently {
+                id,
+                catalog_name,
+                alert_type,
+            } => {
+                resolve_alert_silently(id, catalog_name.as_str(), alert_type, txn)
+                    .await
+                    .with_context(|| {
+                        format!("silently resolving {alert_type} alert for {catalog_name}")
+                    })?;
+            }
         }
     }
     Ok(())
@@ -278,52 +296,10 @@ async fn resolve_alert(
     Ok(())
 }
 
-/// Cleans up all open alerts for a catalog name: sets `resolved_at` and deletes
-/// the associated notification tasks. Unlike `resolve_alert`, this does not send
-/// resolution notifications. Used when a spec is being deleted.
-pub async fn cleanup_open_alerts(
+async fn resolve_alert_silently(
+    id: models::Id,
     catalog_name: &str,
-    txn: &mut sqlx::PgConnection,
-) -> anyhow::Result<()> {
-    // Resolve open alerts and collect their IDs for notification task cleanup.
-    let resolved_ids: Vec<models::Id> = sqlx::query_scalar!(
-        r#"
-        update alert_history
-        set resolved_at = now()
-        where catalog_name = $1
-          and resolved_at is null
-        returning id as "id: models::Id"
-        "#,
-        catalog_name as &str,
-    )
-    .fetch_all(&mut *txn)
-    .await?;
-
-    if resolved_ids.is_empty() {
-        return Ok(());
-    }
-
-    let count = resolved_ids.len();
-
-    // Delete the associated notification tasks so they don't sit suspended.
-    sqlx::query!(
-        r#"
-        delete from internal.tasks t
-        where t.task_id = any($1::flowid[])
-        "#,
-        resolved_ids as Vec<models::Id>,
-    )
-    .execute(&mut *txn)
-    .await?;
-
-    tracing::info!(%catalog_name, %count, "silently resolved alerts for deleted spec");
-    Ok(())
-}
-
-/// Resolves the given open alerts and deletes their notification tasks, so that
-/// no resolution notifications are sent.
-pub async fn resolve_alerts_silently(
-    ids: Vec<models::Id>,
+    alert_type: AlertType,
     txn: &mut sqlx::PgConnection,
 ) -> anyhow::Result<()> {
     sqlx::query!(
@@ -331,7 +307,7 @@ pub async fn resolve_alerts_silently(
         with resolved as (
             update alert_history
             set resolved_at = now()
-            where id = any($1::flowid[])
+            where id = $1
               and resolved_at is null
             returning id
         )
@@ -339,10 +315,13 @@ pub async fn resolve_alerts_silently(
         using resolved
         where t.task_id = resolved.id
         "#,
-        ids as Vec<models::Id>,
+        id as models::Id,
     )
     .execute(txn)
     .await?;
+
+    tracing::info!(%id, %catalog_name, %alert_type, "resolved alert silently");
+
     Ok(())
 }
 
