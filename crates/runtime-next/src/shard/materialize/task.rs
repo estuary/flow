@@ -229,7 +229,7 @@ impl Task {
     }
 
     /// Build a source-document validator per Source.
-    fn source_validators(&self) -> anyhow::Result<Vec<doc::Validator>> {
+    pub fn source_validators(&self) -> anyhow::Result<Vec<doc::Validator>> {
         self.sources
             .iter()
             .map(

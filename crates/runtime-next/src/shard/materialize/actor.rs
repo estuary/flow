@@ -59,6 +59,8 @@ pub(super) struct Actor {
     controller_tx: mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
     // Aggregate active bindings of a pending Flushed response.
     flushed: HashMap<u32, FlushedBinding>,
+    // Error of the transaction's first invalid source document.
+    validation_error: Option<anyhow::Error>,
     // Channel for sending to the leader.
     leader_tx: mpsc::UnboundedSender<proto::Materialize>,
     // Keys for which we've sent C:Load in the current transaction.
@@ -114,6 +116,7 @@ impl Actor {
             disk_prepare_fut: None,
             codec,
             flushed: HashMap::new(),
+            validation_error: None,
             leader_tx,
             load_keys: Default::default(),
             max_keys,
@@ -191,7 +194,8 @@ impl Actor {
                 // Channel is stuffed -- don't allow further requests to queue.
             } else if let Phase::Scanning(mut scanner) = phase {
                 if scanner.step(
-                    &self.task.bindings,
+                    &self.task,
+                    &mut self.validation_error,
                     &self.boundaries,
                     &mut self.load_keys,
                     &mut self.max_keys,
@@ -221,6 +225,14 @@ impl Actor {
                         }),
                         ..Default::default()
                     });
+
+                    // Don't hold open a transaction which will fail.
+                    if self.validation_error.is_some() {
+                        _ = self.leader_tx.send(proto::Materialize {
+                            close_now: Some(proto::CloseNow { seq: 0 }),
+                            ..Default::default()
+                        });
+                    }
 
                     if crate::shard::stop_for_pinned_segments(
                         &mut pinned_stop_sent,
@@ -474,6 +486,12 @@ impl Actor {
             backfill_completes,
         }) = msg.flush
         {
+            // The leader sends L:Flush only after the previous transaction is
+            // acknowledged. Failing any sooner could cut off that acknowledgement.
+            if let Some(err) = self.validation_error.take() {
+                return Err(err);
+            }
+
             // Forward the markers; the connector self-selects whether to act,
             // per its key range.
             self.connector_pending.push_back(materialize::Request {
@@ -875,6 +893,7 @@ mod tests {
                 leader_tx,
                 load_keys: Default::default(),
                 flushed: HashMap::new(),
+                validation_error: None,
                 max_keys: Vec::new(),
                 metrics: super::super::Metrics::new("test/shard"),
                 task: empty_task(),
@@ -934,6 +953,71 @@ mod tests {
         );
     }
 
+    /// The scan doesn't fail on an invalid document. It keeps the error instead.
+    #[test]
+    fn scan_keeps_invalid_doc_error() -> anyhow::Result<()> {
+        use crate::leader::fixtures;
+        use proto_gazette::uuid::Clock;
+
+        // Write one block: an invalid document, then a valid one.
+        let journal = "test/collection";
+        let producer = fixtures::pf(1, Clock::from_u64(2), Clock::zero(), -1);
+        let alloc = doc::HeapNode::new_allocator();
+        let entry = |key: serde_json::Value, flags, clock| {
+            let node = doc::HeapNode::from_node(&serde_json::json!({ "key": key }), &alloc);
+            let packed = tuple::pack(&(doc::SerPolicy::noop().on(&key),));
+            let meta = shuffle::log::BlockMeta {
+                binding: 0,
+                journal_bid: 0,
+                producer_bid: 0,
+                flags,
+                clock,
+            };
+            let archive = Bytes::from(node.to_archive().to_vec());
+            (meta, archive.len() as u32, packed.into(), archive)
+        };
+        let valid = shuffle::FLAGS_SCHEMA_VALID;
+
+        let dir = tempfile::tempdir()?;
+        let mut writer = shuffle::log::Writer::new(dir.path(), 0)?;
+        let (lsn, _) = writer.append_block(
+            [(journal.to_string(), 0)].into(),
+            [(producer.producer, 0)].into(),
+            vec![entry(42.into(), 0, 1), entry("z".into(), valid, 2)],
+        )?;
+        let mut frontier = fixtures::frontier(journal, 0, vec![producer]);
+        frontier.flushed_lsn.push(lsn);
+
+        let task = backfill_task();
+        let mut scanner = scan::Scanner::new(
+            crate::Accumulator::new(task.combine_spec()?)?,
+            frontier,
+            shuffle::log::Reader::new(dir.path(), 0),
+            VecDeque::new(),
+        )?;
+        let mut validation_error = None;
+        let mut out = VecDeque::new();
+        while scanner.step(
+            &task,
+            &mut validation_error,
+            &Boundaries::new(1),
+            &mut LoadKeys::default(),
+            &mut [(Bytes::new(), Bytes::new())],
+            true, // Disable the load optimization, so "z" would be loaded.
+            connector_init::Codec::Json,
+            &mut out,
+        )? {}
+
+        let err = validation_error.expect("scan keeps the error");
+        let failed = err.downcast_ref::<doc::FailedValidation>().unwrap();
+        assert_eq!(failed.document, serde_json::json!({ "key": 42 }));
+        assert!(
+            out.is_empty(),
+            "documents after the invalid one aren't loaded: {out:?}"
+        );
+        Ok(())
+    }
+
     /// Drive `Actor::serve` end-to-end with mpsc channels acting as the
     /// connector, leader, and controller, walking a transaction lifecycle:
     /// Acknowledge → Flush → Store (empty drain) → StartCommit → Persist →
@@ -984,6 +1068,7 @@ mod tests {
             leader_tx: actor_to_leader_tx,
             load_keys: Default::default(),
             flushed: HashMap::new(),
+            validation_error: None,
             max_keys: Vec::new(),
             metrics: super::super::Metrics::new("test/shard"),
             task: empty_task(),
