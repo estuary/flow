@@ -3293,6 +3293,7 @@ dependencies = [
  "json",
  "json-patch",
  "lz4",
+ "mediatype",
  "proto-gazette",
  "quickcheck",
  "quickcheck_macros",
@@ -5564,6 +5565,12 @@ name = "md5"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
+name = "mediatype"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0695a693e38d35838dd34bc3ab19911395f6837ccf55c7271189cfb12cb8b57f"
 
 [[package]]
 name = "memchr"
