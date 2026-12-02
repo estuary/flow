@@ -46,6 +46,11 @@ impl RefreshTokensQuery {
     ) -> async_graphql::Result<PaginatedRefreshTokens> {
         let env = ctx.data::<crate::Envelope>()?;
         let claims = env.claims()?;
+        if claims.is_restricted() {
+            return Err(async_graphql::Error::new(
+                "restricted tokens cannot list refresh tokens.",
+            ));
+        }
 
         connection::query_with::<TimestampCursor, _, _, _, async_graphql::Error>(
             after,
@@ -202,6 +207,11 @@ impl RefreshTokensMutation {
     ) -> async_graphql::Result<bool> {
         let env = ctx.data::<crate::Envelope>()?;
         let claims = env.claims()?;
+        if claims.is_restricted() {
+            return Err(async_graphql::Error::new(
+                "restricted tokens cannot revoke refresh tokens.",
+            ));
+        }
 
         if crate::server::is_service_account(&env.pg_pool, claims.sub).await? {
             return Err(async_graphql::Error::new(
@@ -249,11 +259,13 @@ mod test {
     /// full authority. Letting it mint a refresh token would let the holder
     /// exchange that for an unmasked access token, escaping the mask, so the
     /// mutation is refused before any row is written.
+    ///
+    /// Listing and revoking are refused too.
     #[sqlx::test(
         migrations = "../../supabase/migrations",
         fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
     )]
-    async fn test_scoped_token_cannot_create_refresh_token(pool: sqlx::PgPool) {
+    async fn test_scoped_token_cannot_manage_refresh_tokens(pool: sqlx::PgPool) {
         let _guard = test_server::init();
 
         let server = test_server::TestServer::start(
@@ -263,6 +275,20 @@ mod test {
         .await;
 
         let alice = uuid::Uuid::from_bytes([0x11; 16]);
+        let unmasked_token = server.make_access_token(alice, Some("alice@example.test"));
+
+        // The user's own refresh token, which scoped tokens then try to list and revoke.
+        let created: serde_json::Value = server
+            .graphql(
+                &serde_json::json!({
+                    "query": r#"mutation { createRefreshToken(validFor: "P30D") { id } }"#
+                }),
+                Some(&unmasked_token),
+            )
+            .await;
+        let token_id = created["data"]["createRefreshToken"]["id"].clone();
+        assert!(token_id.is_string(), "create should succeed: {created}");
+
         for (capability_mask, prefix_mask) in [
             (Some(vec!["admin".to_string()]), None),
             (None, Some(vec!["acmeCo/team/".to_string()])),
@@ -273,26 +299,38 @@ mod test {
                 capability_mask,
                 prefix_mask,
             );
-            let create: serde_json::Value = server
-                .graphql(
-                    &serde_json::json!({
-                        "query": r#"
-                        mutation {
-                            createRefreshToken(validFor: "P30D") { id }
-                        }"#
+            for (operation, request) in [
+                (
+                    "create",
+                    serde_json::json!({
+                        "query": r#"mutation { createRefreshToken(validFor: "P30D") { id } }"#
                     }),
-                    Some(&scoped_token),
-                )
-                .await;
-            assert_eq!(
-                create["errors"][0]["message"], "restricted tokens cannot create refresh tokens.",
-                "a scoped token must be refused: {create}"
-            );
+                ),
+                (
+                    "list",
+                    serde_json::json!({
+                        "query": r#"query { refreshTokens { edges { node { id } } } }"#
+                    }),
+                ),
+                (
+                    "revoke",
+                    serde_json::json!({
+                        "query": r#"mutation($id: Id!) { revokeRefreshToken(id: $id) }"#,
+                        "variables": { "id": token_id }
+                    }),
+                ),
+            ] {
+                let refused: serde_json::Value =
+                    server.graphql(&request, Some(&scoped_token)).await;
+                assert_eq!(
+                    refused["errors"][0]["message"],
+                    format!("restricted tokens cannot {operation} refresh tokens."),
+                    "a scoped token must be refused: {refused}"
+                );
+            }
         }
 
-        // The refusal happens before the insert, so the user's unmasked view
-        // shows no token was created.
-        let unmasked_token = server.make_access_token(alice, Some("alice@example.test"));
+        // No refusal wrote anything: the unmasked view shows only the token the user created.
         let list: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
@@ -303,8 +341,8 @@ mod test {
             .await;
         assert_eq!(
             list["data"]["refreshTokens"]["edges"],
-            serde_json::json!([]),
-            "no refresh token should exist: {list}"
+            serde_json::json!([{ "node": { "id": token_id } }]),
+            "only the user's own refresh token should exist: {list}"
         );
     }
 
