@@ -11,8 +11,7 @@ import (
 // the encoding which follow it.
 
 // MaxFrame is the largest encoded message which Go sends as one frame.
-// Go's only chunked peer is the Rust Shard service of its own build, so Go
-// chunks from the first release in which both sides can reassemble.
+// It matches Rust's `proto_grpc::chunk::MAX_FRAME`.
 const MaxFrame = 4 << 20
 
 // MaxReassembled is the largest encoded message which may be sent or received

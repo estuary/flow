@@ -29,10 +29,9 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 /// Largest encoded message which a sender sends as a single frame.
-/// `usize::MAX` never chunks: every receiver must be able to reassemble
-/// chunks before any sender produces them. Once every deployed receiver can,
-/// this will be lowered to 4MB, the default gRPC message limit.
-pub const MAX_FRAME: usize = usize::MAX;
+/// It's the default gRPC message limit, so a peer which keeps that default
+/// can receive every frame.
+pub const MAX_FRAME: usize = 4 << 20;
 
 /// Largest encoded message which may be sent or received in chunks.
 pub const MAX_REASSEMBLED: usize = 1 << 30;
