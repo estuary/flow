@@ -249,7 +249,8 @@ fn pick_partition(
         if name.len() >= logical_prefix.len() {
             // Compare the name's prefix portion against logical_prefix.
             // When equal, further compare on key_end against key_hash.
-            match name[..logical_prefix.len()].cmp(logical_prefix) {
+            // Slice as bytes: `logical_prefix.len()` need not be a char boundary of `name`.
+            match name.as_bytes()[..logical_prefix.len()].cmp(logical_prefix.as_bytes()) {
                 std::cmp::Ordering::Less => return true,
                 std::cmp::Ordering::Greater => return false,
                 std::cmp::Ordering::Equal => p.key_end < key_hash,
@@ -546,6 +547,11 @@ mod test {
         // Short name that sorts after the prefix.
         let p = splits(&[("z/", 0, u32::MAX)]);
         assert_eq!(pick_partition(&p, "coll/a=1/", 0), None);
+
+        // The byte length of prefix "coll/a=x/é=/" falls inside the `é` of the partition's name.
+        let p = splits(&[("coll/a=xxxx/é=/pivot=00", 0, u32::MAX)]);
+        assert_eq!(pick_partition(&p, "coll/a=x/é=/", 0), None);
+        assert_eq!(pick_partition(&p, "coll/a=xxxx/é=/", 0), Some(0));
     }
 
     /// Build a test MappedTarget from a built CollectionSpec.
