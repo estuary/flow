@@ -176,7 +176,7 @@ fn is_ack_intent(ack_intent: &[u8]) -> bool {
     let is_ack = uuid::Uuid::from_slice(&message.uuid)
         .ok()
         .and_then(|uuid| uuid::parse(uuid).ok())
-        .is_some_and(|(_, _, flags)| flags.is_ack());
+        .is_some_and(|(_, _, flags)| flags == uuid::Flags::ACK_TXN);
 
     buf.is_empty() && message.chunk.is_none() && is_ack
 }
@@ -219,6 +219,14 @@ mod test {
             (
                 "continue",
                 framed(&[record(uuid::Flags::CONTINUE_TXN, None)]),
+                false,
+            ),
+            (
+                "ack and continue",
+                framed(&[record(
+                    uuid::Flags(uuid::Flags::ACK_TXN.0 | uuid::Flags::CONTINUE_TXN.0),
+                    None,
+                )]),
                 false,
             ),
             (
