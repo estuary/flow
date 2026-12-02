@@ -209,7 +209,7 @@ impl<C: ControlPlane + Send + Sync + 'static> Executor for LiveSpecControllerExe
                     catalog_name: controller_state.catalog_name.to_string(),
                     alert_type,
                     fired_at: occurrence.first_ts,
-                    base_arguments: serde_json::from_value(serde_json::to_value(occurrence)?)?,
+                    base_arguments: models::status::alerts::to_arguments(&occurrence),
                 }));
             }
             actions
@@ -264,9 +264,7 @@ fn to_alert_view(
 ) -> anyhow::Result<Vec<AlertViewRow>> {
     let mut results = Vec::with_capacity(alert_status.len());
     for (key, status_alert) in alert_status.iter().filter(|(ty, _)| !ty.is_event()) {
-        // Convert the controller's alert status into alert arguments, by detouring through a sj::Value.
-        let args_val = serde_json::to_value(status_alert.clone())?;
-        let arguments = serde_json::from_value::<alerts::ArgsObject>(args_val)?;
+        let arguments = models::status::alerts::to_arguments(status_alert);
         let firing = status_alert.state == models::status::AlertState::Firing;
         results.push(AlertViewRow {
             catalog_name: catalog_name.to_string(),

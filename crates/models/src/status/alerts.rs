@@ -290,11 +290,90 @@ pub struct ControllerAlert {
     /// templates. Serialized with `#[serde(flatten)]` so keys become top-level
     /// JSON fields alongside `state`, `first_ts`, etc. Avoid using keys that
     /// collide with the struct's own field names.
+    /// Written and read through the alert type's arguments struct.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+impl ControllerAlert {
+    pub fn set_extra(&mut self, arguments: &impl Serialize) {
+        self.extra = to_arguments(arguments);
+    }
+
+    pub fn extra_as<T: serde::de::DeserializeOwned>(&self) -> serde_json::Result<T> {
+        serde_json::from_value(serde_json::to_value(&self.extra)?)
+    }
+}
+
 pub type Alerts = BTreeMap<AlertType, ControllerAlert>;
+
+/// Converts an alert type's arguments struct into alert arguments.
+pub fn to_arguments(arguments: &impl Serialize) -> BTreeMap<String, serde_json::Value> {
+    match serde_json::to_value(arguments).expect("alert arguments serialize") {
+        serde_json::Value::Object(map) => map.into_iter().collect(),
+        other => panic!("alert arguments must serialize as an object, not {other}"),
+    }
+}
+
+// Arguments of each alert type, which notification templates read as
+// `arguments.<field>`. A live spec alert's struct is its `ControllerAlert::extra`.
+// Controllers read `extra` back from statuses that older agents wrote, so
+// fields added later must be optional. Arguments stored in `alert_history`
+// are never read back into these structs: open alerts hold arguments written
+// by older agents, and a notification that fails to render is retried.
+
+/// Arguments of `free_trial`, `free_trial_ending`, `free_trial_stalled` and
+/// `missing_payment_method`.
+#[derive(Debug, Serialize)]
+pub struct TrialAlertArguments {
+    pub tenant: String,
+    pub trial_start: Option<chrono::NaiveDate>,
+    /// Midnight at the end of the trial, which notifications render as is.
+    pub trial_end: Option<chrono::NaiveDateTime>,
+    pub has_credit_card: bool,
+    pub plan_state: PlanState,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanState {
+    FreeTier,
+    FreeTrial,
+    Paid,
+}
+
+/// `ControllerAlert::extra` of `task_chronically_failing`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskChronicallyFailingArguments {
+    pub disable_at: chrono::NaiveDate,
+    pub failing_since: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `task_idle`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskIdleArguments {
+    pub disable_at: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `task_auto_disabled_failing`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskAutoDisabledFailingArguments {
+    pub failing_since: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `data_movement_stalled`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DataMovementStalledArguments {
+    pub bytes_processed: u64,
+    /// The alert's interval, as formatted by `humantime`.
+    pub evaluation_interval: String,
+}
+
+/// `ControllerAlert::extra` of `bindings_auto_disabled`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BindingsAutoDisabledArguments {
+    pub bindings: Vec<super::AutoDisabledBinding>,
+}
 
 #[cfg(test)]
 mod tests {
