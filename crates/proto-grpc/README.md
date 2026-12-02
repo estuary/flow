@@ -25,8 +25,7 @@ protocols which exceed one gRPC frame. Every server and client of those
 services wraps its received stream in `chunk::join`, and its sent stream in
 `chunk::split_requests` or `chunk::split_responses`. In-process paths skip
 them. A message larger than `chunk::MAX_FRAME` is sent as chunk messages of
-its own type. `MAX_FRAME` never chunks yet, so that every receiver can
-reassemble before any sender chunks. Go's
+its own type. `MAX_FRAME` is 4 MiB, the default gRPC message limit. Go's
 `runtime.Chunks` and `runtime.RecvChunked` mirror the module for the Shard
 service's Go controller, and module docs describe the protocol.
 
