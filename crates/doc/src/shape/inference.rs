@@ -88,17 +88,31 @@ impl ObjShape {
     }
 }
 
+// Bound stack use along paths through nested schemas and `$ref`s.
+const MAX_DEPTH: usize = 128;
+
+#[derive(Default)]
+struct Visited<'s> {
+    depth: usize,
+    refs: Vec<&'s str>,
+}
+
 impl Shape {
     pub fn infer<'s>(schema: &'s Schema, index: &SchemaIndex<'s>) -> Shape {
-        let mut visited = Vec::new();
+        let mut visited = Visited::default();
         Self::infer_inner(schema, index, &mut visited)
     }
 
     fn infer_inner<'s>(
         schema: &'s Schema,
         index: &SchemaIndex<'s>,
-        visited: &mut Vec<&'s str>,
+        visited: &mut Visited<'s>,
     ) -> Shape {
+        if visited.depth == MAX_DEPTH {
+            return Shape::anything();
+        }
+        visited.depth += 1;
+
         // Walk validation and annotation keywords which affect the inference result
         // at the current location.
 
@@ -356,12 +370,12 @@ impl Shape {
         for kw in schema.keywords.iter() {
             match kw {
                 Keyword::Ref { r#ref } => {
-                    let mut referent = if visited.iter().any(|u| *u == &**r#ref) {
+                    let mut referent = if visited.refs.iter().any(|u| *u == &**r#ref) {
                         Shape::anything() // Don't re-visit this location.
                     } else if let Some((schema, _dynamic)) = index.fetch(r#ref) {
-                        visited.push(&**r#ref);
+                        visited.refs.push(&**r#ref);
                         let referent = Shape::infer_inner(schema, index, visited);
-                        visited.pop();
+                        visited.refs.pop();
                         referent
                     } else {
                         Shape::anything()
@@ -445,6 +459,7 @@ impl Shape {
             shape.array.additional_items = Some(Box::new(unevaluated_items));
         }
 
+        visited.depth -= 1;
         shape
     }
 }
@@ -1850,6 +1865,24 @@ mod test {
           - _meta
           - id
         "###);
+    }
+
+    #[test]
+    fn test_max_depth() {
+        // Each reference leads to a definition named for its depth.
+        let mut schema = json!({"$ref": "#/$defs/2", "$defs": {}});
+        for depth in 2..MAX_DEPTH {
+            schema["$defs"][depth.to_string()] = json!({"$ref": format!("#/$defs/{}", depth + 1)});
+        }
+        schema["$defs"][MAX_DEPTH.to_string()] =
+            json!({"type": "array", "items": {"type": "string"}});
+
+        let shape = shape_from(&schema.to_string());
+        assert_eq!(shape.type_, types::ARRAY);
+        assert_eq!(
+            shape.array.additional_items.as_deref(),
+            Some(&Shape::anything())
+        );
     }
 
     fn enum_fixture(value: Value) -> Shape {
