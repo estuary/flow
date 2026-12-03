@@ -319,8 +319,9 @@ preserve state, delete the sentinel beforehand or don't restart.
 - **`super-secret-jwt-token-with-at-least-32-characters-long`** — the Supabase
   JWT secret. The pre-minted `SYSTEM_USER_TOKEN` in `plane-link-*.env` is a JWT
   signed with it for the `support@estuary.dev` system user.
-- **`AGE-SECRET-KEY-1UX6ZHA…`** — SOPS age key used by reactor and dekaf; its
-  public counterpart `age1z2qskpk…` is the config-encryption `KMS_KEY`.
+- **`AGE-SECRET-KEY-1UX6ZHA…`** — SOPS age key used by reactor, runtime
+  sidecar, and dekaf; its public counterpart `age1z2qskpk…` is the
+  config-encryption `KMS_KEY`.
 - **`AGE-SECRET-KEY-15HVSX9…`** — the second SOPS age key, which wraps
   first-class secrets. Only config-encryption holds it (as `SOPS_AGE_KEY` in
   its own env file); its public counterpart `age1x4kj9xj…` is `SECRETS_KMS_KEY`.
