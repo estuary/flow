@@ -2642,6 +2642,10 @@ type PublicDataPlane {
 	For example: "us-east-1" (AWS), "us-central1" (GCP), "eastus" (Azure).
 	"""
 	region: String!
+	"""
+	Tag (cluster) identifier within the region.
+	"""
+	tag: String!
 }
 
 type PublicDataPlaneConnection {
@@ -2836,9 +2840,9 @@ type QueryRoot {
 	"""
 	Returns all public data planes.
 	
-	This query requires no authentication. It exposes only the name, cloud
-	provider, and region of public data planes, so that account-creation
-	flows can offer a data-plane selection before the user has signed up.
+	This query requires no authentication. It exposes only the
+	`PublicDataPlane` fields that account-creation flows need to offer a
+	data-plane selection before the user has signed up.
 	Closed planes are always excluded: this query drives new selection,
 	which is exactly what closing a plane retires it from.
 	

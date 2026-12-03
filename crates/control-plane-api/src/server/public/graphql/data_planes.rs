@@ -468,6 +468,8 @@ pub struct PublicDataPlane {
     /// Cloud region where this data-plane is hosted.
     /// For example: "us-east-1" (AWS), "us-central1" (GCP), "eastus" (Azure).
     pub region: String,
+    /// Tag (cluster) identifier within the region.
+    pub tag: String,
 }
 
 pub type PaginatedDataPlanes = Connection<
@@ -671,9 +673,9 @@ impl DataPlanesQuery {
 
     /// Returns all public data planes.
     ///
-    /// This query requires no authentication. It exposes only the name, cloud
-    /// provider, and region of public data planes, so that account-creation
-    /// flows can offer a data-plane selection before the user has signed up.
+    /// This query requires no authentication. It exposes only the
+    /// `PublicDataPlane` fields that account-creation flows need to offer a
+    /// data-plane selection before the user has signed up.
     /// Closed planes are always excluded: this query drives new selection,
     /// which is exactly what closing a plane retires it from.
     ///
@@ -692,7 +694,7 @@ impl DataPlanesQuery {
             .snapshot()
             .data_planes()
             .filter_map(|dp| {
-                let (cloud_provider, region, _tag, is_public) =
+                let (cloud_provider, region, tag, is_public) =
                     parse_data_plane_name(&dp.data_plane_name)?;
 
                 // Surface public planes which are ready for use.
@@ -700,6 +702,7 @@ impl DataPlanesQuery {
                     name: dp.data_plane_name.clone(),
                     cloud_provider,
                     region,
+                    tag,
                 })
             })
             .collect();
@@ -1135,6 +1138,7 @@ mod tests {
                                     name
                                     cloudProvider
                                     region
+                                    tag
                                 }
                             }
                         }
