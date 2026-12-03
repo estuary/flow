@@ -80,8 +80,10 @@ pub async fn decrypt_sops(config: &models::RawValue) -> anyhow::Result<models::R
         return Ok(config.to_owned());
     };
 
+    let input = config.get().as_bytes();
+    validate_key_services(input)?;
     let sops = locate_bin::locate("sops").context("failed to locate sops")?;
-    let stdout = run_sops(&sops, config.get().as_bytes()).await?;
+    let stdout = run_sops(&sops, input).await?;
 
     // If there is no encrypted suffix, then we're all done.
     let Some(encrypted_suffix) = encrypted_suffix else {
@@ -94,6 +96,48 @@ pub async fn decrypt_sops(config: &models::RawValue) -> anyhow::Result<models::R
     strip_encrypted_suffix(&mut dom, &encrypted_suffix);
 
     Ok(models::RawValue::from_value(&dom))
+}
+
+/// Only the age, GCP KMS, and AWS KMS key services are supported for now.
+/// Reject a document which populates any other field of its `sops` metadata.
+pub fn validate_key_services(input: &[u8]) -> anyhow::Result<()> {
+    const SUPPORTED: &[&str] = &[
+        "age",
+        "gcp_kms",
+        "kms",
+        // Metadata which names no key service.
+        "encrypted_comment_regex",
+        "encrypted_regex",
+        "encrypted_suffix",
+        "lastmodified",
+        "mac",
+        "mac_only_encrypted",
+        "shamir_threshold",
+        "unencrypted_comment_regex",
+        "unencrypted_regex",
+        "unencrypted_suffix",
+        "version",
+        // Ours, and not read by SOPS: see `overlay::decrypt_with_overlay`.
+        "overlay",
+    ];
+
+    #[derive(serde::Deserialize)]
+    struct Document {
+        sops: std::collections::BTreeMap<String, serde_json::Value>,
+    }
+    let Document { sops } = serde_json::from_slice(input).context("parsing `sops` metadata")?;
+    for (field, value) in sops {
+        if SUPPORTED.contains(&field.as_str()) {
+            continue;
+        }
+        match value {
+            // Older envelopes may encode an unused recipient list as null or [].
+            serde_json::Value::Null => {}
+            serde_json::Value::Array(entries) if entries.is_empty() => {}
+            _ => anyhow::bail!("unsupported SOPS field `{field}`"),
+        }
+    }
+    Ok(())
 }
 
 /// Exit code of `sops` when no master key could produce the data key.
@@ -386,6 +430,46 @@ mod retry_test {
 mod test {
     use super::decrypt_sops;
     use futures::StreamExt;
+
+    #[test]
+    fn accepts_supported_recipients_and_unused_services() {
+        super::validate_key_services(
+            br#"{"pgp":[{}],"sops":{
+            "age":[{}],"kms":[{}],"gcp_kms":[{}],"pgp":null,"hc_vault":[ ],
+            "overlay":{"hckms":[{}]},"version":"3.13.3","future_service":[]
+        }}"#,
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_unsupported_recipients() {
+        use serde_json::json;
+
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/no-suffix.json")).unwrap();
+        for (field, value) in [
+            ("pgp", json!([{}])),
+            ("azure_kv", json!([{}])),
+            ("HC_VAULT", json!([{}])),
+            ("hckms", json!([{}])),
+            ("\u{212A}ey_groups", json!([{"age": [{}]}])),
+            ("key_groups", json!(false)),
+            ("AGE", json!([{}])),
+            ("future_service", json!([{}])),
+            ("other_metadata", json!("value")),
+        ] {
+            let mut sealed = fixture.clone();
+            sealed["sops"][field] = value;
+            let error = decrypt_sops(&models::RawValue::from_value(&sealed))
+                .await
+                .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("unsupported SOPS field `{field}`")
+            );
+        }
+    }
 
     #[tokio::test]
     async fn test_fixtures() {
