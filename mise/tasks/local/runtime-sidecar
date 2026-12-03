@@ -39,6 +39,10 @@ NO_COLOR=1
 PEER_ENDPOINT=https://reactor-${DATA_PLANE}.flow.localhost:${SIDECAR_PORT}
 RUST_LOG=info
 SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
+
+# Test (non-production) key for local development.
+# This matches KMS_KEY in the control-plane development task.
+SOPS_AGE_KEY=AGE-SECRET-KEY-1UX6ZHA36JJZCFCV9U7FVHZZECHCCKA8NCFT27L68HV0NPRQ2V5ZSRKJJPU
 EOF
 } > "${FLOW_ENV_DIR}/runtime-sidecar-${DATA_PLANE}.env"
 
