@@ -13,6 +13,7 @@ json = { path = "../json" }
 async-process = { path = "../async-process" }
 models = { path = "../models" }
 tokens = { path = "../tokens" }
+unseal = { path = "../unseal" }
 
 anyhow = { workspace = true }
 axum = { workspace = true }

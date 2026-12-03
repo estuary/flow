@@ -42,6 +42,8 @@ pub enum Error {
     FailedValidation(serde_json::Value),
     #[error("`sops` process failed:\n{0}")]
     SopsFailed(String),
+    #[error("invalid `sops` metadata")]
+    SopsMetadata(#[source] anyhow::Error),
     #[error("failed to parse sops output")]
     SopsOutput(#[source] serde_json::Error),
     #[error("failed to run `sops`")]
