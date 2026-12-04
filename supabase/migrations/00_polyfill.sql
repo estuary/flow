@@ -41,7 +41,8 @@ BEGIN
             is_sso_user boolean,
             raw_user_meta_data jsonb,
             created_at timestamptz default now(),
-            banned_until timestamptz
+            banned_until timestamptz,
+            deleted_at timestamptz
         );
         create table auth.sso_providers (
             id uuid primary key
