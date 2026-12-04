@@ -85,6 +85,10 @@ tracing-subscriber = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 
+# sandbox-init is the init of a Linux sandbox, and uses Linux-only APIs.
+[target.'cfg(target_os = "linux")'.dependencies]
+sandbox-init = { path = "../sandbox-init" }
+
 [dev-dependencies]
 assert_cmd = { workspace = true }
 tempfile = { workspace = true }

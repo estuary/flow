@@ -17,6 +17,7 @@ pub mod linked;
 pub mod materialize;
 pub mod ops;
 pub mod runtime;
+pub mod sandbox;
 pub mod shuffle;
 
 pub use arc::Arc;

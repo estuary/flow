@@ -1,0 +1,426 @@
+//! sandbox-init serves the `sandbox.Sandbox` gRPC service from within a
+//! sandbox instance, as its entrypoint. See README.md.
+
+mod archive;
+mod exec;
+mod init;
+
+pub use exec::{MAX_OUTPUT_BYTES, WORKSPACE_PATTERN, is_valid_workspace};
+pub use init::become_init;
+
+use proto_flow::sandbox as proto;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Root of the sandbox's working state, which holds workspace directories
+    /// and is snapshot and restored.
+    pub work_root: std::path::PathBuf,
+    /// How long a cancelled command has to exit after SIGTERM, before SIGKILL.
+    pub kill_grace: std::time::Duration,
+    /// How long to read remaining stdout and stderr after a command exits.
+    pub drain_timeout: std::time::Duration,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            work_root: "/work".into(),
+            kill_grace: std::time::Duration::from_secs(5),
+            drain_timeout: std::time::Duration::from_secs(1),
+        }
+    }
+}
+
+/// Directory of `Config::work_root` which commands use as TMPDIR.
+/// Snapshots exclude it.
+pub const TMP_DIR: &str = ".tmp";
+
+/// Where sandbox-init listens.
+#[derive(Debug, Clone)]
+pub enum Listen {
+    /// A Unix socket at this path. A socket already at the path is replaced.
+    Unix(std::path::PathBuf),
+    /// Plaintext HTTP/2 on this TCP port of all interfaces.
+    Tcp(u16),
+}
+
+/// Serve the Sandbox service until `shutdown` resolves.
+pub async fn serve(
+    config: Config,
+    listen: Listen,
+    shutdown: impl std::future::Future<Output = ()> + Send,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let server = tonic::transport::Server::builder().add_service(
+        proto_grpc::sandbox::sandbox_server::SandboxServer::new(Service::new(config)),
+    );
+
+    match listen {
+        Listen::Unix(path) => {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err).with_context(|| format!("removing {path:?}")),
+            }
+            // Clients may run as other users, such as the host's user of a
+            // container, so the socket is created at mode 0o666. The umask is
+            // process-wide, but nothing else creates files this early.
+            let umask = rustix::process::umask(rustix::fs::Mode::from_bits_truncate(0o111));
+            let listener = tokio::net::UnixListener::bind(&path);
+            _ = rustix::process::umask(umask);
+            let listener = listener.with_context(|| format!("binding {path:?}"))?;
+            tracing::info!(socket = ?path, "sandbox-init is serving");
+
+            let incoming = futures::stream::unfold(listener, |listener| async move {
+                let accepted = retry_accept(|| listener.accept()).await;
+                Some((Ok::<_, std::io::Error>(accepted), listener))
+            });
+            server
+                .serve_with_incoming_shutdown(incoming, shutdown)
+                .await?;
+        }
+        Listen::Tcp(port) => {
+            let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
+                .await
+                .with_context(|| format!("binding port {port}"))?;
+            tracing::info!(port, "sandbox-init is serving");
+
+            let incoming = futures::stream::unfold(listener, |listener| async move {
+                let accepted = retry_accept(|| listener.accept()).await;
+
+                // tonic sets TCP_NODELAY only on listeners which it binds.
+                // Without it, small stdin and output frames wait on Nagle.
+                if let Err(err) = accepted.set_nodelay(true) {
+                    tracing::warn!(%err, "failed to set TCP_NODELAY");
+                }
+                Some((Ok::<_, std::io::Error>(accepted), listener))
+            });
+            server
+                .serve_with_incoming_shutdown(incoming, shutdown)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+// Accept a connection, retrying failures.
+async fn retry_accept<C, A, F>(mut accept: impl FnMut() -> F) -> C
+where
+    F: std::future::Future<Output = std::io::Result<(C, A)>>,
+{
+    loop {
+        match accept().await {
+            Ok((connection, _address)) => return connection,
+            Err(err) => {
+                tracing::warn!(%err, "failed to accept a connection (will retry)");
+                () = tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        }
+    }
+}
+
+/// Service implements `sandbox.Sandbox`.
+#[derive(Clone)]
+pub struct Service {
+    config: Arc<Config>,
+    state: Arc<Mutex<State>>,
+}
+
+impl Service {
+    pub fn new(config: Config) -> Self {
+        Self {
+            config: Arc::new(config),
+            state: Arc::new(Mutex::new(State {
+                phase: Phase::Unarmed,
+                open: 0,
+                idle_since: std::time::Instant::now(),
+            })),
+        }
+    }
+}
+
+/// Phase of a sandbox-init process.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    /// Restore hasn't been called.
+    Unarmed,
+    /// Restore is running.
+    Restoring,
+    /// Restore succeeded. Exec and Snapshot are served.
+    Armed,
+    /// Snapshot was called. Snapshot is served, and Exec isn't.
+    Fenced,
+    /// Restore failed or was cancelled. Nothing is served.
+    Broken,
+}
+
+/// State of a sandbox-init process.
+#[derive(Debug)]
+struct State {
+    phase: Phase,
+    /// Number of open Exec RPCs.
+    open: usize,
+    /// When `open` last became zero, or Restore completed.
+    idle_since: std::time::Instant,
+}
+
+impl State {
+    fn check_armed(&self) -> Result<(), tonic::Status> {
+        match self.phase {
+            Phase::Armed | Phase::Fenced => Ok(()),
+            Phase::Unarmed | Phase::Restoring => Err(tonic::Status::failed_precondition(
+                "sandbox-init is not armed: Restore has not completed",
+            )),
+            Phase::Broken => Err(tonic::Status::failed_precondition(
+                "sandbox-init is not armed: Restore failed",
+            )),
+        }
+    }
+
+    fn begin_exec(&mut self) -> Result<(), tonic::Status> {
+        () = self.check_armed()?;
+
+        if self.phase == Phase::Fenced {
+            return Err(tonic::Status::unavailable("sandbox is stopping"));
+        }
+        self.open += 1;
+        Ok(())
+    }
+
+    fn end_exec(&mut self, now: std::time::Instant) {
+        self.open -= 1;
+        if self.open == 0 {
+            self.idle_since = now;
+        }
+    }
+
+    fn begin_snapshot(
+        &mut self,
+        if_idle_for: Option<std::time::Duration>,
+        now: std::time::Instant,
+    ) -> Result<(), tonic::Status> {
+        () = self.check_armed()?;
+
+        if let Some(if_idle_for) = if_idle_for {
+            if self.open != 0 {
+                return Err(tonic::Status::aborted(format!(
+                    "sandbox is busy: {} commands are running",
+                    self.open
+                )));
+            }
+            let idle = now.saturating_duration_since(self.idle_since);
+            if idle < if_idle_for {
+                return Err(tonic::Status::aborted(format!(
+                    "sandbox is busy: it has been idle for only {}s",
+                    idle.as_secs()
+                )));
+            }
+        }
+        self.phase = Phase::Fenced;
+        Ok(())
+    }
+
+    fn begin_restore(&mut self) -> Result<(), tonic::Status> {
+        if self.phase != Phase::Unarmed {
+            return Err(tonic::Status::already_exists(
+                "Restore was already called on this sandbox-init",
+            ));
+        }
+        self.phase = Phase::Restoring;
+        Ok(())
+    }
+
+    fn end_restore(&mut self, ok: bool, now: std::time::Instant) {
+        assert_eq!(self.phase, Phase::Restoring);
+        self.phase = if ok { Phase::Armed } else { Phase::Broken };
+        self.idle_since = now;
+    }
+}
+
+/// Counts an open Exec until dropped.
+pub(crate) struct ExecGuard(Arc<Mutex<State>>);
+
+impl Drop for ExecGuard {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().end_exec(std::time::Instant::now());
+    }
+}
+
+/// Ends a Restore. It fails unless `ok` is set before it's dropped,
+/// which covers a cancelled Restore.
+struct RestoreGuard {
+    state: Arc<Mutex<State>>,
+    ok: bool,
+}
+
+impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+        self.state
+            .lock()
+            .unwrap()
+            .end_restore(self.ok, std::time::Instant::now());
+    }
+}
+
+type ResponseStream<T> = tokio_stream::wrappers::ReceiverStream<Result<T, tonic::Status>>;
+
+#[tonic::async_trait]
+impl proto_grpc::sandbox::sandbox_server::Sandbox for Service {
+    type ExecStream = ResponseStream<proto::ExecResponse>;
+    type SnapshotStream = ResponseStream<proto::SnapshotResponse>;
+
+    async fn exec(
+        &self,
+        request: tonic::Request<tonic::Streaming<proto::ExecRequest>>,
+    ) -> Result<tonic::Response<Self::ExecStream>, tonic::Status> {
+        let mut requests = request.into_inner();
+
+        let start = match requests.message().await? {
+            Some(proto::ExecRequest {
+                start: Some(start),
+                stdin,
+            }) if stdin.is_empty() => start,
+            Some(_) => {
+                return Err(tonic::Status::invalid_argument(
+                    "the first ExecRequest must have a Start, and no stdin",
+                ));
+            }
+            None => {
+                return Err(tonic::Status::invalid_argument(
+                    "requests ended before a Start",
+                ));
+            }
+        };
+
+        () = self.state.lock().unwrap().begin_exec()?;
+        let guard = ExecGuard(self.state.clone());
+
+        let spawned = exec::spawn(&self.config, &start)?;
+        let (tx, rx) = tokio::sync::mpsc::channel(4);
+
+        tokio::spawn(exec::supervise(
+            self.config.clone(),
+            spawned,
+            requests,
+            tx,
+            start.max_output_bytes,
+            guard,
+        ));
+        Ok(tonic::Response::new(ResponseStream::new(rx)))
+    }
+
+    async fn snapshot(
+        &self,
+        request: tonic::Request<proto::SnapshotRequest>,
+    ) -> Result<tonic::Response<Self::SnapshotStream>, tonic::Status> {
+        let proto::SnapshotRequest { if_idle_for_ms } = request.into_inner();
+        let if_idle_for = if_idle_for_ms.map(std::time::Duration::from_millis);
+
+        () = self
+            .state
+            .lock()
+            .unwrap()
+            .begin_snapshot(if_idle_for, std::time::Instant::now())?;
+
+        let rx = archive::snapshot(&self.config)?;
+        Ok(tonic::Response::new(ResponseStream::new(rx)))
+    }
+
+    async fn restore(
+        &self,
+        request: tonic::Request<tonic::Streaming<proto::RestoreRequest>>,
+    ) -> Result<tonic::Response<proto::RestoreResponse>, tonic::Status> {
+        () = self.state.lock().unwrap().begin_restore()?;
+        let mut guard = RestoreGuard {
+            state: self.state.clone(),
+            ok: false,
+        };
+
+        () = archive::restore(&self.config, request.into_inner()).await?;
+        guard.ok = true;
+
+        Ok(tonic::Response::new(proto::RestoreResponse {}))
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::{Phase, State};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn test_state_transitions() {
+        let t0 = Instant::now();
+        let mut state = State {
+            phase: Phase::Unarmed,
+            open: 0,
+            idle_since: t0,
+        };
+        let mut log = Vec::new();
+        let mut step = |state: &mut State, name: &str, result: Result<(), tonic::Status>| {
+            log.push(format!(
+                "{name}: {:?} -> {:?} (open {})",
+                result.map_err(|s| (s.code(), s.message().to_string())),
+                state.phase,
+                state.open,
+            ));
+        };
+
+        let r = state.begin_exec();
+        step(&mut state, "exec while unarmed", r);
+        let r = state.begin_snapshot(None, t0);
+        step(&mut state, "snapshot while unarmed", r);
+        let r = state.begin_restore();
+        step(&mut state, "restore", r);
+        let r = state.begin_restore();
+        step(&mut state, "restore again", r);
+        let r = state.begin_exec();
+        step(&mut state, "exec while restoring", r);
+        state.end_restore(true, t0);
+        let r = state.begin_exec();
+        step(&mut state, "exec", r);
+        let r = state.begin_snapshot(Some(Duration::ZERO), t0);
+        step(&mut state, "snapshot if idle, while open", r);
+        state.end_exec(t0 + Duration::from_secs(10));
+        let r = state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(30));
+        step(&mut state, "snapshot if idle, too soon", r);
+        let r = state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(70));
+        step(&mut state, "snapshot if idle", r);
+        let r = state.begin_exec();
+        step(&mut state, "exec while fenced", r);
+        let r = state.begin_snapshot(None, t0);
+        step(&mut state, "snapshot again", r);
+
+        let mut broken = State {
+            phase: Phase::Unarmed,
+            open: 0,
+            idle_since: t0,
+        };
+        _ = broken.begin_restore();
+        broken.end_restore(false, t0);
+        let r = broken.begin_exec();
+        step(&mut broken, "exec after failed restore", r);
+        let r = broken.begin_restore();
+        step(&mut broken, "restore after failed restore", r);
+
+        insta::assert_debug_snapshot!(log, @r#"
+        [
+            "exec while unarmed: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Unarmed (open 0)",
+            "snapshot while unarmed: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Unarmed (open 0)",
+            "restore: Ok(()) -> Restoring (open 0)",
+            "restore again: Err((AlreadyExists, \"Restore was already called on this sandbox-init\")) -> Restoring (open 0)",
+            "exec while restoring: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Restoring (open 0)",
+            "exec: Ok(()) -> Armed (open 1)",
+            "snapshot if idle, while open: Err((Aborted, \"sandbox is busy: 1 commands are running\")) -> Armed (open 1)",
+            "snapshot if idle, too soon: Err((Aborted, \"sandbox is busy: it has been idle for only 20s\")) -> Armed (open 0)",
+            "snapshot if idle: Ok(()) -> Fenced (open 0)",
+            "exec while fenced: Err((Unavailable, \"sandbox is stopping\")) -> Fenced (open 0)",
+            "snapshot again: Ok(()) -> Fenced (open 0)",
+            "exec after failed restore: Err((FailedPrecondition, \"sandbox-init is not armed: Restore failed\")) -> Broken (open 0)",
+            "restore after failed restore: Err((AlreadyExists, \"Restore was already called on this sandbox-init\")) -> Broken (open 0)",
+        ]
+        "#);
+    }
+}

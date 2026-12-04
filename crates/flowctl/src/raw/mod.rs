@@ -15,6 +15,8 @@ mod discover;
 mod materialize_fixture;
 mod oauth;
 pub(crate) mod preview_next;
+#[cfg(target_os = "linux")]
+mod sandbox_init;
 mod shards;
 mod spec;
 mod split_shards;
@@ -25,7 +27,7 @@ mod test;
 #[clap(rename_all = "kebab-case")]
 pub struct Advanced {
     #[clap(subcommand)]
-    cmd: Command,
+    pub(crate) cmd: Command,
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -99,6 +101,11 @@ pub enum Command {
     // and the `tests/soak/**` comments), and then remove the alias itself.
     #[clap(hide = true)]
     PreviewNext(preview_next::Preview),
+    /// Serve the sandbox gRPC service, as the entrypoint of a sandbox
+    /// instance. Used by sandbox images; not for interactive use.
+    #[cfg(target_os = "linux")]
+    #[clap(hide = true)]
+    SandboxInit(sandbox_init::SandboxInit),
     /// Run your catalog's tests locally on the V2 runtime.
     ///
     /// Builds the specifications in --source, then runs their `tests` on a local
@@ -287,6 +294,8 @@ impl Advanced {
             Command::SyncNow(sync_now) => sync_now::do_sync_now(ctx, sync_now).await,
             Command::GazctlEnv(gazctl_env) => gazctl_env.run(ctx).await,
             Command::PreviewNext(preview) => preview.run(ctx).await,
+            #[cfg(target_os = "linux")]
+            Command::SandboxInit(_) => unreachable!("dispatched by Cli::run"),
             Command::Test(test) => test.run(ctx).await,
         }
     }

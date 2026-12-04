@@ -19,6 +19,7 @@ fn main() {
         .client_mod_attribute("materialize", "#[cfg(feature = \"materialize_client\")]")
         .client_mod_attribute("protocol", "#[cfg(feature = \"broker_client\")]")
         .client_mod_attribute("runtime", "#[cfg(feature = \"runtime_client\")]")
+        .client_mod_attribute("sandbox", "#[cfg(feature = \"sandbox_client\")]")
         .client_mod_attribute("shuffle", "#[cfg(feature = \"shuffle_client\")]")
         .extern_path(".capture", "::proto_flow::capture")
         .extern_path(".connector", "::proto_flow::connector")
@@ -31,6 +32,7 @@ fn main() {
         .extern_path(".protocol", "::proto_gazette::broker")
         .extern_path(".recoverylog", "::proto_gazette::recoverylog")
         .extern_path(".runtime", "::proto_flow::runtime")
+        .extern_path(".sandbox", "::proto_flow::sandbox")
         .extern_path(".shuffle", "::proto_flow::shuffle")
         .server_mod_attribute("capture", "#[cfg(feature = \"capture_server\")]")
         .server_mod_attribute("connector", "#[cfg(feature = \"connector_server\")]")
@@ -41,6 +43,7 @@ fn main() {
         .server_mod_attribute("materialize", "#[cfg(feature = \"materialize_server\")]")
         .server_mod_attribute("protocol", "#[cfg(feature = \"broker_server\")]")
         .server_mod_attribute("runtime", "#[cfg(feature = \"runtime_server\")]")
+        .server_mod_attribute("sandbox", "#[cfg(feature = \"sandbox_server\")]")
         .server_mod_attribute("shuffle", "#[cfg(feature = \"shuffle_server\")]")
         .compile_protos(&proto_build, &b.proto_include())
         .expect("tonic build failed");
