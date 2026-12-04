@@ -1,8 +1,8 @@
 ---
 source: crates/materialize-python/src/lib.rs
-expression: "validated.generated_files[\"file:///project/acmeCo/materialize-acme/__init__.py\"]"
+expression: "validated.generated_files[\"file:///project/acmeCo/materialize_acme/__init__.py\"]"
 ---
-"""Materialization acmeCo/materialize-acme.
+"""Materialization acmeCo/materialize_acme.
 
 The platform runs the `Materialization` class which this directory exports. It
 must directly subclass the generated `IMaterialization`: as

@@ -1,8 +1,8 @@
 ---
 source: crates/capture-python/src/lib.rs
-expression: "format!(\"{}\\n=====\\n{}\",\ngenerated_module_py(\"acmeCo/source-acme\", &Spec::default()).unwrap(),\nmain_py(\"source-acme\"),)"
+expression: "format!(\"{}\\n=====\\n{}\",\ngenerated_module_py(\"acmeCo/source_acme\", &Spec::default()).unwrap(),\nmain_py(\"source_acme\"),)"
 ---
-"""Generated types of capture acmeCo/source-acme, from its declared `spec`."""
+"""Generated types of capture acmeCo/source_acme, from its declared `spec`."""
 import pydantic as _pydantic
 from estuary_cdk.capture import common
 from estuary_cdk.flow import ConnectorSpec
@@ -41,7 +41,7 @@ import typing
 
 def load_task() -> typing.Any:
     """Load the task's directory, its `__init__.py`, as package `__flow_task__`."""
-    directory = pathlib.Path(__file__).resolve().parent.parent / "source-acme"
+    directory = pathlib.Path(__file__).resolve().parent.parent / "source_acme"
     spec = importlib.util.spec_from_file_location(
         "__flow_task__",
         directory / "__init__.py",

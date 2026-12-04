@@ -1,17 +1,17 @@
 # A materialization implemented by a user-authored Python connector: a
 # reverse-ETL materialization into the API of keyed records of `api.py`. It's a
 # multi-file reference: the materialization's directory is named for the final
-# component of its name (`materialize-api/`), and its `__init__.py` exports the
+# component of its name (`materialize_api/`), and its `__init__.py` exports the
 # `Materialization` which the platform runs. Its modules import one another
 # relatively.
 materializations:
-  examples/materialize-api:
+  examples/materialize_api:
     endpoint:
       python:
         files:
           - pyproject.toml
-          - materialize-api/__init__.py
-          - materialize-api/client.py
+          - materialize_api/__init__.py
+          - materialize_api/client.py
         # Parsed by the materialization's EndpointConfig, which is generated
         # from `spec.configSchema`.
         config:

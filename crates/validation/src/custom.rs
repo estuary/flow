@@ -174,6 +174,12 @@ pub fn walk_python(
     spec: &models::custom_connector::Spec,
     errors: &mut tables::Errors,
 ) {
+    if !python_connector::is_task_dir(task_dir(name)) {
+        Error::CustomTaskDirectory {
+            dir: task_dir(name).to_string(),
+        }
+        .push(scope, errors);
+    }
     walk_files(
         scope.push_prop("files"),
         python_connector::MANIFEST,
@@ -452,7 +458,7 @@ mod test {
             files.insert("derived/helpers.py".to_string(), None);
         }
         let mut capture: models::CapturePython = serde_json::from_value(serde_json::json!({
-            "files": {"source-acme/__init__.py": ""},
+            "files": {"source_acme/__init__.py": ""},
             "config": {"credentials": {"client_id": "an-id"}},
             "spec": {
                 "configSchema": {
@@ -473,7 +479,7 @@ mod test {
         }
 
         let materialize: models::MaterializePython = serde_json::from_value(serde_json::json!({
-            "files": {"pyproject.toml": "[project]\n", "materialize-acme/__init__.py": ""},
+            "files": {"pyproject.toml": "[project]\n", "materialize_acme/__init__.py": ""},
             "config": {"endpoint": "https://acme.example"},
             "spec": {
                 "resourceConfigSchema": {

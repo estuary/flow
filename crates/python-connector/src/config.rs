@@ -30,6 +30,13 @@ pub const RESERVED: &[&str] = &[".venv", "flow_generated"];
 /// against. Starter and legacy projects list it in `dependencies`.
 pub const CDK_DEPENDENCY: &str = "estuary-cdk>=0.3.0.dev79";
 
+/// Is `dir` a valid task directory? It must be a Python identifier, as ty
+/// can't resolve relative imports among the modules of any other directory.
+/// It's never sanitized: the directory is what the user names it.
+pub fn is_task_dir(dir: &str) -> bool {
+    crate::pydantic::sanitize_python_identifier(dir) == dir
+}
+
 /// Entry file of a task, within its directory `dir`.
 pub fn entry(dir: &str) -> String {
     format!("{dir}/__init__.py")

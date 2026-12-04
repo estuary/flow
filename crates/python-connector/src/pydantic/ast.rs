@@ -138,7 +138,9 @@ impl Class {
                 ctx.push_indent();
                 ctx.into.push_str("__pydantic_extra__: dict[str, ");
                 additional.render(ctx.into);
-                ctx.into.push_str("] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride]\n");
+                ctx.into.push_str(
+                    "] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride] # ty: ignore[incompatible-mutable-override]\n",
+                );
             }
 
             ctx.push_indent();

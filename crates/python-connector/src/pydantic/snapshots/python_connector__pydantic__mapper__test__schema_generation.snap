@@ -177,7 +177,7 @@ class Document(_pydantic.BaseModel):
 
             patternObj: _typing.Optional[bool] = None
 
-        __pydantic_extra__: dict[str, _typing.Union["PydanticExtraObject", int, str]] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride]
+        __pydantic_extra__: dict[str, _typing.Union["PydanticExtraObject", int, str]] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride] # ty: ignore[incompatible-mutable-override]
         model_config = _pydantic.ConfigDict(extra='allow')
 
         id: _typing.Optional[int] = None
@@ -338,7 +338,7 @@ class Document(_pydantic.BaseModel):
 
             patternObj: _typing.Optional[bool] = None
 
-        __pydantic_extra__: dict[str, _typing.Union["PydanticExtraObject", int, str]] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride]
+        __pydantic_extra__: dict[str, _typing.Union["PydanticExtraObject", int, str]] = _pydantic.Field(init=False) # type: ignore[reportIncompatibleVariableOverride] # ty: ignore[incompatible-mutable-override]
         model_config = _pydantic.ConfigDict(extra='allow')
 
         id: _typing.Optional[int] = None

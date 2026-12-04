@@ -18,25 +18,25 @@ expression: "[derive_python_connector(&python, &v2),\nderive_python_connector(&p
     ConnectorConfig {
         image: "ghcr.io/estuary/capture-python:stable",
         config: RawValue(
-            {"_python":{"files":{"pyproject.toml":null,"source-acme/__init__.py":""},"spec":{"configSchema":{"properties":{"credentials":{"type":"object"}},"type":"object"},"oauth2":{"provider":"acme","authUrlTemplate":"https://acme.example/authorize","accessTokenUrlTemplate":"https://acme.example/token"}}},"credentials":{"client_id":"an-id"}},
+            {"_python":{"files":{"pyproject.toml":null,"source_acme/__init__.py":""},"spec":{"configSchema":{"properties":{"credentials":{"type":"object"}},"type":"object"},"oauth2":{"provider":"acme","authUrlTemplate":"https://acme.example/authorize","accessTokenUrlTemplate":"https://acme.example/token"}}},"credentials":{"client_id":"an-id"}},
         ),
     },
     ConnectorConfig {
         image: "ghcr.io/estuary/capture-python:local",
         config: RawValue(
-            {"_python":{"files":{"pyproject.toml":null,"source-acme/__init__.py":""},"spec":{"configSchema":{"properties":{"credentials":{"type":"object"}},"type":"object"},"oauth2":{"provider":"acme","authUrlTemplate":"https://acme.example/authorize","accessTokenUrlTemplate":"https://acme.example/token"}}},"credentials":{"client_id":"an-id"}},
+            {"_python":{"files":{"pyproject.toml":null,"source_acme/__init__.py":""},"spec":{"configSchema":{"properties":{"credentials":{"type":"object"}},"type":"object"},"oauth2":{"provider":"acme","authUrlTemplate":"https://acme.example/authorize","accessTokenUrlTemplate":"https://acme.example/token"}}},"credentials":{"client_id":"an-id"}},
         ),
     },
     ConnectorConfig {
         image: "ghcr.io/estuary/materialize-python:stable",
         config: RawValue(
-            {"_python":{"files":{"materialize-acme/__init__.py":"","pyproject.toml":"[project]\n"},"spec":{"resourceConfigSchema":{"properties":{"table":{"type":"string","x-collection-name":true}},"type":"object"}}},"endpoint":"https://acme.example"},
+            {"_python":{"files":{"materialize_acme/__init__.py":"","pyproject.toml":"[project]\n"},"spec":{"resourceConfigSchema":{"properties":{"table":{"type":"string","x-collection-name":true}},"type":"object"}}},"endpoint":"https://acme.example"},
         ),
     },
     ConnectorConfig {
         image: "ghcr.io/estuary/materialize-python:local",
         config: RawValue(
-            {"_python":{"files":{"materialize-acme/__init__.py":"","pyproject.toml":"[project]\n"},"spec":{"resourceConfigSchema":{"properties":{"table":{"type":"string","x-collection-name":true}},"type":"object"}}},"endpoint":"https://acme.example"},
+            {"_python":{"files":{"materialize_acme/__init__.py":"","pyproject.toml":"[project]\n"},"spec":{"resourceConfigSchema":{"properties":{"table":{"type":"string","x-collection-name":true}},"type":"object"}}},"endpoint":"https://acme.example"},
         ),
     },
 ]

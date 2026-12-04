@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 pub struct CapturePython {
     /// # Files of this capture's Python project.
     /// The capture's directory is named for the final component of the
-    /// capture's name: `acmeCo/source-acme` has directory `source-acme/`.
-    /// Its `source-acme/__init__.py` defines a `Connector` class, which
+    /// capture's name: `acmeCo/source_acme` has directory `source_acme/`,
+    /// which must be a Python identifier.
+    /// Its `source_acme/__init__.py` defines a `Connector` class, which
     /// subclasses the CDK's `BaseCaptureConnector`.
     /// The project's `pyproject.toml` declares its dependencies. If you list a
     /// `uv.lock`, it pins them exactly. Create or update it with `uv lock`.

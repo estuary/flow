@@ -8,11 +8,11 @@ expression: "(config, generated, &spec.network_ports)"
       "_python": {
         "files": {
           "pyproject.toml": "[project]\n",
-          "source-acme/__init__.py": "class Connector: pass\n"
+          "source_acme/__init__.py": "class Connector: pass\n"
         },
         "spec": {
           "configSchema": {
-            "$id": "test://example/int-string-captures?ptr=/captures/testing~1source-acme/endpoint/python/spec/configSchema",
+            "$id": "test://example/int-string-captures?ptr=/captures/testing~1source_acme/endpoint/python/spec/configSchema",
             "properties": {
               "greeting": {
                 "default": "Howdy",
