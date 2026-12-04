@@ -10,6 +10,7 @@
 //! [`Message`]s.
 
 pub mod controller;
+pub mod docker;
 #[cfg(test)]
 pub mod fake;
 pub mod provider;
@@ -70,11 +71,13 @@ pub enum Message {
 #[derive(Debug, clap::Args)]
 pub struct Config {
     /// Kind of the sandbox provider which hosts the instances of starting
-    /// sandboxes. That provider must also be configured.
+    /// sandboxes, such as `docker`. That provider must also be configured.
     /// Without this flag, sandboxes can't be created or started, but
     /// configured providers still serve running instances.
     #[arg(long = "sandbox-provider", env = "SANDBOX_PROVIDER")]
     pub default_provider: Option<String>,
+    #[command(flatten)]
+    pub docker: Option<docker::Docker>,
     /// A running sandbox which has had no open command for this long is
     /// stopped. Its controller checks once a minute.
     #[arg(
@@ -96,6 +99,21 @@ pub struct Config {
         default_value = "4096"
     )]
     pub snapshot_max_mib: u64,
+    /// Agent API URL of flowctl in sandboxes, set in each instance's
+    /// environment as FLOW_AGENT_URL. Without it, flowctl uses its default.
+    #[arg(long = "sandbox-agent-url", env = "SANDBOX_AGENT_URL")]
+    pub agent_url: Option<url::Url>,
+    /// Dashboard URL of flowctl in sandboxes, set in each instance's
+    /// environment as FLOW_DASHBOARD_URL.
+    #[arg(long = "sandbox-dashboard-url", env = "SANDBOX_DASHBOARD_URL")]
+    pub dashboard_url: Option<url::Url>,
+    /// Config encryption URL of flowctl in sandboxes, set in each instance's
+    /// environment as FLOW_CONFIG_ENCRYPTION_URL.
+    #[arg(
+        long = "sandbox-config-encryption-url",
+        env = "SANDBOX_CONFIG_ENCRYPTION_URL"
+    )]
+    pub config_encryption_url: Option<url::Url>,
 }
 
 /// The providers which serve sandboxes, keyed by [`Provider::kind`].
@@ -142,14 +160,39 @@ impl Providers {
     pub fn from_config(config: Config) -> anyhow::Result<(Self, Option<snapshots::Store>)> {
         let Config {
             default_provider,
+            docker,
             idle_timeout: _,
             snapshots_root,
             snapshot_max_mib,
+            agent_url,
+            dashboard_url,
+            config_encryption_url,
         } = config;
 
-        // No provider is configurable yet.
-        let providers: Vec<Arc<dyn Provider>> = Vec::new();
+        // The endpoints by which flowctl in sandboxes calls back to this
+        // control plane.
+        let env: std::collections::BTreeMap<_, _> = [
+            ("FLOW_AGENT_URL", agent_url),
+            ("FLOW_DASHBOARD_URL", dashboard_url),
+            ("FLOW_CONFIG_ENCRYPTION_URL", config_encryption_url),
+        ]
+        .into_iter()
+        .filter_map(|(name, url)| Some((name.to_string(), url?.to_string())))
+        .collect();
 
+        let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+
+        if let Some(docker) = docker {
+            anyhow::ensure!(
+                docker.sockets.is_some(),
+                "--docker-sandbox-sockets is required by Docker sandboxes"
+            );
+            providers.push(Arc::new(docker::Docker {
+                env,
+                work_bytes: snapshot_max_mib << 20,
+                ..docker
+            }));
+        }
         let store = snapshots_root
             .map(|root| snapshots::Store::new(root, snapshot_max_mib << 20))
             .transpose()?;
@@ -964,6 +1007,63 @@ mod tests {
             .collect::<Vec<_>>();
 
         insta::assert_json_snapshot!(steps);
+    }
+
+    #[test]
+    fn config_arguments() {
+        #[derive(clap::Parser)]
+        struct Args {
+            #[command(flatten)]
+            sandboxes: super::Config,
+        }
+        let parse = |args: &[&str]| {
+            let args = std::iter::once("agent").chain(args.iter().copied());
+            // Ambient variables of a developer's environment are ignored.
+            let command = <Args as clap::CommandFactory>::command();
+            let matches = command
+                .mut_args(|arg| arg.env(None::<&str>))
+                .try_get_matches_from(args);
+            match matches.and_then(|m| <Args as clap::FromArgMatches>::from_arg_matches(&m)) {
+                Ok(Args { sandboxes }) => format!(
+                    "default {:?}, docker {:?}, idle {:?}, snapshots {:?} max {}MiB, urls {:?}",
+                    sandboxes.default_provider,
+                    sandboxes
+                        .docker
+                        .map(|docker| (docker.mounts.len(), docker.sockets)),
+                    sandboxes.idle_timeout,
+                    sandboxes.snapshots_root.map(|root| root.to_string()),
+                    sandboxes.snapshot_max_mib,
+                    [
+                        sandboxes.agent_url,
+                        sandboxes.dashboard_url,
+                        sandboxes.config_encryption_url,
+                    ]
+                    .map(|url| url.map(|url| url.to_string())),
+                ),
+                Err(err) => err.kind().to_string(),
+            }
+        };
+
+        insta::assert_json_snapshot!([
+            parse(&[]),
+            parse(&["--sandbox-provider=docker"]),
+            parse(&["--docker-sandbox-mount=/a:/b"]),
+            parse(&[
+                "--docker-sandbox-mount=/a:/b,/c:/d",
+                "--docker-sandbox-sockets=/run/sockets",
+                "--sandbox-idle-timeout=10m"
+            ]),
+            parse(&["--docker-sandbox-mount=/a"]),
+            parse(&[
+                "--sandbox-snapshots-root=gs://a-bucket/sandboxes/",
+                "--sandbox-snapshot-max-mib=10",
+            ]),
+            parse(&[
+                "--sandbox-agent-url=http://localhost:1/",
+                "--sandbox-dashboard-url=http://localhost:2/",
+                "--sandbox-config-encryption-url=http://localhost:3/",
+            ]),
+        ]);
     }
 
     #[test]

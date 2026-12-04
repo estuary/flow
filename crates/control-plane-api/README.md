@@ -97,9 +97,11 @@ first use of a `gs://` URL. A put is atomic. Build databases
   A put of a body over `--sandbox-snapshot-max-mib` stores nothing.
 - `sandboxes/provider.rs`: `Provider`, the interface to a host of instances:
   start, prepare, terminate, and the `Endpoint` of an instance's
-  sandbox-init. It's implemented by `fake.rs` (tests, with in-process
-  sandbox-inits).
+  sandbox-init. It's implemented by `docker.rs` (local development, see
+  `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
 - `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
+
+Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
 
 ## Development
 

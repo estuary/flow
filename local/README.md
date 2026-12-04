@@ -359,6 +359,8 @@ Per stack, under `~/flow-local/<name>/` (= `${FLOW_STACK_DIR}`):
 | `builds/` | Catalog builds emitted by the agent |
 | `disk-<base>/` | Disk-daemon socket and images of the data plane at `<base>` |
 | `test-tenant-<tenant>.env` | flowctl credentials from `local:test-tenant` |
+| `sandboxes/<handle>/` | Socket (`init.sock`) of the sandbox-init of each running sandbox container |
+| `sandbox-snapshots/` | `/work` snapshots of stopped sandboxes (`<sandbox id>.tar.gz`) |
 | `.supabase-started` | Sentinel that triggers `db reset` on next supabase start |
 
 Build artifacts are per-stack too: `~/cargo-target/<name>/` (Rust) and
@@ -384,10 +386,11 @@ it is idempotent and Linux-only. The systemd dedup timer is
 
 ## flowctl against a stack
 
-`local:control-plane` writes `~/.config/flowctl/<stack>.json` (write-if-absent,
-to preserve any login tokens) with this stack's `agent_url`, `pg_url`,
+`local:control-plane` merges this stack's `agent_url`, `pg_url`,
 `dashboard_url`, `config_encryption_url`, and the well-known local
-`pg_public_token`. Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
+`pg_public_token` into `~/.config/flowctl/<stack>.json`, preserving any login
+tokens there.
+Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
 inside the checkout targets this stack** — no `--profile` needed.
 
 You must `export SSL_CERT_FILE=~/flow-local/ca.crt` (per command) or you'll see
@@ -514,6 +517,60 @@ With a single stack on the host you can omit `[stack]`. It:
 
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
+
+## Sandbox containers
+
+A stack's agent starts each sandbox as a container of `flow-sandbox:local`,
+through the Docker sandbox provider
+(`crates/control-plane-api/src/sandboxes/docker.rs`). Build the image from
+`local/sandbox.Dockerfile` before creating sandboxes, and rebuild it after
+that file changes:
+
+```bash
+mise run local:sandbox-image
+```
+
+The tag is machine-global: the most recent build wins across checkouts.
+`local:control-plane` configures the provider in the agent's env file
+(`DOCKER_SANDBOX_*`, `SANDBOX_PROVIDER`, `SANDBOX_SNAPSHOTS_ROOT`, and the
+`SANDBOX_*_URL` endpoints).
+Containers:
+
+- run `flowctl raw sandbox-init` (`crates/sandbox-init`) as PID 1, as the
+  image's unprivileged `sandbox` user, which also runs every command,
+- bind-mount the directory of this stack's debug `flowctl` at
+  `/opt/estuary/bin`, so new containers see each rebuild,
+- bind-mount the shared CA (`~/flow-local/ca.crt`) at `/opt/estuary/ca.crt`,
+- bind-mount `${FLOW_STACK_DIR}/sandboxes/<handle>/`, where sandbox-init
+  listens on `init.sock`,
+- have a size-limited tmpfs `/work` (`SANDBOX_SNAPSHOT_MAX_MIB`),
+- use the host network, so they reach the stack on its localhost ports,
+- are named `sbx-<random>`, a handle which the controller mints for each start.
+
+Clients run commands over gRPC on the socket, so they must run on the host.
+
+A container lives only while its sandbox runs. The agent's sandbox controllers
+stop a sandbox which runs no command for five minutes (`SANDBOX_IDLE_TIMEOUT`).
+Stopping saves `/work` to `${FLOW_STACK_DIR}/sandbox-snapshots/` and removes
+the container. Starting it (`sandboxStart`) restores `/work` onto a new one.
+Containers aren't restarted, so a host reboot or Docker restart fails every
+RUNNING sandbox: its container can't be snapshotted, and its `/work` since its
+last stop is lost. Containers aren't tied to their stack, so
+`supabase db reset` leaves running ones behind.
+`docker ps --all --filter name=sbx-` lists those of every stack on the daemon.
+
+A command in a container reaches the stack with flowctl as it does on the host.
+Each container's environment has this stack's `FLOW_AGENT_URL`,
+`FLOW_DASHBOARD_URL`, and `FLOW_CONFIG_ENCRYPTION_URL`, which flowctl uses in
+place of its profile's.
+Commands run with their workspace as `HOME`, so each workspace has its own
+flowctl profile, which holds state such as a selected draft. flowctl commands
+which call PostgREST (such as `auth roles list`) don't work in a sandbox.
+
+The image's entrypoint concatenates the system's CAs and
+`/opt/estuary/ca.crt` into a bundle, and names it in `SSL_CERT_FILE` and its
+kin. So flowctl's data-plane calls trust this stack's brokers and reactors,
+and the container needs no root.
 
 ## Standalone helpers
 
