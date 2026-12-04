@@ -2921,6 +2921,15 @@ type QueryRoot {
 	"""
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
 	sandbox(catalogName: Name!): Sandbox
+	"""
+	Returns how to run a command in workspace `workspace` of a sandbox
+	owned by the caller. Read it for each command.
+	
+	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token.
+	It identifies the caller and grants nothing. Callers who may not mint
+	restricted tokens are refused.
+	"""
+	sandboxExecEndpoint(catalogName: Name!, workspace: String!): SandboxExecEndpoint!
 	sandboxes: [Sandbox!]!
 	"""
 	Returns a discover visible to the caller, or null.
@@ -3025,6 +3034,42 @@ type Sandbox {
 	stopped.
 	"""
 	snapshotAt: DateTime
+}
+
+"""
+How to run commands in a sandbox. Clients dial its gRPC endpoint, which
+serves the `sandbox.Sandbox` service of
+`go/protocols/sandbox/sandbox.proto`, and call `Exec`.
+"""
+type SandboxExecEndpoint {
+	"""
+	State of the sandbox. Other fields are set only while it's RUNNING.
+	"""
+	state: SandboxState!
+	"""
+	URL of the gRPC endpoint. Its scheme selects the transport: `unix` for
+	a local socket, `http` for plaintext HTTP/2, or `https`. Over `unix`,
+	send an authority such as `localhost`, not the socket's path.
+	"""
+	url: String
+	"""
+	gRPC metadata to send with each call.
+	"""
+	metadata: [SandboxNameValue!]
+	"""
+	When `metadata` expires. Null if it doesn't.
+	"""
+	expiresAt: DateTime
+	"""
+	Environment variables to add to each command's `env`. They include a
+	`FLOW_AUTH_TOKEN` minted for this command, which expires within an hour.
+	"""
+	env: [SandboxNameValue!]
+}
+
+type SandboxNameValue {
+	name: String!
+	value: String!
 }
 
 enum SandboxState {

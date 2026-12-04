@@ -1,0 +1,178 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
+expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, })"
+---
+{
+  "refusals": [
+    {
+      "unauthenticated": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "code: 'The request does not have valid authentication credentials', message: \"This is an authenticated API but the request is missing a required Authorization: Bearer token\"",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "notOwner": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "sandbox not found",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "missing": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "sandbox not found",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "invalidWorkspace": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "invalid workspace \"../ws\": must match ^[a-z0-9][a-z0-9_-]{0,62}$",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "starting": {
+        "data": {
+          "sandboxExecEndpoint": {
+            "env": null,
+            "expiresAt": null,
+            "metadata": null,
+            "state": "STARTING",
+            "url": null
+          }
+        }
+      }
+    },
+    {
+      "stopping": {
+        "data": {
+          "sandboxExecEndpoint": {
+            "env": null,
+            "expiresAt": null,
+            "metadata": null,
+            "state": "STOPPING",
+            "url": null
+          }
+        }
+      }
+    },
+    {
+      "stopped": {
+        "data": {
+          "sandboxExecEndpoint": {
+            "env": null,
+            "expiresAt": null,
+            "metadata": null,
+            "state": "STOPPED",
+            "url": null
+          }
+        }
+      }
+    },
+    {
+      "failed": {
+        "data": {
+          "sandboxExecEndpoint": {
+            "env": null,
+            "expiresAt": null,
+            "metadata": null,
+            "state": "FAILED",
+            "url": null
+          }
+        }
+      }
+    },
+    {
+      "restrictedCaller": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "sandbox commands run with a token minted from yours: Restricted tokens cannot mint new tokens",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "running": {
+    "claims": {
+      "aud": "authenticated",
+      "capability_mask": [],
+      "email": "alice@example.test",
+      "lifetime": 3600,
+      "prefix_mask": [],
+      "role": "postgrest_cant_use_this_token",
+      "sub": "11111111-1111-1111-1111-111111111111"
+    },
+    "endpoint": {
+      "env": "<env>",
+      "expiresAt": null,
+      "metadata": [
+        {
+          "name": "x-fake-instance",
+          "value": "#1"
+        }
+      ],
+      "state": "RUNNING",
+      "url": "<url>"
+    }
+  }
+}

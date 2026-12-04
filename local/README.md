@@ -548,6 +548,8 @@ Containers:
 - are named `sbx-<random>`, a handle which the controller mints for each start.
 
 Clients run commands over gRPC on the socket, so they must run on the host.
+The `sandboxExecEndpoint` GraphQL query returns its `unix://` URL and a minted
+`FLOW_AUTH_TOKEN` for each command. The `estuary/mcp` server is such a client.
 
 A container lives only while its sandbox runs. The agent's sandbox controllers
 stop a sandbox which runs no command for five minutes (`SANDBOX_IDLE_TIMEOUT`).
@@ -562,7 +564,7 @@ last stop is lost. Containers aren't tied to their stack, so
 A command in a container reaches the stack with flowctl as it does on the host.
 Each container's environment has this stack's `FLOW_AGENT_URL`,
 `FLOW_DASHBOARD_URL`, and `FLOW_CONFIG_ENCRYPTION_URL`, which flowctl uses in
-place of its profile's.
+place of its profile's. Each command also gets its `FLOW_AUTH_TOKEN`.
 Commands run with their workspace as `HOME`, so each workspace has its own
 flowctl profile, which holds state such as a selected draft. flowctl commands
 which call PostgREST (such as `auth roles list`) don't work in a sandbox.

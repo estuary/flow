@@ -21,7 +21,8 @@ same unprivileged user as the commands it runs.
 The control plane's sandbox controller
 (`crates/control-plane-api/src/sandboxes/controller.rs`) is the client of
 Restore and Snapshot. Command clients, such as the `estuary/mcp` server, are
-the clients of Exec.
+the clients of Exec. They find an instance's endpoint and their command's
+`FLOW_AUTH_TOKEN` through the `sandboxExecEndpoint` GraphQL query.
 
 ## Phases
 
@@ -44,8 +45,9 @@ FAILED_PRECONDITION until a Restore arms it. So a restarted instance, whose
 The first request is a `Start` with the command, its workspace, its `env`,
 and an optional `max_output_bytes`. Later requests carry stdin.
 
-1. `workspace` must match `WORKSPACE_PATTERN` (`is_valid_workspace`), or the
-   call fails with INVALID_ARGUMENT. It names a directory under `/work`, which is created if it's missing.
+1. `workspace` must match `WORKSPACE_PATTERN` (`is_valid_workspace`, which the
+   control plane also checks), or the call fails with INVALID_ARGUMENT.
+   It names a directory under `/work`, which is created if it's missing.
 2. The command runs as `bash -lc <command>` in its own process group, with the
    workspace as cwd and `HOME`, `TMPDIR` at `/work/.tmp`, and sandbox-init's
    environment plus `env`. `env` may override `TMPDIR`, but not `HOME`.

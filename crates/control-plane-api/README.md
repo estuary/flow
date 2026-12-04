@@ -100,6 +100,9 @@ first use of a `gs://` URL. A put is atomic. Build databases
   sandbox-init. It's implemented by `docker.rs` (local development, see
   `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
 - `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
+  `sandboxExecEndpoint` returns a RUNNING sandbox's endpoint, and mints the
+  command's `FLOW_AUTH_TOKEN` from the caller's claims. Clients read it for
+  each command, and dial sandbox-init themselves.
 
 Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
 
