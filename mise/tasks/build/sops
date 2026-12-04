@@ -15,4 +15,5 @@ GOBIN="${GOBIN:?GOBIN is unset: run via 'mise run', direct execution is unsuppor
 mkdir -p "${GOBIN}"
 
 # Static, as upstream releases are: images copy this binary in alone.
-CGO_ENABLED=0 go build -trimpath -o "${GOBIN}/sops" github.com/getsops/sops/v3/cmd/sops
+# Stripped of symbol and DWARF tables, also as upstream releases are.
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "${GOBIN}/sops" github.com/getsops/sops/v3/cmd/sops
