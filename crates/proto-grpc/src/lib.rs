@@ -28,6 +28,7 @@ pub mod flow;
 pub mod materialize;
 mod protocol;
 pub mod runtime;
+pub mod sandbox;
 pub mod shuffle;
 
 mod status;

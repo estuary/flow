@@ -1,0 +1,113 @@
+syntax = "proto3";
+
+package sandbox;
+
+// Sandbox is served by `flowctl raw sandbox-init`, the entrypoint of each
+// sandbox instance. It runs commands within workspace directories of /work,
+// and snapshots and restores /work.
+//
+// sandbox-init starts unarmed. Restore arms it, and Exec and Snapshot fail with
+// FAILED_PRECONDITION until it's armed.
+//
+// The service doesn't distinguish its callers. Whoever can dial the endpoint
+// may call any RPC, and the dial endpoint's credentials are the access control.
+service Sandbox {
+  // Exec runs one command.
+  //
+  // The first request is a Start. Later requests carry stdin. A half-close of
+  // the requests closes the command's stdin. A cancel of the RPC is a hang-up:
+  // sandbox-init terminates the command's process group.
+  //
+  // Responses carry stdout and stderr, and end with Exit. A normal exit leaves
+  // background processes of the command running.
+  //
+  // Exec fails with UNAVAILABLE once Snapshot has fenced the sandbox, and with
+  // INVALID_ARGUMENT for an invalid Start.
+  rpc Exec(stream ExecRequest) returns (stream ExecResponse);
+
+  // Snapshot fences new Exec calls and streams a gzipped tarball of /work.
+  //
+  // The first response reports how idle the sandbox is, and carries no data.
+  //
+  // With `if_idle_for_ms`, Snapshot first checks that no Exec is open and none
+  // has been for that long. If the check fails, the first response is `busy`
+  // and is also the last, and the sandbox stays unfenced. The check and the
+  // fence are one step.
+  //
+  // A fenced sandbox remains fenced, and may be snapshot again.
+  rpc Snapshot(SnapshotRequest) returns (stream SnapshotResponse);
+
+  // Restore arms sandbox-init. Requests carry a gzipped tarball which is
+  // extracted into /work, and a Restore with no data arms an empty /work.
+  //
+  // Restore may be called only once per sandbox-init process. A second call
+  // fails with ALREADY_EXISTS, even if the first failed. After a failed
+  // Restore sandbox-init refuses every RPC, and the instance must be replaced.
+  rpc Restore(stream RestoreRequest) returns (RestoreResponse);
+}
+
+message ExecRequest {
+  // Start is set in the first request, and only the first.
+  message Start {
+    // Workspace directory under /work in which the command runs, which is
+    // created if it doesn't exist. It's also the command's $HOME.
+    // It must match ^[a-z0-9][a-z0-9_-]{0,62}$.
+    string workspace = 1;
+    // Command line, run as `bash -lc <command>`.
+    string command = 2;
+    // Environment variables added to sandbox-init's own.
+    // They may not override HOME.
+    map<string, string> env = 3;
+    // Maximum bytes of each of stdout and stderr which are sent, or zero for
+    // no limit. It may be at most 2MiB. Past it, sandbox-init keeps the first
+    // and last halves of the limit, and Exit reports the bytes dropped
+    // between them.
+    uint64 max_output_bytes = 4;
+  }
+  Start start = 1;
+  // Bytes for the command's stdin.
+  bytes stdin = 2;
+}
+
+message ExecResponse {
+  // Exit is the final response of an Exec.
+  message Exit {
+    // Exit code of the command, if it exited normally.
+    optional int32 code = 1;
+    // Signal which terminated the command, if it was killed.
+    optional int32 signal = 2;
+    // Bytes of stdout and stderr dropped by `max_output_bytes`.
+    uint64 stdout_dropped = 3;
+    uint64 stderr_dropped = 4;
+  }
+  bytes stdout = 1;
+  bytes stderr = 2;
+  Exit exit = 3;
+}
+
+message SnapshotRequest {
+  // Snapshot only if the sandbox has been idle for this many milliseconds.
+  optional uint64 if_idle_for_ms = 1;
+}
+
+message SnapshotResponse {
+  // Next chunk of the gzipped tarball, in each response after the first.
+  bytes data = 1;
+
+  // Fields of the first response.
+  //
+  // Number of open Exec calls.
+  uint32 open_execs = 2;
+  // Milliseconds since the last Exec closed, or since Restore completed if
+  // none has. Zero while an Exec is open.
+  uint64 idle_for_ms = 3;
+  // The `if_idle_for_ms` check failed. No data follows.
+  bool busy = 4;
+}
+
+message RestoreRequest {
+  // Next chunk of the gzipped tarball.
+  bytes data = 1;
+}
+
+message RestoreResponse {}

@@ -1,0 +1,30 @@
+[package]
+name = "sandbox-init"
+version.workspace = true
+rust-version.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+async-process = { path = "../async-process" }
+proto-flow = { path = "../proto-flow" }
+proto-grpc = { path = "../proto-grpc", features = ["sandbox_server"] }
+
+anyhow = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+libc = { workspace = true }
+rustix = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tonic = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+proto-grpc = { path = "../proto-grpc", features = ["sandbox_client", "sandbox_server"] }
+
+insta = { workspace = true }
+tempfile = { workspace = true }

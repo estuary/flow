@@ -218,6 +218,17 @@ impl CliContext {
 
 impl Cli {
     pub async fn run(&self, registry: service_kit::Registry) -> anyhow::Result<()> {
+        // `sandbox-init` runs inside a sandbox with no profile or credentials.
+        #[cfg(target_os = "linux")]
+        {
+            if let Command::Raw(raw::Advanced {
+                cmd: raw::Command::SandboxInit(init),
+            }) = &self.cmd
+            {
+                return init.run().await;
+            }
+        }
+
         let config = config::Config::load(&self.profile)?;
         let output = self.output.clone();
 
