@@ -2,7 +2,6 @@ use super::{LockFailure, UncommittedBuild};
 use crate::draft;
 use crate::publications::db::{self, LiveRevision, LiveSpecUpdate};
 use anyhow::Context;
-use models::Capability;
 use models::{Id, ModelDef, split_image_tag};
 use serde_json::value::RawValue;
 use sqlx::types::Uuid;
@@ -661,7 +660,7 @@ pub async fn resolve_live_specs(
                 && !snapshot.is_user_authorized(
                     subject,
                     catalog_name,
-                    models::authz::Capability::SpecEdit,
+                    models::authz::CapabilityBit::SpecEdit,
                 )
             {
                 snapshot.request_refresh();
@@ -676,49 +675,17 @@ pub async fn resolve_live_specs(
                 continue;
             }
             // Spec authz must always be checked, even if we're not checking user authz.
-            // The walk is the same one which authorizes running tasks
-            // (`authorize_task`), so a spec which verifies here is a spec the
-            // runtime will let run. Denials request an early Snapshot refresh:
-            // the needed role grant may postdate this Snapshot.
-            //
-            // Denial messages render the grants the spec holds by virtue of
-            // its own name: those whose `subject_role` prefixes it. This is
-            // only the directly-held grants, not the transitive reach of the
-            // walk, and exists solely to make the error actionable.
-            let spec_grants = || {
-                serde_json::to_string_pretty(
-                    &snapshot
-                        .role_grants
-                        .iter()
-                        .filter(|grant| catalog_name.starts_with(grant.subject_role.as_str()))
-                        .collect::<Vec<_>>(),
-                )
-                .unwrap()
-            };
-            for source in reads_from {
-                if !snapshot.is_role_authorized(catalog_name, source.as_str(), Capability::Read) {
-                    snapshot.request_refresh();
-                    live.errors.push(tables::Error {
-                        scope: scope.clone(),
-                        error: anyhow::anyhow!(
-                            "Specification '{catalog_name}' is not read-authorized to '{source}'.\nAvailable grants are: {}",
-                            spec_grants(),
-                        ),
-                    });
-                }
+            // Denials request an early Snapshot refresh: the needed role grant
+            // may postdate this Snapshot.
+            let denials = spec_collection_denials(snapshot, catalog_name, &reads_from, &writes_to);
+            if !denials.is_empty() {
+                snapshot.request_refresh();
             }
-            for target in writes_to {
-                if !snapshot.is_role_authorized(catalog_name, target.as_str(), Capability::Write) {
-                    snapshot.request_refresh();
-                    live.errors.push(tables::Error {
-                        scope: scope.clone(),
-                        error: anyhow::anyhow!(
-                            "Specification is not write-authorized to '{target}'.\nAvailable grants are: {}",
-                            spec_grants(),
-                        ),
-                    });
-                }
-            }
+            live.errors
+                .extend(denials.into_iter().map(|error| tables::Error {
+                    scope: scope.clone(),
+                    error,
+                }));
         // Ops collections are automatically injected, and the user does not need (or have) any
         // access capability to them as long as they are not drafted.
         } else if !ops_collection_names.contains(&spec_row.catalog_name) {
@@ -731,7 +698,7 @@ pub async fn resolve_live_specs(
                 && !snapshot.is_user_authorized(
                     subject,
                     &spec_row.catalog_name,
-                    models::authz::Capability::CatalogRead,
+                    models::authz::CapabilityBit::CatalogRead,
                 )
             {
                 snapshot.request_refresh();
@@ -790,6 +757,46 @@ pub async fn resolve_live_specs(
         live,
         mapping_planes,
     })
+}
+
+/// Returns an error for each collection of `reads_from` or `writes_to` which
+/// spec `catalog_name` may not read or write.
+///
+/// The spec must hold `JournalRead` to each collection it reads, and
+/// `JournalAppend` to each it writes. These are the bits, and the role-grant
+/// walk, which `authorize_task` requires of the running task, so a spec which
+/// verifies here is a spec the runtime will let run.
+pub(crate) fn spec_collection_denials(
+    snapshot: &crate::Snapshot,
+    catalog_name: &str,
+    reads_from: &BTreeSet<models::Collection>,
+    writes_to: &BTreeSet<models::Collection>,
+) -> Vec<anyhow::Error> {
+    let mut denials = Vec::new();
+
+    for source in reads_from {
+        if !snapshot.is_role_authorized(
+            catalog_name,
+            source.as_str(),
+            models::authz::CapabilityBit::JournalRead,
+        ) {
+            denials.push(anyhow::anyhow!(
+                "Specification '{catalog_name}' is not read-authorized to '{source}'.",
+            ));
+        }
+    }
+    for target in writes_to {
+        if !snapshot.is_role_authorized(
+            catalog_name,
+            target.as_str(),
+            models::authz::CapabilityBit::JournalAppend,
+        ) {
+            denials.push(anyhow::anyhow!(
+                "Specification is not write-authorized to '{target}'.",
+            ));
+        }
+    }
+    denials
 }
 
 /// Build `tables::StorageMappings` from fetched `storage_mappings` rows, where

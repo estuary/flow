@@ -1,33 +1,33 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            g.subject_role AS \"subject_role: models::Prefix\",\n            g.object_role AS \"object_role: models::Prefix\",\n            g.capability AS \"capability: models::Capability\",\n            g.bundles AS \"bundles: Vec<models::authz::CapabilityBundle>\"\n        FROM role_grants g\n        ",
+  "query": "\n        SELECT\n            g.user_id,\n            g.object_role AS \"prefix!: models::Prefix\",\n            g.capability AS \"legacy_tier!: models::authz::LegacyTier\",\n            g.bundles AS \"bundles!: Vec<models::authz::CapabilityBundle>\",\n            g.detail,\n            g.created_at AS \"created_at!: chrono::DateTime<chrono::Utc>\",\n            g.updated_at AS \"updated_at!: chrono::DateTime<chrono::Utc>\"\n        FROM public.user_grants g\n        WHERE g.user_id = ANY($1)\n        ORDER BY g.object_role\n        ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "subject_role: models::Prefix",
-        "type_info": "Text",
+        "name": "user_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "role_grants",
-            "name": "subject_role"
+            "table": "user_grants",
+            "name": "user_id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "object_role: models::Prefix",
+        "name": "prefix!: models::Prefix",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "role_grants",
+            "table": "user_grants",
             "name": "object_role"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "capability: models::Capability",
+        "name": "legacy_tier!: models::authz::LegacyTier",
         "type_info": {
           "Custom": {
             "name": "grant_capability",
@@ -70,14 +70,14 @@
         },
         "origin": {
           "Table": {
-            "table": "role_grants",
+            "table": "user_grants",
             "name": "capability"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "bundles: Vec<models::authz::CapabilityBundle>",
+        "name": "bundles!: Vec<models::authz::CapabilityBundle>",
         "type_info": {
           "Custom": {
             "name": "capability_bundle[]",
@@ -113,21 +113,59 @@
         },
         "origin": {
           "Table": {
-            "table": "role_grants",
+            "table": "user_grants",
             "name": "bundles"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_grants",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!: chrono::DateTime<chrono::Utc>",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_grants",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at!: chrono::DateTime<chrono::Utc>",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "user_grants",
+            "name": "updated_at"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "UuidArray"
+      ]
     },
     "nullable": [
       false,
       false,
       false,
+      false,
+      true,
+      false,
       false
     ]
   },
-  "hash": "0f9fb0ecbe92202a867ca41fda8d01c4ec77781224e99a1e9e83ada82989cb80"
+  "hash": "8764f1336399f168882bb6f3e127f78f120cca9669a73dfd3ed541d53e8d2b88"
 }

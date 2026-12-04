@@ -31,11 +31,13 @@ when its name is reused.
 the current tenant containing `catalogName`.
 
 GraphQL terminal authorization failures carry an
-`authorization::AuthorizationDenied` source with the required capability bit.
-Authorization denial messages omit the internal capability bit.
-The schema's `AuthorizationErrors` extension expands it into bundle suggestions
-and `FORBIDDEN` error extensions. Custom resolver checks can emit this error
-without using `verify_authorization`; snapshot retries remain `ApiError::AuthZRetry`.
+`authorization::AuthorizationDenied` source with the required capability bits.
+Authorization denial messages omit the internal capability bits.
+The schema's `AuthorizationErrors` extension expands them into bundle suggestions
+and `FORBIDDEN` error extensions. Custom resolver checks reach this error through
+`authorization::authorization_outcome`; snapshot retries remain `ApiError::AuthZRetry`.
+`createPublication` and `createDiscover` delegate checks to `publications::submit`
+and `discovers::create`, and report the bits of the whole operation on a denial.
 Resolvers that hide resource existence replace the denial before response formatting.
 
 `discovers::create` queues discovery with the capture's `autoDiscover.addNewBindings`
@@ -48,11 +50,25 @@ before applying runtime defaults. A null hash preserves PostgREST publication
 behavior.
 
 `server/public/token_exchange.rs` handles refresh-token exchange and restricted
-access-token minting. `mint_restricted_token` requires an unrestricted token.
-Authorization applies the minted capability and prefix masks through
-`ControlClaims::subject` and `tables::UserGrant`. PostgREST doesn't respect the
+access-token minting. `mint_restricted_token` requires an unrestricted token,
+and refuses masks that a verifier would reject. It takes parsed bundles, and
+writes their names into the claims. The `Envelope` extractor parses
+a bearer's masks once, through `ControlClaims::parse_subject`, and rejects the
+token if they don't parse. Handlers authorize the parsed `Envelope::subject`
+through the `Snapshot` (`is_user_authorized`, `user_capability_bits_at`,
+`user_reachable_prefixes`), which walks its grants. PostgREST doesn't respect the
 access restrictions, so restricted tokens use a nonexistent Postgres role to
 prevent PostgREST from accepting the token at all.
+
+`server/authorize_user_{collection,prefix,task}.rs` issue data-plane tokens
+for a requested `CapabilityBundle`. Its claim bits (`JournalRead`,
+`JournalAppend`, `SpecEdit`) pick the Gazette capabilities
+(`server::map_bundle_to_gazette`), and the caller must hold only those bits.
+APPLY also requires the full `Admin` bundle to `estuary_support/`
+(`server::evaluate_support_apply`). `server/authorize_task.rs` lets a running
+task read a collection with `JournalRead` or write it with `JournalAppend`.
+Publication (`publications::specs::spec_collection_denials`) and discover
+merges require the same bits, so a published spec may run.
 
 ## Development
 

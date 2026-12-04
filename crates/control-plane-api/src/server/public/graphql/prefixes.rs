@@ -7,38 +7,62 @@ use async_graphql::{Context, types::connection};
 pub struct PrefixRef {
     /// The prefix to which the user is authorized.
     pub prefix: models::Prefix,
-    /// The literal legacy `capability` column value of the grant(s) that
-    /// emitted this prefix (max'd if multiple grants land at the same
-    /// prefix). Reports `none` for prefixes whose authorization comes
-    /// entirely from the `bundles` column rather than the legacy column.
-    ///
-    /// Exists solely so the dashboard's read/write/admin prefix-bucket
-    /// store keeps working until it migrates to consuming `capabilities`
-    /// directly. Once that migration lands, this field and its derivation
-    /// can be deleted.
-    pub user_capability: models::Capability,
     #[graphql(skip)]
-    pub bits: models::authz::CapabilitySet,
+    pub bits: models::authz::CapabilityBits,
 }
 
 #[async_graphql::ComplexObject]
 impl PrefixRef {
-    /// Fine-grained capabilities the user has at this prefix.
-    #[graphql(deprecation = "Use capabilities instead.")]
-    async fn capability_bits(&self) -> Vec<models::authz::Capability> {
+    /// The highest legacy tier whose capability bits the user holds at this
+    /// prefix.
+    ///
+    /// Exists solely so the dashboard's read/write/admin prefix-bucket
+    /// store keeps working until it migrates to `capabilityBundles`.
+    /// Once that migration lands, this field and its derivation can be
+    /// deleted.
+    #[graphql(
+        name = "userCapability",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    async fn user_legacy_tier(&self) -> models::authz::LegacyTier {
+        models::authz::LegacyTier::tier_of(self.bits)
+    }
+
+    /// Capability bits the user holds at this prefix.
+    #[graphql(deprecation = "Use `PrefixRef.capabilityBundles` instead.")]
+    async fn capability_bits(&self) -> Vec<models::authz::CapabilityBit> {
         self.bits.iter().collect()
     }
 
-    /// Capability bundles that cover the user's capability bits at this prefix.
-    async fn capabilities(&self) -> Vec<models::authz::CapabilityBundle> {
+    /// Capability bundles whose bits the user holds at this prefix.
+    async fn capability_bundles(&self) -> Vec<models::authz::CapabilityBundle> {
+        models::authz::bundles_covering(self.bits).collect()
+    }
+
+    /// Capability bundles whose bits the user holds at this prefix.
+    #[graphql(
+        name = "capabilities",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    async fn deprecated_capabilities(&self) -> Vec<models::authz::CapabilityBundle> {
         models::authz::bundles_covering(self.bits).collect()
     }
 }
 
 #[derive(Debug, Clone, async_graphql::InputObject)]
 pub struct PrefixesBy {
-    /// Filter returned prefixes by user capability.
-    pub min_capability: models::Capability,
+    /// Returns only prefixes where the user holds the capability bits of
+    /// every listed bundle.
+    #[graphql(default)]
+    pub capability_bundles: Vec<models::authz::CapabilityBundle>,
+    /// Returns only prefixes where the user holds the capability bits of this
+    /// legacy tier.
+    #[graphql(
+        name = "minCapability",
+        default_with = "models::authz::LegacyTier::None",
+        deprecation = "Use `PrefixesBy.capabilityBundles` instead."
+    )]
+    pub min_legacy_tier: models::authz::LegacyTier,
 }
 
 /// Optional filter for the `prefixes` query. A filter only narrows the
@@ -67,7 +91,7 @@ impl PrefixesQuery {
     pub async fn prefixes(
         &self,
         ctx: &Context<'_>,
-        by: PrefixesBy,
+        by: Option<PrefixesBy>,
         filter: Option<PrefixesFilter>,
         after: Option<String>,
         first: Option<i32>,
@@ -81,16 +105,20 @@ impl PrefixesQuery {
 
         connection::query(after, None, first, None, |after, _, first, _| async move {
             let snapshot = env.snapshot();
-            let subject = env.claims()?.subject();
+            let subject = env.subject()?;
 
-            let min_bits: models::authz::CapabilitySet = by.min_capability.into();
+            let min_bits = by
+                .map(|by| {
+                    by.capability_bundles
+                        .iter()
+                        .fold(by.min_legacy_tier.bits(), |bits, bundle| {
+                            bits | bundle.bits()
+                        })
+                })
+                .unwrap_or_default();
             let under = starts_with.as_deref().unwrap_or_default();
 
-            let reachable = tables::UserGrant::reachable_prefixes(
-                &snapshot.role_grants,
-                &snapshot.user_grants,
-                &subject,
-            );
+            let reachable = snapshot.user_reachable_prefixes(subject);
             // Cursor pagination: BTreeMap::range jumps directly to the
             // first key strictly greater than the previous page's last
             // prefix (or to `startsWith`, if later), rather than iterating
@@ -107,10 +135,9 @@ impl PrefixesQuery {
                     r#in.as_ref()
                         .is_none_or(|exact| exact.iter().any(|e| e == *prefix))
                 })
-                .filter(|(_, (bits, _))| bits.is_superset(min_bits))
-                .map(|(prefix, (bits, legacy))| PrefixRef {
+                .filter(|(_, bits)| bits.is_superset(min_bits))
+                .map(|(prefix, bits)| PrefixRef {
                     prefix: models::Prefix::new(*prefix),
-                    user_capability: *legacy,
                     bits: *bits,
                 })
                 .collect();
@@ -141,12 +168,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_prefix_capability_bundles() {
-        let bits = models::authz::CapabilityBundle::Editor.capabilities()
-            & models::authz::CapabilityBundle::Viewer.capabilities();
+        let bits = models::authz::CapabilityBundle::Editor.bits()
+            & models::authz::CapabilityBundle::Viewer.bits();
         let schema = async_graphql::Schema::build(
             super::PrefixRef {
                 prefix: models::Prefix::new("acmeCo/"),
-                user_capability: models::Capability::None,
                 bits,
             },
             async_graphql::EmptyMutation,
@@ -194,11 +220,10 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        prefixes(by: { minCapability: read }) {
+                        prefixes(by: { capabilityBundles: [Writer] }) {
                             edges {
                                 node {
                                     prefix
-                                    userCapability
                                 }
                             }
                         }
@@ -217,20 +242,12 @@ mod tests {
               "edges": [
                 {
                   "node": {
-                    "prefix": "aliceCo/",
-                    "userCapability": "admin"
+                    "prefix": "aliceCo/"
                   }
                 },
                 {
                   "node": {
-                    "prefix": "aliceCo/data/",
-                    "userCapability": "write"
-                  }
-                },
-                {
-                  "node": {
-                    "prefix": "ops/dp/public/",
-                    "userCapability": "read"
+                    "prefix": "aliceCo/data/"
                   }
                 }
               ]
@@ -249,13 +266,13 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        exact: prefixes(by: { minCapability: read }, filter: { prefix: { in: ["aliceCo/data/", "bobCo/"] } }) {
+                        exact: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { in: ["aliceCo/data/", "bobCo/"] } }) {
                             edges { node { prefix } }
                         }
-                        paged: prefixes(by: { minCapability: read }, filter: { prefix: { startsWith: "aliceCo/" } }, after: "aliceCo/") {
+                        paged: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { startsWith: "aliceCo/" } }, after: "aliceCo/") {
                             edges { node { prefix } }
                         }
-                        subtree: prefixes(by: { minCapability: read }, filter: { prefix: { startsWith: "ops/dp/public/" } }) {
+                        subtree: prefixes(by: { capabilityBundles: [Viewer] }, filter: { prefix: { startsWith: "ops/dp/public/" } }) {
                             edges { node { prefix } }
                         }
                     }
@@ -305,7 +322,7 @@ mod tests {
                 &serde_json::json!({
                     "query": r#"
                     query {
-                        prefixes(by: { minCapability: read }) {
+                        prefixes(by: { capabilityBundles: [Viewer] }) {
                             edges {
                                 node {
                                     prefix

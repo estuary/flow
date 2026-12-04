@@ -84,17 +84,16 @@ impl LegalTermsQuery {
         };
 
         let env = ctx.data::<crate::Envelope>()?;
-        let capability = models::authz::Capability::CatalogRead;
+        let required = models::authz::CapabilityBit::CatalogRead;
         let prefixes = super::authorized_prefixes::authorized_prefixes(
-            &env.snapshot().role_grants,
-            &env.snapshot().user_grants,
-            &env.claims()?.subject(),
-            capability,
+            env.snapshot(),
+            env.subject()?,
+            required,
             Some(&tenant),
         );
         if prefixes.is_empty() {
             // Refresh stale permissions before reporting a terminal denial.
-            super::verify_authorization(env, &tenant, capability).await?;
+            super::verify_authorization(env, [&tenant], required).await?;
         }
 
         Ok(check_consent(&env.pg_pool, &tenant, r#type, version).await?)
@@ -152,14 +151,14 @@ impl LegalTermsMutation {
             ));
         }
         // Legal consent must come from the user's direct grants, not inherited admin roles.
-        // TODO: Use standard authorization checks once the legacy admin bundle is split up.
-        let capability = models::authz::Capability::ManageLegal;
+        // TODO: Use standard authorization checks once the `Admin` bundle is split up.
+        let required = models::authz::CapabilityBit::ManageLegal;
         let authorized = tables::UserGrant::is_authorized(
             &[],
             &env.snapshot().user_grants,
-            &claims.subject(),
+            env.subject()?,
             tenant.as_str(),
-            capability,
+            required,
         );
         let outcome = if authorized {
             Ok((None, ()))
@@ -168,18 +167,7 @@ impl LegalTermsMutation {
                 "Accepting legal terms requires a direct user grant on the tenant",
             ))
         };
-        if let Err(error) = env.authorization_outcome(outcome).await {
-            if matches!(&error, crate::ApiError::Status(status) if status.code() == tonic::Code::PermissionDenied)
-            {
-                return Err(async_graphql::Error::new_with_source(
-                    super::authorization::AuthorizationDenied {
-                        capability,
-                        message: async_graphql::Error::from(error).message,
-                    },
-                ));
-            }
-            return Err(error.into());
-        }
+        () = super::authorization::authorization_outcome(env, outcome, required.into()).await?;
         if crate::server::is_service_account(&env.pg_pool, claims.sub).await? {
             return Err(async_graphql::Error::new(
                 "Service accounts cannot accept legal terms",
@@ -400,7 +388,7 @@ mod test {
             &grants.user_grants,
             &models::authz::Subject::unrestricted(user),
             "otherCo/",
-            models::authz::Capability::ManageLegal,
+            models::authz::CapabilityBit::ManageLegal,
         ));
         let server = crate::test_server::TestServer::start(pool.clone(), snapshot).await;
         let token = server.make_access_token(user, None);
@@ -414,7 +402,7 @@ mod test {
             "query": "mutation($id: Id!) { legalAccept(tenant: \"otherCo/\", termsId: $id) { id } }",
             "variables": {"id": terms_id.to_string()},
         }), Some(&token)).await;
-        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""PermissionDenied: Accepting legal terms requires a direct user grant on the tenant. Requires capabilities: admin""#);
+        insta::assert_json_snapshot!(response["errors"][0]["message"], @r#""PermissionDenied: Accepting legal terms requires a direct user grant on the tenant. Retry with one of: Admin""#);
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM internal.tenant_consent WHERE tenant_name = 'otherCo/'",
         )
@@ -448,7 +436,7 @@ mod test {
             .await
             .unwrap();
         let admin_mask =
-            server.make_restricted_access_token(user, None, Some(vec!["admin".to_string()]), None);
+            server.make_restricted_access_token(user, None, Some(vec!["Admin".to_string()]), None);
         let prefix_mask = server.make_restricted_access_token(
             user,
             None,
@@ -560,7 +548,7 @@ mod test {
             (None, Some(vec!["nestedCo/data/sub/".to_string()])),
             (None, Some(vec!["nestedCo/other/".to_string()])),
             (None, Some(vec!["otherCo/".to_string()])),
-            (Some(vec!["billing".to_string()]), None),
+            (Some(vec!["Billing".to_string()]), None),
         ] {
             let token =
                 server.make_restricted_access_token(user, None, capability_mask, prefix_mask);

@@ -17,16 +17,28 @@ pub struct ServiceAccount {
 #[derive(Debug, Clone, async_graphql::InputObject)]
 pub struct UserGrantInput {
     pub prefix: models::Prefix,
-    pub capability: models::Capability,
+    // TODO: add `capabilityBundles` and deprecate `capability`, as for
+    // `addServiceAccountGrant`.
+    #[graphql(name = "capability")]
+    pub legacy_tier: models::authz::LegacyTier,
 }
 
 /// A user_grant held by a service account: the prefix it may act on and the
-/// capability it holds there. An account's access is the union of its grants,
-/// which may span multiple prefixes independent of its catalog_name anchor.
+/// capability bundles it holds there. An account's access is the union of its
+/// grants, which may span multiple prefixes independent of its catalog_name
+/// anchor.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
 pub struct UserGrant {
     pub prefix: models::Prefix,
-    pub capability: models::Capability,
+    /// The legacy tier of the grant. It omits the grant's other bundles.
+    #[graphql(
+        name = "capability",
+        deprecation = "Use `UserGrant.capabilityBundles` instead."
+    )]
+    pub legacy_tier: models::authz::LegacyTier,
+    /// Capability bundles the grant conveys: the equivalent bundle of its
+    /// legacy tier, and its other bundles.
+    pub capability_bundles: Vec<models::authz::CapabilityBundle>,
     pub detail: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -89,8 +101,8 @@ impl ServiceAccountsQuery {
         }
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::QueryServiceAccounts,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::QueryServiceAccounts,
         )
         .await?;
 
@@ -123,10 +135,9 @@ impl ServiceAccountsQuery {
         // Service accounts are visible to callers holding QueryServiceAccounts
         // on a prefix covering the account's catalog_name.
         let user_accessible_prefixes = super::authorized_prefixes::authorized_prefixes(
-            &snapshot.role_grants,
-            &snapshot.user_grants,
-            &env.claims()?.subject(),
-            models::authz::Capability::QueryServiceAccounts,
+            snapshot,
+            env.subject()?,
+            models::authz::CapabilityBit::QueryServiceAccounts,
             None,
         );
 
@@ -255,8 +266,8 @@ impl ServiceAccountsMutation {
         // narrower than full Admin.
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateServiceAccount,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateServiceAccount,
         )
         .await?;
 
@@ -269,24 +280,24 @@ impl ServiceAccountsMutation {
             }
             // `none` confers no access until bundles are wired, so reject it
             // rather than mint a no-op grant.
-            if grant.capability == models::Capability::None {
+            if grant.legacy_tier == models::authz::LegacyTier::None {
                 return Err(async_graphql::Error::new(
                     "grant capability must be one of: read, write, admin",
                 ));
             }
         }
 
-        // Granting the account access to a prefix requires CreateGrant on that
-        // prefix — the anti-escalation guard, distinct from managing the
-        // account: a caller can't hand a service account reach they couldn't
-        // grant anyone. (Human-user grant creation still lives in PostgREST;
-        // when it migrates to GraphQL it should gate on this same CreateGrant
-        // capability.)
+        // Granting the account access to a prefix is grant creation, so it
+        // requires CreateGrant on that prefix. Managing the account doesn't
+        // suffice. A caller can't give a service account access at a prefix
+        // where they couldn't grant anyone. (Human-user grant creation still
+        // lives in PostgREST; when it migrates to GraphQL it should gate on
+        // this same bit.)
         for grant in &grants {
             super::verify_authorization(
                 env,
-                grant.prefix.as_str(),
-                models::authz::Capability::CreateGrant,
+                [grant.prefix.as_str()],
+                models::authz::CapabilityBit::CreateGrant,
             )
             .await?;
         }
@@ -344,7 +355,7 @@ impl ServiceAccountsMutation {
             crate::grants::overwrite_user_grant(
                 sa_user_id,
                 grant.prefix.as_str(),
-                grant.capability,
+                grant.legacy_tier,
                 Some("service account grant".to_string()),
                 &mut txn,
             )
@@ -370,13 +381,13 @@ impl ServiceAccountsMutation {
 
     /// Add a user_grant to a service account.
     ///
-    /// The caller must have CreateGrant on BOTH the account's catalog name and
-    /// the granted prefix. Adding a grant is grant creation, so the account
-    /// anchor gates on that same capability, while the per-prefix check
-    /// prevents a caller from extending an account's access beyond what they
-    /// could grant anyone. (Human-user grant creation still lives in
-    /// PostgREST; when it migrates to GraphQL it should gate on this same
-    /// CreateGrant capability.)
+    /// The caller must hold the `CreateGrant` capability bit on BOTH the
+    /// account's catalog name and the granted prefix. Adding a grant is grant
+    /// creation, so the account anchor gates on that same bit, while the
+    /// per-prefix check prevents a caller from extending an account's access
+    /// beyond what they could grant anyone. (Human-user grant creation still
+    /// lives in PostgREST; when it migrates to GraphQL it should gate on this
+    /// same bit.) `capability` is the legacy tier of the grant.
     ///
     /// The account's tenant must be paid.
     async fn add_service_account_grant(
@@ -384,15 +395,18 @@ impl ServiceAccountsMutation {
         ctx: &Context<'_>,
         catalog_name: models::Name,
         prefix: models::Prefix,
-        capability: models::Capability,
+        // TODO: add a `capabilityBundles` argument and deprecate `capability`.
+        // That needs a policy for which bundles a caller may grant, and
+        // `overwrite_user_grant` must then replace the grant's bundles too.
+        #[graphql(name = "capability")] legacy_tier: models::authz::LegacyTier,
     ) -> async_graphql::Result<ServiceAccount> {
         let env = ctx.data::<crate::Envelope>()?;
         let claims = env.claims()?;
 
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateGrant,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateGrant,
         )
         .await?;
 
@@ -404,14 +418,18 @@ impl ServiceAccountsMutation {
         }
         // `none` confers no access until bundles are wired, so reject it
         // rather than mint a no-op grant.
-        if capability == models::Capability::None {
+        if legacy_tier == models::authz::LegacyTier::None {
             return Err(async_graphql::Error::new(
                 "grant capability must be one of: read, write, admin",
             ));
         }
 
-        super::verify_authorization(env, prefix.as_str(), models::authz::Capability::CreateGrant)
-            .await?;
+        super::verify_authorization(
+            env,
+            [prefix.as_str()],
+            models::authz::CapabilityBit::CreateGrant,
+        )
+        .await?;
         super::billing::require_paid_tenant(ctx, catalog_name.as_str()).await?;
 
         let user_id = resolve_service_account(&env.pg_pool, catalog_name.as_str()).await?;
@@ -424,7 +442,7 @@ impl ServiceAccountsMutation {
         crate::grants::overwrite_user_grant(
             user_id,
             prefix.as_str(),
-            capability,
+            legacy_tier,
             Some("service account grant".to_string()),
             &mut txn,
         )
@@ -435,7 +453,7 @@ impl ServiceAccountsMutation {
             %user_id,
             %catalog_name,
             %prefix,
-            ?capability,
+            ?legacy_tier,
             %claims.sub,
             "added service account grant"
         );
@@ -446,7 +464,8 @@ impl ServiceAccountsMutation {
     /// Remove a user_grant from a service account, returning the account in its
     /// post-removal state.
     ///
-    /// The caller must have CreateServiceAccount on the catalog name. Unlike addServiceAccountGrant, no capability on the
+    /// The caller must hold the `CreateServiceAccount` capability bit on the
+    /// catalog name. Unlike addServiceAccountGrant, no capability bit on the
     /// grant's prefix is required: removal only ever narrows the account's
     /// access, so managers may remove ANY grant — including grants to
     /// prefixes they don't themselves administer.
@@ -464,8 +483,8 @@ impl ServiceAccountsMutation {
 
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateServiceAccount,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateServiceAccount,
         )
         .await?;
 
@@ -494,11 +513,12 @@ impl ServiceAccountsMutation {
     /// Remove ALL user_grants from a service account, stripping its access in
     /// one call and returning the account with `grants: []`.
     ///
-    /// The caller must manage the service account (CreateServiceAccount on its
-    /// catalog name). As with removeServiceAccountGrant, no capability on the
-    /// grants' prefixes is required: removal only narrows access, so a manager
-    /// may clear grants to prefixes they don't themselves administer. Clearing
-    /// an account that already has no grants is an idempotent no-op.
+    /// The caller must manage the service account (the `CreateServiceAccount`
+    /// capability bit on its catalog name). As with removeServiceAccountGrant,
+    /// no capability bit on the grants' prefixes is required: removal only
+    /// narrows access, so a manager may clear grants to prefixes they don't
+    /// themselves administer. Clearing an account that already has no grants
+    /// is an idempotent no-op.
     async fn remove_all_service_account_grants(
         &self,
         ctx: &Context<'_>,
@@ -509,8 +529,8 @@ impl ServiceAccountsMutation {
 
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateServiceAccount,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateServiceAccount,
         )
         .await?;
 
@@ -563,8 +583,8 @@ impl ServiceAccountsMutation {
 
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateApiKey,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateApiKey,
         )
         .await?;
         super::billing::require_paid_tenant(ctx, catalog_name.as_str()).await?;
@@ -715,8 +735,8 @@ impl ServiceAccountsMutation {
         // and denial are indistinguishable.
         super::verify_authorization(
             env,
-            &owner.catalog_name,
-            models::authz::Capability::RevokeApiKey,
+            [&owner.catalog_name],
+            models::authz::CapabilityBit::RevokeApiKey,
         )
         .await
         .map_err(hide_denial_as_not_found)?;
@@ -758,8 +778,8 @@ impl ServiceAccountsMutation {
 
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::RevokeApiKey,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::RevokeApiKey,
         )
         .await?;
 
@@ -881,7 +901,7 @@ async fn load_service_account(
 
 /// Batch-load the grants of a set of service accounts, keyed by user_id and
 /// ordered by prefix within each account. An account's reach is the union of
-/// its grants, so they're a list rather than a single capability.
+/// its grants, so they're a list rather than a single legacy tier.
 async fn load_grants_by_user(
     pg_pool: &sqlx::PgPool,
     user_ids: &[uuid::Uuid],
@@ -897,7 +917,8 @@ async fn load_grants_by_user(
         SELECT
             g.user_id,
             g.object_role AS "prefix!: models::Prefix",
-            g.capability AS "capability!: models::Capability",
+            g.capability AS "legacy_tier!: models::authz::LegacyTier",
+            g.bundles AS "bundles!: Vec<models::authz::CapabilityBundle>",
             g.detail,
             g.created_at AS "created_at!: chrono::DateTime<chrono::Utc>",
             g.updated_at AS "updated_at!: chrono::DateTime<chrono::Utc>"
@@ -911,9 +932,16 @@ async fn load_grants_by_user(
     .await?;
 
     for gr in rows {
+        let mut capability_bundles: Vec<_> = gr.legacy_tier.bundle().into_iter().collect();
+        for bundle in gr.bundles {
+            if !capability_bundles.contains(&bundle) {
+                capability_bundles.push(bundle);
+            }
+        }
         by_user.entry(gr.user_id).or_default().push(UserGrant {
             prefix: gr.prefix,
-            capability: gr.capability,
+            legacy_tier: gr.legacy_tier,
+            capability_bundles,
             detail: gr.detail,
             created_at: gr.created_at,
             updated_at: gr.updated_at,
@@ -1217,7 +1245,7 @@ mod test {
 
         // capability `none` confers no access until bundles are wired, so it is
         // rejected rather than minting a no-op grant.
-        let none_capability: serde_json::Value = server
+        let none_tier: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
                     "query": r#"
@@ -1232,11 +1260,11 @@ mod test {
             )
             .await;
         assert!(
-            none_capability["errors"][0]["message"]
+            none_tier["errors"][0]["message"]
                 .as_str()
                 .unwrap_or_default()
                 .contains("capability must be one of"),
-            "Capability::None should be rejected: {none_capability}"
+            "legacy tier `none` should be rejected: {none_tier}"
         );
 
         // Every requested grant is independently authorized: alice admins
@@ -1267,7 +1295,7 @@ mod test {
         // Even masks that retain CreateApiKey or cover the account cannot
         // mint an unrestricted credential.
         for (capability_mask, prefix_mask) in [
-            (Some(vec!["admin".to_string()]), None),
+            (Some(vec!["Admin".to_string()]), None),
             (None, Some(vec!["aliceCo/".to_string()])),
         ] {
             let scoped_token = server.make_restricted_access_token(
@@ -1456,6 +1484,15 @@ mod test {
         .await
         .unwrap();
 
+        // A grant may hold bundles beyond its legacy tier.
+        sqlx::query(
+            "UPDATE user_grants SET bundles = ARRAY['create_sandbox']::capability_bundle[]
+             WHERE object_role = 'aliceCo/data/' AND detail = 'service account grant'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         // === List service accounts ===
         let list: serde_json::Value = server
             .graphql(
@@ -1468,7 +1505,7 @@ mod test {
                                     catalogName
                                     createdByEmail
                                     lastUsedAt
-                                    grants { prefix capability detail }
+                                    grants { prefix capability capabilityBundles detail }
                                     apiKeys {
                                         id
                                         detail
@@ -1527,6 +1564,10 @@ mod test {
         assert_eq!(listed_grants[0]["detail"], "service account grant");
         assert_eq!(listed_grants[1]["prefix"], "aliceCo/data/");
         assert_eq!(listed_grants[1]["capability"], "read");
+        assert_eq!(
+            listed_grants[1]["capabilityBundles"],
+            serde_json::json!(["Viewer", "CreateSandbox"]),
+        );
 
         // Bob sees no service accounts.
         let bob_list: serde_json::Value = server
@@ -1871,8 +1912,8 @@ mod test {
         );
         // The grant is overwritten in place: capability lowered to read, with
         // no additional row.
-        let ops_capability = sqlx::query_scalar!(
-            r#"SELECT capability AS "capability!: models::Capability"
+        let ops_legacy_tier = sqlx::query_scalar!(
+            r#"SELECT capability AS "capability!: models::authz::LegacyTier"
                FROM public.user_grants WHERE user_id = $1 AND object_role = 'aliceCo/ops/'"#,
             uuid::Uuid::parse_str(&sa_user_id).unwrap(),
         )
@@ -1880,8 +1921,8 @@ mod test {
         .await
         .unwrap();
         assert_eq!(
-            ops_capability,
-            models::Capability::Read,
+            ops_legacy_tier,
+            models::authz::LegacyTier::Read,
             "the grant should be overwritten to the requested lower capability"
         );
         assert_eq!(grant_count(&pool, &sa_user_id).await, 3);

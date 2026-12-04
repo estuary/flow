@@ -67,10 +67,9 @@ impl SecretsQuery {
         let snapshot = env.snapshot();
         let (view_prefixes, name_starts_with, name_in) =
             super::authorized_prefixes::filtered_authorized_prefixes(
-                &snapshot.role_grants,
-                &snapshot.user_grants,
-                &env.claims()?.subject(),
-                models::authz::Capability::ViewSecret,
+                snapshot,
+                env.subject()?,
+                models::authz::CapabilityBit::ViewSecret,
                 filter.and_then(|f| f.catalog_name),
                 "filter.catalogName",
             )?;
@@ -176,8 +175,8 @@ impl SecretsMutation {
         }
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::EditSecret,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::EditSecret,
         )
         .await?;
 
@@ -268,7 +267,8 @@ impl SecretsMutation {
             ));
         }
 
-        super::verify_authorization(env, target, models::authz::Capability::EditSecret).await?;
+        super::verify_authorization(env, [target], models::authz::CapabilityBit::EditSecret)
+            .await?;
 
         // Two statements rather than one branching on a parameter, so each is a
         // shape the planner can index: the primary key for a name, and

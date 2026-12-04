@@ -108,44 +108,42 @@ pub(crate) async fn wake_tenant_controller(
     Ok(res.rows_affected() > 0u64)
 }
 
-/// Evaluate whether the user identified by `claims` is authorized to access all
-/// of the enumerated `prefixes_or_names` with at least `min_capability`.
+/// Evaluate whether `subject` holds the `required` capability bits to all of
+/// the enumerated `prefixes_or_names`. `user_email` names the subject in a
+/// denial.
 /// Return a policy_result shape which fits Envelope::authorization_outcome.
 ///
-/// `min_capability` accepts any value that converts into a `CapabilitySet`:
-/// legacy `models::Capability` (mapped via `bits_for_legacy`), a single
-/// `models::authz::Capability` bit, or an explicit `CapabilitySet`.
-pub fn evaluate_names_authorization<'r, Iter, S, C>(
+/// `required` accepts any value that converts into a `CapabilityBits`:
+/// a `models::authz::CapabilityBundle`, a single `models::authz::CapabilityBit`
+/// bit, or an explicit `CapabilityBits`.
+pub fn evaluate_names_authorization<S>(
     snapshot: &Snapshot,
-    claims: &crate::ControlClaims,
-    min_capability: C,
-    prefixes_or_names: Iter,
+    subject: &models::authz::Subject,
+    user_email: Option<&str>,
+    required: impl Into<models::authz::CapabilityBits>,
+    prefixes_or_names: impl IntoIterator<Item = S>,
 ) -> AuthZResult<()>
 where
-    Iter: IntoIterator<Item = S>,
     S: AsRef<str> + std::fmt::Display,
-    C: Into<models::authz::CapabilitySet> + Copy,
 {
-    let subject = claims.subject();
-    let models::authorizations::ControlClaims {
-        email: user_email, ..
-    } = claims;
-    let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
+    let required = required.into();
+    let user = credential_user(user_email);
 
     for prefix_or_name in prefixes_or_names.into_iter() {
-        if !tables::UserGrant::is_authorized(
-            &snapshot.role_grants,
-            &snapshot.user_grants,
-            &subject,
-            prefix_or_name.as_ref(),
-            min_capability,
-        ) {
+        if !snapshot.is_user_authorized(subject, prefix_or_name.as_ref(), required) {
             return Err(tonic::Status::permission_denied(format!(
-                "{user_email} is not authorized to access prefix or name '{prefix_or_name}'",
+                "the presented credential{user} lacks the capability bits required for this operation against '{prefix_or_name}'",
             )));
         }
     }
     Ok((None, ()))
+}
+
+/// Names the user of a presented credential within a denial.
+fn credential_user(user_email: Option<&str>) -> String {
+    user_email
+        .map(|email| format!(" (user: {email})"))
+        .unwrap_or_default()
 }
 
 /// Build the agent's API router.
@@ -376,26 +374,97 @@ fn ops_suffix(task: &snapshot::SnapshotTask) -> String {
     )
 }
 
-const fn map_capability_to_gazette(capability: models::Capability) -> u32 {
-    match capability {
-        models::Capability::None => {
-            panic!("gazette capability mapping requires Read, Write, or Admin")
-        }
-        models::Capability::Read => {
-            proto_gazette::capability::LIST | proto_gazette::capability::READ
-        }
-        models::Capability::Write => {
-            proto_gazette::capability::LIST
-                | proto_gazette::capability::READ
-                | proto_gazette::capability::APPEND
-        }
-        models::Capability::Admin => {
-            proto_gazette::capability::LIST
-                | proto_gazette::capability::READ
-                | proto_gazette::capability::APPEND
-                | proto_gazette::capability::APPLY
+/// Maps a user's requested bundle to its claim bits, and to the Gazette
+/// capabilities those bits convey:
+///
+/// * `JournalRead` conveys LIST and READ.
+/// * `JournalAppend` conveys APPEND.
+/// * `SpecEdit` conveys APPLY.
+///
+/// Other bits of the bundle convey nothing, and are not claim bits.
+fn map_bundle_to_gazette(
+    bundle: models::authz::CapabilityBundle,
+) -> (models::authz::CapabilityBits, u32) {
+    use models::authz::CapabilityBit::{JournalAppend, JournalRead, SpecEdit};
+    use proto_gazette::capability::{APPEND, APPLY, LIST, READ};
+
+    let mut claim_bits = models::authz::CapabilityBits::empty();
+    let mut cap = 0;
+
+    for (bit, gazette) in [
+        (JournalRead, LIST | READ),
+        (JournalAppend, APPEND),
+        (SpecEdit, APPLY),
+    ] {
+        if bundle.bits().contains(bit) {
+            claim_bits |= bit;
+            cap |= gazette;
         }
     }
+    (claim_bits, cap)
+}
+
+/// Authorizes a user's request for `bundle` to `object_role_or_name`, and
+/// returns the request's claim bits and their Gazette capabilities
+/// (`map_bundle_to_gazette`). The user must hold the claim bits to the object,
+/// and only the claim bits: other bits of the bundle authorize nothing here.
+fn evaluate_user_claims(
+    snapshot: &Snapshot,
+    subject: &models::authz::Subject,
+    user_email: Option<&str>,
+    object_role_or_name: &str,
+    bundle: models::authz::CapabilityBundle,
+) -> tonic::Result<(models::authz::CapabilityBits, u32)> {
+    let (claim_bits, cap) = map_bundle_to_gazette(bundle);
+
+    if claim_bits.is_empty() {
+        return Err(tonic::Status::invalid_argument(format!(
+            "the {bundle} capability bundle conveys no journal or shard capability bits",
+        )));
+    }
+    if !snapshot.is_user_authorized(subject, object_role_or_name, claim_bits) {
+        return Err(tonic::Status::permission_denied(format!(
+            "the presented credential{} lacks the journal and shard capability bits of the {bundle} capability bundle against '{object_role_or_name}'",
+            credential_user(user_email),
+        )));
+    }
+    Ok((claim_bits, cap))
+}
+
+/// Requires the full `Admin` bundle to `estuary_support/` of a user whose
+/// claim bits include `SpecEdit`, and who would be issued APPLY.
+///
+/// This check is separate from `evaluate_user_claims`. There, `SpecEdit` to
+/// the object says the user may change its specs. Here, changing them directly
+/// on the data plane is restricted to support staff. Applying JournalSpecs and
+/// ShardSpecs directly bypasses the control plane's validation. It's not opened
+/// to users until we well understand what a user could do with it to themselves
+/// or to the platform.
+///
+/// It requires the full `Admin` bundle on purpose. A token narrowed by a
+/// capability mask then cannot obtain APPLY, unless its mask is `Admin` itself.
+fn evaluate_support_apply(
+    snapshot: &Snapshot,
+    subject: &models::authz::Subject,
+    user_email: Option<&str>,
+    object_role_or_name: &str,
+    bundle: models::authz::CapabilityBundle,
+    claim_bits: models::authz::CapabilityBits,
+) -> tonic::Result<()> {
+    if !claim_bits.contains(models::authz::CapabilityBit::SpecEdit) {
+        return Ok(());
+    }
+    if !snapshot.is_user_authorized(
+        subject,
+        "estuary_support/",
+        models::authz::CapabilityBundle::Admin,
+    ) {
+        return Err(tonic::Status::permission_denied(format!(
+            "the presented credential{} requests APPLY to '{object_role_or_name}' through the {bundle} capability bundle, and APPLY requires the Admin capability bundle on 'estuary_support/'",
+            credential_user(user_email),
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -403,27 +472,16 @@ mod tests {
     use super::*;
     use crate::test_server::snapshot_of_grants;
 
-    fn claims(user_id: uuid::Uuid) -> crate::ControlClaims {
-        models::authorizations::ControlClaims {
-            iat: 0,
-            exp: u64::MAX,
-            sub: user_id,
-            role: "authenticated".to_string(),
-            aud: "authenticated".to_string(),
-            email: Some("user@example.test".to_string()),
-            capability_mask: None,
-            prefix_mask: None,
-        }
-    }
-
     /// The `ops/` admin gate of the /admin/* endpoints, expressed as
     /// evaluate_names_authorization over the Snapshot's grant walk.
     #[test]
     fn test_evaluate_ops_admin_gate() {
-        use models::Capability::{Admin, Read};
+        use models::authz::CapabilityBundle::{Admin, Viewer};
         let user = uuid::Uuid::from_bytes([0x11; 16]);
+        let subject = models::authz::Subject::unrestricted(user);
+        let email = Some("user@example.test");
         let evaluate = |snapshot: &Snapshot| {
-            evaluate_names_authorization(snapshot, &claims(user), Admin, ["ops/"])
+            evaluate_names_authorization(snapshot, &subject, email, Admin, ["ops/"])
         };
 
         // A direct admin grant to `ops/` is authorized.
@@ -436,21 +494,22 @@ mod tests {
         assert_eq!(status.code(), tonic::Code::PermissionDenied);
         assert_eq!(
             status.message(),
-            "user@example.test is not authorized to access prefix or name 'ops/'"
+            "the presented credential (user: user@example.test) lacks the capability bits required for this operation against 'ops/'"
         );
 
         // Capability bits stay internal even when the caller checks one directly.
         let bit_denial = evaluate_names_authorization(
             &snapshot,
-            &claims(user),
-            models::authz::Capability::EditBilling,
+            &subject,
+            email,
+            models::authz::CapabilityBit::EditBilling,
             ["ops/"],
         )
         .unwrap_err();
         assert_eq!(bit_denial.message(), status.message());
 
-        // A read grant to `ops/` is not admin.
-        let snapshot = snapshot_of_grants(&[(user, "ops/", Read)], &[]);
+        // A Viewer grant to `ops/` is not admin.
+        let snapshot = snapshot_of_grants(&[(user, "ops/", Viewer)], &[]);
         assert!(evaluate(&snapshot).is_err());
     }
 }

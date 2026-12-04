@@ -34,10 +34,14 @@ pub async fn update_l2_reporting(
 ) -> Result<axum::Json<Response>, crate::ApiError> {
     let claims = env.claims()?;
 
+    // TODO: no capability bit means "may manage platform reporting", so this
+    // requires the `Admin` bundle on `ops/`. Such a bit would authorize
+    // publishing the L2 reporting derivations.
     let policy_result = super::evaluate_names_authorization(
         env.snapshot(),
-        claims,
-        models::Capability::Admin,
+        env.subject()?,
+        claims.email.as_deref(),
+        models::authz::CapabilityBundle::Admin,
         ["ops/"],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;
@@ -335,7 +339,7 @@ export class Derivation extends Types.IDerivation {"#
 
     let logs_token = uuid::Uuid::new_v4();
     let publication = DraftPublication {
-        subject: claims.subject(),
+        subject: env.subject()?.clone(),
         logs_token,
         draft,
         dry_run,
@@ -448,7 +452,7 @@ mod test {
 
         let text = response.text().await.unwrap();
         assert!(
-            text.contains("alice@example.com is not authorized to access prefix or name 'ops/'"),
+            text.contains("the presented credential (user: alice@example.com) lacks the capability bits required for this operation against 'ops/'"),
             "unexpected denial body: {text}"
         );
     }

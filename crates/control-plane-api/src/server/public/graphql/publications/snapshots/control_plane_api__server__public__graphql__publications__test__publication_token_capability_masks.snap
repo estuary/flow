@@ -5,7 +5,7 @@ expression: outcomes
 [
   {
     "case": "viewer mask",
-    "error": "PermissionDenied: User is not authorized to create or change 'aliceCo/data/new'",
+    "error": "PermissionDenied: the presented credential lacks the capability bits required to create or change 'aliceCo/data/new'. Retry with one of: Editor, Admin",
     "status": null
   },
   {
@@ -15,7 +15,7 @@ expression: outcomes
   },
   {
     "case": "scoped to aliceCo/in/",
-    "error": "PermissionDenied: User is not authorized to create or change 'aliceCo/data/new'",
+    "error": "PermissionDenied: the presented credential lacks the capability bits required to create or change 'aliceCo/data/new'. Retry with one of: Editor, Admin",
     "status": null
   },
   {
@@ -30,7 +30,7 @@ expression: outcomes
   },
   {
     "case": "scoped to aliceCo/out/ and aliceCo/data/, reads aliceCo/other/",
-    "error": "PermissionDenied: User is not authorized to read 'aliceCo/other/foo'",
+    "error": "PermissionDenied: the presented credential lacks the capability bits required to read 'aliceCo/other/foo'. Retry with one of: Editor, Admin",
     "status": null
   },
   {

@@ -16,8 +16,9 @@ pub async fn handle_get_metrics(
 
     let policy_result = crate::evaluate_names_authorization(
         env.snapshot(),
-        env.claims()?,
-        models::Capability::Read,
+        env.subject()?,
+        env.claims()?.email.as_deref(),
+        models::authz::CapabilityBit::CatalogRead,
         [&prefix],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;

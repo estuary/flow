@@ -30,9 +30,12 @@ impl AlertSubscriptionsQuery {
     ) -> async_graphql::Result<Vec<AlertSubscription>> {
         let env = ctx.data::<crate::Envelope>()?;
 
-        let _ =
-            super::verify_authorization(env, &by.prefix, models::authz::Capability::ManageAlerts)
-                .await?;
+        super::verify_authorization(
+            env,
+            [&by.prefix],
+            models::authz::CapabilityBit::ManageAlerts,
+        )
+        .await?;
 
         let mut conn = env.pg_pool.acquire().await?;
         let alerts = fetch_alert_subscriptions_prefixed_by(&by.prefix, &mut conn).await?;
@@ -57,7 +60,7 @@ impl AlertSubscriptionsMutation {
     ) -> async_graphql::Result<AlertSubscription> {
         let env = ctx.data::<crate::Envelope>()?;
 
-        let _ = super::verify_authorization(env, &prefix, models::authz::Capability::ManageAlerts)
+        super::verify_authorization(env, [&prefix], models::authz::CapabilityBit::ManageAlerts)
             .await?;
 
         // Validate the email address. Note that we _don't_ support mailbox
@@ -115,7 +118,7 @@ impl AlertSubscriptionsMutation {
     ) -> async_graphql::Result<AlertSubscription> {
         let env = ctx.data::<crate::Envelope>()?;
 
-        let _ = super::verify_authorization(env, &prefix, models::authz::Capability::ManageAlerts)
+        super::verify_authorization(env, [&prefix], models::authz::CapabilityBit::ManageAlerts)
             .await?;
         if alert_types.is_none() && detail.is_none() {
             return Err(async_graphql::Error::new(
@@ -165,7 +168,7 @@ impl AlertSubscriptionsMutation {
     ) -> async_graphql::Result<AlertSubscription> {
         let env = ctx.data::<crate::Envelope>()?;
 
-        let _ = super::verify_authorization(env, &prefix, models::authz::Capability::ManageAlerts)
+        super::verify_authorization(env, [&prefix], models::authz::CapabilityBit::ManageAlerts)
             .await?;
 
         let Some(existing) =
@@ -587,12 +590,8 @@ mod test {
               "extensions": {
                 "code": "FORBIDDEN",
                 "requiredBundleOptions": [
-                  [
-                    "team_admin"
-                  ],
-                  [
-                    "admin"
-                  ]
+                  "TeamAdmin",
+                  "Admin"
                 ]
               },
               "locations": [
@@ -601,7 +600,7 @@ mod test {
                   "line": 2
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Requires capabilities: team_admin or admin",
+              "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "alertSubscriptions"
               ]
@@ -634,12 +633,8 @@ mod test {
               "extensions": {
                 "code": "FORBIDDEN",
                 "requiredBundleOptions": [
-                  [
-                    "team_admin"
-                  ],
-                  [
-                    "admin"
-                  ]
+                  "TeamAdmin",
+                  "Admin"
                 ]
               },
               "locations": [
@@ -648,7 +643,7 @@ mod test {
                   "line": 3
                 }
               ],
-              "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceAtAll/'. Requires capabilities: team_admin or admin",
+              "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceAtAll/'. Retry with one of: TeamAdmin, Admin",
               "path": [
                 "createAlertSubscription"
               ]

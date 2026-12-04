@@ -6,13 +6,20 @@ expression: response
   "data": null,
   "errors": [
     {
+      "extensions": {
+        "code": "FORBIDDEN",
+        "requiredBundleOptions": [
+          "TeamAdmin",
+          "Admin"
+        ]
+      },
       "locations": [
         {
           "column": 25,
           "line": 3
         }
       ],
-      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'notAliceCo/'",
+      "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'notAliceCo/'. Retry with one of: TeamAdmin, Admin",
       "path": [
         "updateAlertConfig"
       ]

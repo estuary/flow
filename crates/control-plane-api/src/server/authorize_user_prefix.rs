@@ -8,7 +8,7 @@ pub async fn authorize_user_prefix(
     super::Request(Request {
         prefix,
         data_plane,
-        capability,
+        capability_bundle,
         started_unix,
     }): super::Request<Request>,
 ) -> Result<axum::Json<Response>, crate::server::error::ApiError> {
@@ -21,10 +21,11 @@ pub async fn authorize_user_prefix(
 
     let policy_result = evaluate_authorization(
         env.snapshot(),
-        env.claims()?,
+        env.subject()?,
+        env.claims()?.email.as_deref(),
         &prefix,
         &data_plane,
-        capability,
+        capability_bundle,
     );
 
     // Legacy: if `started_unix` was set then use a custom 200 response for client-side retries.
@@ -59,10 +60,11 @@ pub async fn authorize_user_prefix(
 
 fn evaluate_authorization<'s>(
     snapshot: &'s crate::Snapshot,
-    claims: &crate::ControlClaims,
+    subject: &models::authz::Subject,
+    user_email: Option<&str>,
     prefix: &models::Prefix,
     data_plane_name: &models::Name,
-    capability: models::Capability,
+    capability_bundle: models::authz::CapabilityBundle,
 ) -> tonic::Result<(
     Option<chrono::DateTime<chrono::Utc>>,
     (
@@ -71,54 +73,29 @@ fn evaluate_authorization<'s>(
         proto_gazette::Claims, // Reactor claims.
     ),
 )> {
-    let subject = claims.subject();
-    let models::authorizations::ControlClaims {
-        sub: user_id,
-        email: user_email,
-        ..
-    } = claims;
-    let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
+    let user_id = subject.user_id;
 
-    if !tables::UserGrant::is_authorized(
-        &snapshot.role_grants,
-        &snapshot.user_grants,
-        &subject,
+    let (claim_bits, cap) =
+        super::evaluate_user_claims(snapshot, subject, user_email, prefix, capability_bundle)?;
+    () = super::evaluate_support_apply(
+        snapshot,
+        subject,
+        user_email,
         prefix,
-        capability,
-    ) {
-        return Err(tonic::Status::permission_denied(format!(
-            "{user_email} is not authorized to {prefix} for {capability:?}",
-        )));
-    }
+        capability_bundle,
+        claim_bits,
+    )?;
 
-    // For admin capability, require that the user has a transitive role grant to estuary_support/
-    if capability == models::Capability::Admin {
-        let has_support_access = tables::UserGrant::is_authorized(
-            &snapshot.role_grants,
-            &snapshot.user_grants,
-            &subject,
-            "estuary_support/",
-            models::Capability::Admin,
-        );
-
-        if !has_support_access {
-            return Err(tonic::Status::permission_denied(format!(
-                "{user_email} is not authorized to {prefix} for Admin capability (requires estuary_support/ grant)",
-            )));
-        }
-    }
-
-    if !tables::UserGrant::is_authorized(
-        &snapshot.role_grants,
-        &snapshot.user_grants,
-        &subject,
-        data_plane_name,
-        models::Capability::Read,
-    ) {
-        return Err(tonic::Status::permission_denied(format!(
-            "{user_email} is not authorized to {data_plane_name}",
-        )));
-    }
+    // TODO: no capability bit means "may use this data plane", so this
+    // requires the `Viewer` bundle. Such a bit would authorize deploying
+    // tasks into the data plane, and operating on them there.
+    let (_, ()) = super::evaluate_names_authorization(
+        snapshot,
+        subject,
+        user_email,
+        models::authz::CapabilityBundle::Viewer,
+        [data_plane_name],
+    )?;
 
     let Some(data_plane) = snapshot.data_plane_by_catalog_name(data_plane_name) else {
         return Err(tonic::Status::not_found(format!(
@@ -126,7 +103,7 @@ fn evaluate_authorization<'s>(
         )));
     };
     let broker_claims = proto_gazette::Claims {
-        cap: super::map_capability_to_gazette(capability),
+        cap,
         exp: 0, // Filled later.
         iat: 0, // Filled later.
         iss: data_plane.data_plane_fqdn.clone(),
@@ -143,7 +120,7 @@ fn evaluate_authorization<'s>(
     };
 
     let reactor_claims = proto_gazette::Claims {
-        cap: super::map_capability_to_gazette(capability) | proto_flow::capability::NETWORK_PROXY,
+        cap: cap | proto_flow::capability::NETWORK_PROXY,
         exp: 0, // Filled later.
         iat: 0, // Filled later.
         iss: data_plane.data_plane_fqdn.clone(),
@@ -175,7 +152,7 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("bobCo/tires/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -256,7 +233,7 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("acmeCo/shared/stuff/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -337,17 +314,17 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("acmeCo/whoosh/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Write,
+            models::authz::CapabilityBundle::Writer,
         );
 
-        insta::assert_json_snapshot!(outcome, @r###"
+        insta::assert_json_snapshot!(outcome, @r#"
         {
           "Err": {
             "status": 403,
-            "error": "bob@bob is not authorized to acmeCo/whoosh/ for Write"
+            "error": "the presented credential (user: bob@bob) lacks the journal and shard capability bits of the Writer capability bundle against 'acmeCo/whoosh/'"
           }
         }
-        "###);
+        "#);
     }
 
     #[test]
@@ -357,14 +334,14 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("bobCo/tires/"),
             models::Name::new("ops/dp/private/something"),
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
         {
           "Err": {
             "status": 403,
-            "error": "bob@bob is not authorized to ops/dp/private/something"
+            "error": "the presented credential (user: bob@bob) lacks the capability bits required for this operation against 'ops/dp/private/something'"
           }
         }
         "###);
@@ -377,7 +354,7 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("bobCo/tires/"),
             models::Name::new("ops/dp/public/plane-missing"),
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -391,23 +368,23 @@ mod tests {
     }
 
     #[test]
-    fn test_capability_too_high() {
+    fn test_capability_bundle_too_high() {
         let outcome = run(
             uuid::Uuid::from_bytes([32; 16]),
             Some("bob@bob".to_string()),
             models::Prefix::new("acmeCo/shared/stuff/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Write,
+            models::authz::CapabilityBundle::Writer,
         );
 
-        insta::assert_json_snapshot!(outcome, @r###"
+        insta::assert_json_snapshot!(outcome, @r#"
         {
           "Err": {
             "status": 403,
-            "error": "bob@bob is not authorized to acmeCo/shared/stuff/ for Write"
+            "error": "the presented credential (user: bob@bob) lacks the journal and shard capability bits of the Writer capability bundle against 'acmeCo/shared/stuff/'"
           }
         }
-        "###);
+        "#);
     }
 
     #[test]
@@ -418,14 +395,14 @@ mod tests {
             Some("bob@bob".to_string()),
             models::Prefix::new("bobCo/tires/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Admin,
+            models::authz::CapabilityBundle::Admin,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
         {
           "Err": {
             "status": 403,
-            "error": "bob@bob is not authorized to bobCo/tires/ for Admin capability (requires estuary_support/ grant)"
+            "error": "the presented credential (user: bob@bob) requests APPLY to 'bobCo/tires/' through the Admin capability bundle, and APPLY requires the Admin capability bundle on 'estuary_support/'"
           }
         }
         "###);
@@ -439,7 +416,7 @@ mod tests {
             Some("alice@alice".to_string()),
             models::Prefix::new("aliceCo/"),
             models::Name::new("ops/dp/public/plane-two"),
-            models::Capability::Admin,
+            models::authz::CapabilityBundle::Admin,
         );
 
         insta::assert_json_snapshot!(outcome, @r###"
@@ -524,21 +501,19 @@ mod tests {
         email: Option<String>,
         prefix: models::Prefix,
         data_plane: models::Name,
-        capability: models::Capability,
+        capability_bundle: models::authz::CapabilityBundle,
     ) -> Outcome {
         let snapshot = crate::Snapshot::build_fixture(None);
-        let claims = models::authorizations::ControlClaims {
-            aud: "authenticated".to_string(),
-            iat: 0,
-            exp: 0,
-            sub: user_id,
-            role: "authenticated".to_string(),
-            email,
-            capability_mask: None,
-            prefix_mask: None,
-        };
+        let subject = models::authz::Subject::unrestricted(user_id);
 
-        match evaluate_authorization(&snapshot, &claims, &prefix, &data_plane, capability) {
+        match evaluate_authorization(
+            &snapshot,
+            &subject,
+            email.as_deref(),
+            &prefix,
+            &data_plane,
+            capability_bundle,
+        ) {
             Ok((_cordon_at, (data_plane, mut broker_claims, mut reactor_claims))) => {
                 // Zero out timestamps for stable snapshots.
                 broker_claims.iat = 0;
@@ -584,7 +559,7 @@ mod tests {
             user_tokens: user_tokens.clone(),
             prefix: models::Prefix::new("aliceCo/"),
             data_plane: models::Name::new("ops/dp/public/aws-us-west-2-c1"),
-            capability: models::Capability::Write,
+            capability_bundle: models::authz::CapabilityBundle::Writer,
         };
         let refresh = tokens::watch(source).ready_owned().await;
 
@@ -626,7 +601,7 @@ mod tests {
             user_tokens: user_tokens.clone(),
             prefix: models::Prefix::new("Some/Other/Prefix/"),
             data_plane: models::Name::new("ops/dp/public/aws-us-west-2-c1"),
-            capability: models::Capability::Write,
+            capability_bundle: models::authz::CapabilityBundle::Writer,
         };
         let refresh = tokens::watch(source).ready_owned().await;
 
@@ -635,7 +610,7 @@ mod tests {
             @r#"
         Status {
             code: PermissionDenied,
-            message: "alice@example.com is not authorized to Some/Other/Prefix/ for Write",
+            message: "the presented credential (user: alice@example.com) lacks the journal and shard capability bits of the Writer capability bundle against 'Some/Other/Prefix/'",
             source: None,
         }
         "#,

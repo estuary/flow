@@ -157,8 +157,13 @@ pub struct DataPlane {
     pub fqdn: String,
     /// Address of reactors within the data-plane.
     pub reactor_address: String,
-    /// The current user's capability to this data plane's name prefix.
-    pub user_capability: models::Capability,
+    /// The highest legacy tier whose capability bits the current user holds
+    /// at this data plane's name.
+    #[graphql(
+        name = "userCapability",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    pub user_legacy_tier: models::authz::LegacyTier,
     /// Cloud provider where this data-plane is hosted.
     pub cloud_provider: DataPlaneCloudProvider,
     /// Cloud region where this data-plane is hosted.
@@ -192,11 +197,12 @@ pub struct DataPlane {
 }
 
 impl DataPlane {
-    /// Builds a DataPlane from its snapshot row and optional database details.
+    /// Builds a DataPlane from its snapshot row, the bits the user holds at
+    /// its name, and optional database details.
     /// Returns None if the data plane's name cannot be parsed.
     pub(crate) fn build(
         dp: &crate::snapshot::DataPlane,
-        user_capability: models::Capability,
+        user_bits: models::authz::CapabilityBits,
         details: Option<&DataPlaneDetails>,
     ) -> Option<Self> {
         let (cloud_provider, region, tag, is_public) = parse_data_plane_name(&dp.data_plane_name)?;
@@ -207,7 +213,7 @@ impl DataPlane {
             name: dp.data_plane_name.clone(),
             fqdn: dp.data_plane_fqdn.clone(),
             reactor_address: dp.reactor_address.clone(),
-            user_capability,
+            user_legacy_tier: models::authz::LegacyTier::tier_of(user_bits),
             cloud_provider,
             region,
             tag,
@@ -231,7 +237,7 @@ impl DataPlane {
     /// controller-observed provisioning status. Mutating links (via
     /// `addDataPlanePrivateLink` and friends) triggers reconvergence by the
     /// data-plane controller. Returns an empty list to callers that lack the
-    /// `ViewDataPlanePrivateNetworking` capability on this data plane.
+    /// `ViewDataPlanePrivateNetworking` capability bit on this data plane.
     async fn private_links(
         &self,
         ctx: &Context<'_>,
@@ -239,7 +245,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -260,7 +266,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -281,7 +287,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -302,7 +308,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -537,7 +543,8 @@ impl DataPlanesQuery {
     /// Returns data planes accessible to the current user.
     ///
     /// Results are paginated and sorted by data_plane_name.
-    /// Only data planes the user has at least read capability to are returned.
+    /// Only data planes where the user holds the capability bits of the
+    /// `Viewer` bundle are returned.
     ///
     /// `filter.closed.eq` restricts results to data planes whose `closed`
     /// flag matches it; omitting it returns both open and closed planes.
@@ -553,7 +560,7 @@ impl DataPlanesQuery {
         last: Option<i32>,
     ) -> async_graphql::Result<PaginatedDataPlanes> {
         let env = ctx.data::<crate::Envelope>()?;
-        let subject = env.claims()?.subject();
+        let subject = env.subject()?;
         let snapshot = env.snapshot();
 
         let DataPlanesFilter {
@@ -608,13 +615,14 @@ impl DataPlanesQuery {
                         return false;
                     }
                 }
-                tables::UserGrant::is_authorized(
-                        &snapshot.role_grants,
-                        &snapshot.user_grants,
-                        &subject,
-                        &dp.data_plane_name,
-                        models::Capability::Read,
-                    )
+                // TODO: no capability bit means "may use this data plane", so this
+                // requires the `Viewer` bundle. Such a bit would authorize deploying
+                // tasks into the data plane, and operating on them there.
+                snapshot.is_user_authorized(
+                    subject,
+                    &dp.data_plane_name,
+                    models::authz::CapabilityBundle::Viewer,
+                )
             })
             .collect();
         accessible_data_planes.sort_by(|a, b| a.data_plane_name.cmp(&b.data_plane_name));
@@ -654,12 +662,9 @@ impl DataPlanesQuery {
         let edges = rows
             .into_iter()
             .map(|dp| {
-                let user_capability = snapshot
-                    .user_capability(&subject, &dp.data_plane_name)
-                    .expect("capability guaranteed by pre-filter");
-                let node =
-                    DataPlane::build(dp, user_capability, details_map.get(&dp.data_plane_name))
-                        .expect("name validated by pre-filter");
+                let user_bits = snapshot.user_capability_bits_at(subject, &dp.data_plane_name);
+                let node = DataPlane::build(dp, user_bits, details_map.get(&dp.data_plane_name))
+                    .expect("name validated by pre-filter");
                 connection::Edge::new(dp.data_plane_name.clone(), node)
             })
             .collect();
@@ -797,7 +802,7 @@ async fn resolve_modifiable_link(
     if !super::may_access(
         ctx,
         &row.data_plane_name,
-        models::authz::Capability::ModifyDataPlanePrivateNetworking,
+        models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
     )? {
         return Err(not_found());
     }
@@ -821,8 +826,8 @@ impl DataPlanesMutation {
         require_private_dp_name(&data_plane_name)?;
         super::verify_authorization(
             env,
-            &data_plane_name,
-            models::authz::Capability::ModifyDataPlanePrivateNetworking,
+            [&data_plane_name],
+            models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
         )
         .await?;
 
@@ -1723,7 +1728,7 @@ mod tests {
             .await;
         assert_eq!(
             first_error_message(&denied),
-            "PermissionDenied: alice@example.test is not authorized to access prefix or name 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Requires capabilities: modify_data_plane_private_networking or manage_data_plane or admin",
+            "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Retry with one of: ModifyDataPlanePrivateNetworking, ManageDataPlane, Admin",
         );
     }
 
@@ -1972,7 +1977,7 @@ mod tests {
             .await;
         assert_eq!(
             first_error_message(&bob_denied),
-            "PermissionDenied: bob@example.test is not authorized to access prefix or name 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Requires capabilities: modify_data_plane_private_networking or manage_data_plane or admin",
+            "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Retry with one of: ModifyDataPlanePrivateNetworking, ManageDataPlane, Admin",
         );
 
         // An id-addressed mutation on a link Bob may not modify must return the

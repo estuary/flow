@@ -1,9 +1,9 @@
 //! GraphQL API for per-prefix and per-task alert configuration stored in
 //! `public.alert_configs`.
 //!
-//! Query results are limited to rows under prefixes the caller can read.
-//! Updating a row requires admin access to its governing prefix. For exact
-//! catalog names, the governing prefix is the parent prefix.
+//! Query results are limited to rows under prefixes where the caller holds
+//! `CatalogRead`. Updating a row requires `ManageAlerts` to its governing
+//! prefix. For exact catalog names, the governing prefix is the parent prefix.
 
 use super::filters;
 use async_graphql::{
@@ -121,15 +121,12 @@ impl AlertConfigsQuery {
         first: Option<i32>,
     ) -> async_graphql::Result<PaginatedAlertConfigs> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
-
         let snapshot = env.snapshot();
         let (read_prefixes, prefix_starts_with, prefix_in) =
             super::authorized_prefixes::filtered_authorized_prefixes(
-                &snapshot.role_grants,
-                &snapshot.user_grants,
-                &claims.subject(),
-                models::Capability::Read,
+                snapshot,
+                env.subject()?,
+                models::authz::CapabilityBit::CatalogRead,
                 filter.and_then(|f| f.catalog_prefix_or_name),
                 "filter.catalogPrefixOrName",
             )?;
@@ -215,7 +212,6 @@ impl AlertConfigsQuery {
         catalog_prefix_or_name: String,
     ) -> async_graphql::Result<EffectiveAlertConfig> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
 
         validate_prefix_or_name(&catalog_prefix_or_name)?;
 
@@ -223,13 +219,12 @@ impl AlertConfigsQuery {
         // that scope. Ancestor layers merged into the result are visible to
         // anyone who can read the scope, matching the `effective` field on
         // AlertConfigEntry and `effectiveAlertConfig` on liveSpec.
-        let policy_result = crate::server::evaluate_names_authorization(
-            env.snapshot(),
-            claims,
-            models::authz::Capability::CatalogRead,
-            [catalog_prefix_or_name.as_str()],
-        );
-        env.authorization_outcome(policy_result).await?;
+        super::verify_authorization(
+            env,
+            [&catalog_prefix_or_name],
+            models::authz::CapabilityBit::CatalogRead,
+        )
+        .await?;
 
         resolve_effective_alert_config(ctx, &catalog_prefix_or_name).await
     }
@@ -267,13 +262,12 @@ impl AlertConfigsMutation {
         validate_prefix_or_name(&catalog_prefix_or_name)?;
 
         let gov = governing_prefix(&catalog_prefix_or_name)?;
-        let policy_result = crate::server::evaluate_names_authorization(
-            env.snapshot(),
-            claims,
-            models::Capability::Admin,
+        super::verify_authorization(
+            env,
             [gov.as_str()],
-        );
-        env.authorization_outcome(policy_result).await?;
+            models::authz::CapabilityBit::ManageAlerts,
+        )
+        .await?;
 
         if !catalog_prefix_or_name.ends_with('/') {
             let exists: bool = sqlx::query_scalar(
@@ -445,7 +439,7 @@ mod test {
             ".data.updateAlertConfig.id" => "[id]"
         });
 
-        // Alice is denied on a prefix she doesn't admin.
+        // Alice is denied on a prefix where she lacks `ManageAlerts`.
         let response: serde_json::Value = server
             .graphql(
                 &serde_json::json!({

@@ -7,7 +7,8 @@ pub enum TokenRequest {
     #[serde(rename = "token_exchange")]
     /// Requires one or both masks to be provided.
     TokenExchange {
-        /// None is unrestricted, empty list means no capabilities are allowed
+        /// None is unrestricted, empty list means no capability bits are allowed.
+        /// Each entry is the name of a capability bundle, as in `TeamAdmin`.
         capability_mask: Option<Vec<String>>,
         /// None is unrestricted, empty list means no prefixes are allowed
         prefix_mask: Option<Vec<String>>,
@@ -95,6 +96,15 @@ pub async fn handle_post_token(
         } => {
             use axum::extract::FromRequestParts;
             let env = crate::Envelope::from_request_parts(&mut parts, &app).await?;
+            let capability_mask = capability_mask
+                .map(|names| {
+                    names
+                        .iter()
+                        .map(|name| models::authz::parse_capability_bundle(name))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .transpose()
+                .map_err(tonic::Status::invalid_argument)?;
             let response =
                 mint_restricted_token(env.claims()?, capability_mask, prefix_mask, &app).await?;
             Ok(axum::Json(response))
@@ -156,10 +166,11 @@ const RESTRICTED_TOKEN_DURATION: std::time::Duration = std::time::Duration::from
 
 /// Mint a restricted access token for the authenticated caller.
 ///
-/// Capability and prefix masks narrow the user's grants.
+/// Capability and prefix masks narrow the user's grants. A mask which a
+/// verifier would reject is refused here, rather than signed.
 async fn mint_restricted_token(
     claims: &crate::ControlClaims,
-    capability_mask: Option<Vec<String>>,
+    capability_mask: Option<Vec<models::authz::CapabilityBundle>>,
     prefix_mask: Option<Vec<String>>,
     app: &Arc<crate::App>,
 ) -> Result<TokenResponse, crate::ApiError> {
@@ -188,12 +199,17 @@ async fn mint_restricted_token(
         )));
     }
 
-    let capability_mask = capability_mask.map(|mask| {
-        mask.into_iter()
-            .map(|name| heck::ToSnakeCase::to_snake_case(name.as_str()))
+    // Claims name each bundle once, in request order.
+    let capability_mask = capability_mask.map(|bundles| {
+        bundles
+            .into_iter()
             .unique()
+            .map(|bundle| <&str>::from(bundle).to_string())
             .collect::<Vec<_>>()
     });
+    if let Some(prefix_mask) = &prefix_mask {
+        models::authz::parse_prefix_mask(prefix_mask).map_err(tonic::Status::invalid_argument)?;
+    }
 
     let iat = tokens::now().timestamp() as u64;
     let exp = iat + RESTRICTED_TOKEN_DURATION.as_secs();
@@ -271,18 +287,18 @@ mod test {
 
         for (prefix_mask, capability_mask, allowed) in [
             (
-                serde_json::json!(["aliceCo/in", "aliceCo/out/"]),
+                serde_json::json!(["aliceCo/in/", "aliceCo/out/"]),
                 serde_json::Value::Null,
                 true,
             ),
             (
-                serde_json::json!(["aliceCo/in", "aliceCo/out/"]),
-                serde_json::json!(["admin"]),
+                serde_json::json!(["aliceCo/in/", "aliceCo/out/"]),
+                serde_json::json!(["Admin"]),
                 true,
             ),
             (
-                serde_json::json!(["aliceCo/in", "aliceCo/out/"]),
-                serde_json::json!(["viewer"]),
+                serde_json::json!(["aliceCo/in/", "aliceCo/out/"]),
+                serde_json::json!(["Viewer"]),
                 false,
             ),
             (serde_json::json!([]), serde_json::Value::Null, false),
@@ -349,13 +365,23 @@ mod test {
                   "data": null,
                   "errors": [
                     {
+                      "extensions": {
+                        "code": "FORBIDDEN",
+                        "requiredBundleOptions": [
+                          "CatalogRead",
+                          "Viewer",
+                          "Writer",
+                          "Editor",
+                          "Admin"
+                        ]
+                      },
                       "locations": [
                         {
                           "column": 17,
                           "line": 2
                         }
                       ],
-                      "message": "PermissionDenied: alice@example.test is not authorized to access prefix or name 'aliceCo/data/'",
+                      "message": "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'aliceCo/data/'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin",
                       "path": [
                         "liveSpecs"
                       ]
@@ -417,40 +443,94 @@ mod test {
         let alice = uuid::Uuid::from_bytes([0x11; 16]);
         let alice_token = server.make_access_token(alice, Some("alice@example.test"));
 
-        let minted = server
-            .rest_client()
-            .post(
-                "/api/v1/auth/token",
-                &serde_json::json!({
-                    "grant_type": "token_exchange",
-                    "capability_mask": ["FutureBundle"],
-                }),
-                Some(&alice_token),
-            )
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(minted.status(), reqwest::StatusCode::OK);
-        let body: serde_json::Value = minted.json().await.unwrap();
-        let claims = server.verify_access_token(body["access_token"].as_str().unwrap());
-        insta::assert_json_snapshot!(claims.capability_mask, @r#"
+        // === A mask a verifier would reject is refused, not signed ===
+        // Any unknown bundle or invalid prefix fails the whole request.
+        let mut refusals = Vec::new();
+        for request in [
+            serde_json::json!({"capability_mask": ["Viewer", "FutureBundle"]}),
+            // Postgres's spelling of a bundle is not its name.
+            serde_json::json!({"capability_mask": ["team_admin"]}),
+            serde_json::json!({"prefix_mask": ["aliceCo/", "aliceCo"]}),
+            serde_json::json!({"prefix_mask": [""]}),
+            serde_json::json!({"capability_mask": ["Viewer"], "prefix_mask": ["/aliceCo/"]}),
+        ] {
+            let mut body = request.clone();
+            body["grant_type"] = "token_exchange".into();
+            let refused = server
+                .rest_client()
+                .post("/api/v1/auth/token", &body, Some(&alice_token))
+                .send()
+                .await
+                .unwrap();
+            refusals.push(serde_json::json!({
+                "request": request,
+                "status": refused.status().as_u16(),
+                "message": refused.text().await.unwrap(),
+            }));
+        }
+        insta::assert_json_snapshot!(refusals, @r#"
         [
-          "future_bundle"
+          {
+            "message": "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+            "request": {
+              "capability_mask": [
+                "Viewer",
+                "FutureBundle"
+              ]
+            },
+            "status": 400
+          },
+          {
+            "message": "Unknown capability bundle \"team_admin\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+            "request": {
+              "capability_mask": [
+                "team_admin"
+              ]
+            },
+            "status": 400
+          },
+          {
+            "message": "Invalid prefix \"aliceCo\": use a nonempty catalog prefix ending in '/'.",
+            "request": {
+              "prefix_mask": [
+                "aliceCo/",
+                "aliceCo"
+              ]
+            },
+            "status": 400
+          },
+          {
+            "message": "Invalid prefix \"\": use a nonempty catalog prefix ending in '/'.",
+            "request": {
+              "prefix_mask": [
+                ""
+              ]
+            },
+            "status": 400
+          },
+          {
+            "message": "Invalid prefix \"/aliceCo/\": use a nonempty catalog prefix ending in '/'.",
+            "request": {
+              "capability_mask": [
+                "Viewer"
+              ],
+              "prefix_mask": [
+                "/aliceCo/"
+              ]
+            },
+            "status": 400
+          }
         ]
         "#);
-        assert_eq!(
-            claims.subject().capability_mask,
-            Some(models::authz::CapabilitySet::empty())
-        );
 
-        // === Bundle names are normalized in the minted token ===
+        // === The minted token names each bundle once ===
         let minted = server
             .rest_client()
             .post(
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["viewer", "Admin", "TeamAdmin", "FutureBundle", "TEAM_ADMIN", "team_admin", "future_bundle"],
+                    "capability_mask": ["Viewer", "Admin", "TeamAdmin", "Admin"],
                 }),
                 Some(&alice_token),
             )
@@ -482,10 +562,9 @@ mod test {
           "role": "postgrest_cant_use_this_token",
           "email": "alice@example.test",
           "capability_mask": [
-            "viewer",
-            "admin",
-            "team_admin",
-            "future_bundle"
+            "Viewer",
+            "Admin",
+            "TeamAdmin"
           ]
         }
         "#);
@@ -499,7 +578,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["viewer"],
+                    "capability_mask": ["Viewer"],
                     "prefixes": ["aliceCo/"],
                 }),
                 Some(&alice_token),
@@ -550,7 +629,7 @@ mod test {
 
         // Exercise restriction checks independently of the minted token's role.
         for (capability_mask, prefix_mask) in [
-            (Some(vec!["viewer".to_string()]), None),
+            (Some(vec!["Viewer".to_string()]), None),
             (None, Some(vec!["aliceCo/".to_string()])),
         ] {
             let restricted_bearer = server.make_restricted_access_token(
@@ -565,7 +644,7 @@ mod test {
                     "/api/v1/auth/token",
                     &serde_json::json!({
                         "grant_type": "token_exchange",
-                        "capability_mask": ["viewer"],
+                        "capability_mask": ["Viewer"],
                     }),
                     Some(&restricted_bearer),
                 )
@@ -606,7 +685,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["viewer"],
+                    "capability_mask": ["Viewer"],
                 }),
                 Some(&life_extending_token),
             )
@@ -637,7 +716,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["viewer"],
+                    "capability_mask": ["Viewer"],
                 }),
                 None,
             )
@@ -673,7 +752,7 @@ mod test {
             .rest_client()
             .post(
                 "/api/v1/auth/token",
-                &serde_json::json!({"grant_type": "token_exchange", "capability_mask": ["viewer"]}),
+                &serde_json::json!({"grant_type": "token_exchange", "capability_mask": ["Viewer"]}),
                 Some(&dekaf_token),
             )
             .send()
@@ -716,7 +795,7 @@ mod test {
             .rest_client()
             .post(
                 "/api/v1/auth/token",
-                &serde_json::json!({"grant_type": "token_exchange", "capability_mask": ["viewer"]}),
+                &serde_json::json!({"grant_type": "token_exchange", "capability_mask": ["Viewer"]}),
                 Some(&sa_token),
             )
             .send()
@@ -751,8 +830,8 @@ mod test {
         // denials that follow prove the mask attenuates a user who genuinely
         // holds admin.
         for (name, mask) in [
-            ("admin", serde_json::json!(["admin"])),
-            ("viewer", serde_json::json!(["viewer"])),
+            ("admin", serde_json::json!(["Admin"])),
+            ("viewer", serde_json::json!(["Viewer"])),
             ("empty", serde_json::json!([])),
         ] {
             let minted = server
@@ -803,7 +882,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["admin"],
+                    "capability_mask": ["Admin"],
                 }),
                 Some(&alice_token),
             )
@@ -819,7 +898,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["admin", "viewer"],
+                    "capability_mask": ["Admin", "Viewer"],
                 }),
                 Some(masked_token),
             )
@@ -831,6 +910,145 @@ mod test {
             widened.text().await.unwrap(),
             @"Restricted tokens cannot mint new tokens"
         );
+    }
+
+    /// A presented token whose mask names an unknown bundle or an invalid
+    /// prefix fails authentication. It is not honored as a token narrowed to
+    /// the mask's valid parts, which alone would be authorized here.
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn test_malformed_mask_rejects_token(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), true).await,
+        )
+        .await;
+
+        let alice = uuid::Uuid::from_bytes([0x11; 16]);
+        let read_data = serde_json::json!({
+            "query": r#"query {
+                liveSpecs(by: { prefix: "aliceCo/data/" }) {
+                    edges { node { catalogName } }
+                }
+            }"#,
+        });
+        let strings = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+
+        let mut outcomes = Vec::new();
+        for (capability_mask, prefix_mask) in [
+            (Some(strings(&["Viewer"])), Some(strings(&["aliceCo/"]))),
+            (Some(strings(&["Viewer", "FutureBundle"])), None),
+            (
+                Some(strings(&["Viewer"])),
+                Some(strings(&["aliceCo/", "aliceCo"])),
+            ),
+            (None, Some(strings(&["aliceCo/", ""]))),
+        ] {
+            let token = server.make_restricted_access_token(
+                alice,
+                Some("alice@example.test"),
+                capability_mask.clone(),
+                prefix_mask.clone(),
+            );
+
+            let read = server
+                .rest_client()
+                .post("/api/graphql", &read_data, Some(&token))
+                .send()
+                .await
+                .unwrap();
+            let read_status = read.status().as_u16();
+            let read_body = read.text().await.unwrap();
+
+            let mint = server
+                .rest_client()
+                .post(
+                    "/api/v1/auth/token",
+                    &serde_json::json!({"grant_type": "token_exchange", "capability_mask": []}),
+                    Some(&token),
+                )
+                .send()
+                .await
+                .unwrap();
+
+            outcomes.push(serde_json::json!({
+                "capability_mask": capability_mask,
+                "prefix_mask": prefix_mask,
+                "graphql": [read_status, read_body],
+                "mint": [mint.status().as_u16(), mint.text().await.unwrap()],
+            }));
+        }
+        insta::assert_json_snapshot!(outcomes, @r#"
+        [
+          {
+            "capability_mask": [
+              "Viewer"
+            ],
+            "graphql": [
+              200,
+              "{\"data\":{\"liveSpecs\":{\"edges\":[{\"node\":{\"catalogName\":\"aliceCo/data/foo\"}}]}}}"
+            ],
+            "mint": [
+              403,
+              "Restricted tokens cannot mint new tokens"
+            ],
+            "prefix_mask": [
+              "aliceCo/"
+            ]
+          },
+          {
+            "capability_mask": [
+              "Viewer",
+              "FutureBundle"
+            ],
+            "graphql": [
+              401,
+              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            ],
+            "mint": [
+              401,
+              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            ],
+            "prefix_mask": null
+          },
+          {
+            "capability_mask": [
+              "Viewer"
+            ],
+            "graphql": [
+              401,
+              "authorization bearer has an invalid mask: Invalid prefix \"aliceCo\": use a nonempty catalog prefix ending in '/'."
+            ],
+            "mint": [
+              401,
+              "authorization bearer has an invalid mask: Invalid prefix \"aliceCo\": use a nonempty catalog prefix ending in '/'."
+            ],
+            "prefix_mask": [
+              "aliceCo/",
+              "aliceCo"
+            ]
+          },
+          {
+            "capability_mask": null,
+            "graphql": [
+              401,
+              "authorization bearer has an invalid mask: Invalid prefix \"\": use a nonempty catalog prefix ending in '/'."
+            ],
+            "mint": [
+              401,
+              "authorization bearer has an invalid mask: Invalid prefix \"\": use a nonempty catalog prefix ending in '/'."
+            ],
+            "prefix_mask": [
+              "aliceCo/",
+              ""
+            ]
+          }
+        ]
+        "#);
     }
 
     #[sqlx::test(
@@ -881,7 +1099,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["admin"],
+                    "capability_mask": ["Admin"],
                 }),
                 Some(&carol_token),
             )
@@ -913,7 +1131,7 @@ mod test {
         assert!(denied["data"].is_null(), "mutation must not run: {denied}");
         assert_eq!(
             denied["errors"][0]["message"],
-            "PermissionDenied: carol@example.test is not authorized to access prefix or name 'bobCo2/'",
+            "PermissionDenied: the presented credential (user: carol@example.test) lacks the capability bits required for this operation against 'bobCo2/'. Retry with one of: TeamAdmin, Admin",
             "the mask cannot grant admin carol lacks: {denied}"
         );
 
@@ -1116,7 +1334,7 @@ mod test {
                 "/api/v1/auth/token",
                 &serde_json::json!({
                     "grant_type": "token_exchange",
-                    "capability_mask": ["viewer"],
+                    "capability_mask": ["Viewer"],
                 }),
                 Some(&expired_bearer),
             )
