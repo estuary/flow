@@ -150,3 +150,82 @@ begin
   deallocate sa_self_mint;
 end;
 $$ language plpgsql;
+
+-- A banned or deleted user's refresh tokens must not mint access tokens. Each
+-- token is created after its user is disabled, so the trigger has nothing to
+-- delete and these assertions exercise generate_access_token's own check.
+create function tests.test_generate_access_token_refuses_disabled_users()
+returns setof text as $$
+declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
+  rt_response jsonb;
+begin
+  delete from refresh_tokens;
+
+  set role postgres;
+  update auth.users set banned_until = now() + interval '1 day' where id = alice_id;
+  perform set_authenticated_context(alice_id);
+  select create_refresh_token(true, '365 days', 'banned') into rt_response;
+
+  prepare banned_mint as select generate_access_token($1, $2);
+  return query select throws_like(
+    'EXECUTE banned_mint(''' || (rt_response->>'id') || ''', ''' || (rt_response->>'secret') || ''')',
+    'invalid secret provided',
+    'a banned user cannot mint an access token'
+  );
+
+  set role postgres;
+  update auth.users set banned_until = now() - interval '1 second' where id = alice_id;
+  perform set_authenticated_context(alice_id);
+  return query select ok(
+    generate_access_token((rt_response->>'id')::flowid, rt_response->>'secret')::jsonb ? 'access_token',
+    'a user whose ban has lapsed can mint again'
+  );
+
+  set role postgres;
+  update auth.users set deleted_at = now() where id = alice_id;
+  perform set_authenticated_context(alice_id);
+  select create_refresh_token(true, '365 days', 'deleted') into rt_response;
+  return query select throws_like(
+    'EXECUTE banned_mint(''' || (rt_response->>'id') || ''', ''' || (rt_response->>'secret') || ''')',
+    'invalid secret provided',
+    'a deleted user cannot mint an access token'
+  );
+  deallocate banned_mint;
+end;
+$$ language plpgsql;
+
+create function tests.test_disabling_user_deletes_refresh_tokens()
+returns setof text as $$
+declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
+  bob_id uuid := '22222222-2222-2222-2222-222222222222';
+  carol_id uuid := '33333333-3333-3333-3333-333333333333';
+begin
+  delete from refresh_tokens;
+
+  perform set_authenticated_context(alice_id);
+  perform create_refresh_token(true, '1 day', 'alice');
+  perform set_authenticated_context(bob_id);
+  perform create_refresh_token(true, '1 day', 'bob');
+  perform set_authenticated_context(carol_id);
+  perform create_refresh_token(true, '1 day', 'carol');
+
+  set role postgres;
+  update auth.users set email = email where id = alice_id;
+  update auth.users set banned_until = now() - interval '1 day' where id = alice_id;
+  return query select results_eq(
+    $i$ select count(*)::int from refresh_tokens where user_id = '11111111-1111-1111-1111-111111111111' $i$,
+    $i$ values (1) $i$,
+    'an unrelated update or a past banned_until keeps refresh tokens'
+  );
+
+  update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
+  update auth.users set deleted_at = now() where id = carol_id;
+  return query select results_eq(
+    $i$ select detail from refresh_tokens order by detail $i$,
+    $i$ values ('alice') $i$,
+    'banning or deleting a user deletes only their refresh tokens'
+  );
+end;
+$$ language plpgsql;
