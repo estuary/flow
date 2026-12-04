@@ -706,27 +706,6 @@ enum CollectionMethod {
 }
 
 """
-A command run in a sandbox.
-"""
-type Command {
-	id: Id!
-	command: String!
-	requestedAt: DateTime!
-	"""
-	Poll stdout with this `path` and `sandboxFileRead`.
-	"""
-	stdoutPath: String!
-	"""
-	Poll stderr with this `path` and `sandboxFileRead`.
-	"""
-	stderrPath: String!
-	"""
-	Null until the command exits (crashed commands may not record their exit code)
-	"""
-	exitCode: Int
-}
-
-"""
 Result of checking storage health for a catalog prefix.
 """
 type ConnectionHealthTestResult {
@@ -1470,12 +1449,6 @@ type FieldProvenance {
 	source: String
 }
 
-type FileRead {
-	offset: Int!
-	base64: String!
-	utf8: String!
-}
-
 """
 A flattened fragment store. Fields which don't apply to the
 store's `provider` are null.
@@ -2182,19 +2155,26 @@ type MutationRoot {
 	"""
 	revokeRefreshToken(id: Id!): Boolean!
 	"""
-	Returns after flowctl is installed.
+	Returns the sandbox while it's STARTING. Poll its state until it's
+	RUNNING.
 	"""
 	sandboxCreate(catalogName: Name!): Sandbox!
 	"""
-	Returns once the command has started - read its output by polling `sandboxFileRead`.
+	Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
+	state until it's RUNNING. A FAILED sandbox can't start.
 	"""
-	sandboxExecute(catalogName: Name!, command: String!, stdin: String): Command!
-	sandboxCancel(catalogName: Name!, id: Id!): Boolean!
+	sandboxStart(catalogName: Name!): Sandbox!
 	"""
-	Restore the sandbox to its baseline, discarding all changes, past
-	commands, and their output.
+	Asks a RUNNING sandbox to stop, and returns it as it is now. Its
+	`/work` is saved, and commands which are running are cancelled. A
+	sandbox which is STARTING stops once it's running.
 	"""
-	sandboxReset(catalogName: Name!): Boolean!
+	sandboxStop(catalogName: Name!): Sandbox!
+	"""
+	Asks a STOPPED or FAILED sandbox to be deleted, with its saved `/work`.
+	Stop a sandbox before deleting it. Its catalog name stays reserved until
+	it's deleted.
+	"""
 	sandboxDelete(catalogName: Name!): Boolean!
 	"""
 	Create a service account homed at the specified catalog name, seeded
@@ -2942,16 +2922,6 @@ type QueryRoot {
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
 	sandbox(catalogName: Name!): Sandbox
 	sandboxes: [Sandbox!]!
-	sandboxFileRead(		catalogName: Name!,		path: String!,
-		"""
-		Byte offset
-		"""
-		offset: Int! = 0,
-		"""
-		Max 1 MiB
-		"""
-		limit: Int
-	): FileRead!
 	"""
 	Returns a discover visible to the caller, or null.
 	"""
@@ -3043,23 +3013,41 @@ type RepublishRequested {
 }
 
 """
-A persistent Linux VM that runs the user's shell commands.
+A Linux environment that runs the user's shell commands. While it runs, an
+instance hosts it. What it keeps while it's stopped is its `/work`.
 """
 type Sandbox {
 	catalogName: Name!
 	createdAt: DateTime!
+	state: SandboxState!
 	"""
-	False until a new sandbox reaches its baseline state (flowctl installed).
+	When `/work` was last saved, as the sandbox stopped. Null if it never
+	stopped.
 	"""
-	ready: Boolean!
+	snapshotAt: DateTime
+}
+
+enum SandboxState {
 	"""
-	A command started in this sandbox, or null if it does not exist.
+	An instance is starting, and the saved `/work` is restored onto it.
 	"""
-	command(id: Id!): Command
+	STARTING
 	"""
-	Commands started in this sandbox
+	The sandbox runs commands. It stops once it runs none for a while.
 	"""
-	commands: [Command!]
+	RUNNING
+	"""
+	`/work` is being saved, and then the instance terminated.
+	"""
+	STOPPING
+	"""
+	The sandbox has no instance. Start it to run commands.
+	"""
+	STOPPED
+	"""
+	The sandbox lost its `/work`, and can't start again. Delete it.
+	"""
+	FAILED
 }
 
 """

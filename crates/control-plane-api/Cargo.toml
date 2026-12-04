@@ -13,6 +13,7 @@ activate = { path = "../activate" }
 allocator = { path = "../allocator" }
 assemble = { path = "../assemble" }
 async-process = { path = "../async-process" }
+automations = { path = "../automations" }
 async-stripe = { workspace = true }
 billing-types = { path = "../billing-types", features = ["async-graphql"] }
 build = { path = "../build" }
@@ -30,7 +31,8 @@ oauth-server = { path = "../oauth-server" }
 ops = { path = "../ops" }
 proto-flow = { path = "../proto-flow" }
 proto-gazette = { path = "../proto-gazette" }
-proto-grpc = { path = "../proto-grpc", features = ["connector_client"] }
+proto-grpc = { path = "../proto-grpc", features = ["connector_client", "sandbox_client"] }
+sandbox-init = { path = "../sandbox-init" }
 sources = { path = "../sources" }
 tables = { path = "../tables", features = ["persist"] }
 tokens = { path = "../tokens" }
@@ -72,6 +74,7 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true }
+tokio-stream = { workspace = true }
 tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 tonic = { workspace = true }

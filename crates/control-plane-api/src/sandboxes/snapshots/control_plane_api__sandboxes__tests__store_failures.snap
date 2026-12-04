@@ -1,0 +1,81 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": [trim(stop_errors), trim(idle_errors), errors], \"whileStopping\":\n    while_stopping, \"whileIdle\": while_idle, \"calls\": fake.calls(), \"records\":\n    records(&pool, &dir).await,\n})"
+---
+{
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "start #2",
+    "prepare #2",
+    "terminate #1",
+    "terminate #2"
+  ],
+  "errors": [
+    [
+      "storing sandbox snapshot: creating"
+    ],
+    [
+      "storing sandbox snapshot: creating"
+    ],
+    []
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/idle": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      },
+      "acmeCo/stopped": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 2,
+    "tasks": 2
+  },
+  "whileIdle": {
+    "sandboxes": {
+      "acmeCo/idle": {
+        "controller": {},
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "stopping"
+      },
+      "acmeCo/stopped": {
+        "controller": {},
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "stopping"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 2
+  },
+  "whileStopping": {
+    "sandboxes": {
+      "acmeCo/stopped": {
+        "controller": {},
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "stopping"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 1
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select internal.create_task($1, $2, null)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "create_task",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        },
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d00815c2cf286b7b449331f12cacc9dcfe7075fbfc849392f44b09daf1f48833"
+}

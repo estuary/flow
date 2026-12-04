@@ -18,8 +18,10 @@ same unprivileged user as the commands it runs.
 - `src/exec.rs` runs one command. `src/archive.rs` streams a snapshot from GNU
   tar and restores one into it. `src/init.rs` holds the duties of PID 1.
 
-The control plane is the client of Restore and Snapshot. Command clients,
-such as the `estuary/mcp` server, are the clients of Exec.
+The control plane's sandbox controller
+(`crates/control-plane-api/src/sandboxes/controller.rs`) is the client of
+Restore and Snapshot. Command clients, such as the `estuary/mcp` server, are
+the clients of Exec.
 
 ## Phases
 

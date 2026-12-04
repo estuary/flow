@@ -1,0 +1,20 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: steps
+---
+[
+  "begin: Starting => Begin, left [Stop]",
+  "start: Starting => Start { handle: \"sbx-1\" }, left []",
+  "prepare: Starting => Prepare, left []",
+  "restore: Starting => Restore, left []",
+  "runningWaits: Running => Wait(60s), left []",
+  "runningChecks: Running => Check, left []",
+  "runningWithoutCheck: Running => Check, left []",
+  "runningStopped: Running => Stop, left [Delete]",
+  "stopping: Stopping => Snapshot, left [Start]",
+  "stopped: Stopped => Suspend, left []",
+  "stoppedStarted: Stopped => Restart, left [Delete]",
+  "stoppedDeleted: Stopped => Delete, left [Start]",
+  "failedStarted: Failed => Suspend, left []",
+  "failedDeleted: Failed => Delete, left []"
+]

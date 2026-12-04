@@ -40,12 +40,8 @@ struct Args {
     #[debug(skip)]
     #[clap(long = "stripe-api-key", env = "STRIPE_API_KEY")]
     stripe_api_key: Option<String>,
-    /// Token for the Fly.io Sprites API. When provided, the sandbox GraphQL
-    /// mutations are enabled. Without it, those operations return an error
-    /// indicating sandboxes are not configured.
-    #[debug(skip)]
-    #[clap(long = "sprites-token", env = "SPRITES_TOKEN")]
-    sprites_token: Option<String>,
+    #[command(flatten)]
+    sandboxes: control_plane_api::sandboxes::Config,
     /// Signing secret for verifying inbound Stripe webhook deliveries. When
     /// unset, the Stripe webhook endpoint fails closed. Intentionally has no
     /// default: production must set it explicitly, and never silently falls back
@@ -378,9 +374,10 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     let tenant_controller_billing_provider = billing_provider.clone();
     let tenant_controller_catalog_stats = catalog_stats.clone();
 
-    let sprites = args
-        .sprites_token
-        .map(|token| Arc::new(control_plane_api::sprites::Client::new(token)));
+    let sandbox_idle_timeout = args.sandboxes.idle_timeout;
+    let (sandbox_providers, sandbox_snapshots) =
+        control_plane_api::sandboxes::Providers::from_config(args.sandboxes)?;
+    let sandbox_providers = Arc::new(sandbox_providers);
     let mut api_app = App::new(
         agent::id_generator::with_random_shard(),
         billing_provider,
@@ -389,7 +386,7 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         pg_pool.clone(),
         publisher.clone(),
         snapshot_watch.clone(),
-        sprites,
+        sandbox_providers.clone(),
         args.stripe_webhook_secret,
     );
     if let Some(config) = args.oauth_config {
@@ -437,6 +434,29 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
                 tenant_controller_billing_provider,
                 tenant_controller_catalog_stats,
             ));
+
+        // Sandbox controllers run only on agents which have a provider and a
+        // snapshot store. An agent without them never dequeues one.
+        match (sandbox_providers.is_empty(), sandbox_snapshots) {
+            (false, Some(snapshots)) => {
+                automations_server = automations_server.register(
+                    control_plane_api::sandboxes::controller::Controller {
+                        providers: sandbox_providers,
+                        snapshots: Arc::new(snapshots),
+                        idle_timeout: sandbox_idle_timeout,
+                        probe_window: control_plane_api::sandboxes::controller::PROBE_WINDOW,
+                    },
+                );
+            }
+            (false, None) => {
+                anyhow::bail!(
+                    "a sandbox provider is configured, which requires --sandbox-snapshots-root"
+                )
+            }
+            (true, _) => {
+                tracing::info!("no sandbox provider is configured, so sandboxes don't run")
+            }
+        }
 
         if args.serve_alert_notifications {
             let sender = if let Some(api_key) = &args.resend_api_key {

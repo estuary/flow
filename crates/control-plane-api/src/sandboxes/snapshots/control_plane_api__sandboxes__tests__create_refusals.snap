@@ -1,0 +1,25 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"outcomes\": outcomes, \"records\": records(&pool, &dir).await,\n})"
+---
+{
+  "outcomes": [
+    "a sandbox named \"acmeCo/sandbox\" already exists",
+    "invalid catalog name: : acmeCo/bad name doesn't match pattern [\\p{Letter}\\p{Number}\\-_\\.]+(/[\\p{Letter}\\p{Number}\\-_\\.]+)* (unmatched portion is:  name)",
+    "Sandboxes are not configured"
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "starting"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 1
+  }
+}

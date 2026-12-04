@@ -1,0 +1,166 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
+expression: "serde_json::json!({\n    \"outcomes\": outcomes, \"calls\": fake.calls(), \"snapshots\":\n    std::fs::read_dir(_snapshots_dir.path()).unwrap().count(),\n})"
+---
+{
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "start #2",
+    "prepare #2",
+    "terminate #2"
+  ],
+  "outcomes": [
+    {
+      "create": {
+        "data": {
+          "sandboxCreate": {
+            "catalogName": "acmeCo/sandbox",
+            "state": "STARTING"
+          }
+        }
+      }
+    },
+    {
+      "createAgain": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "a sandbox named \"acmeCo/sandbox\" already exists",
+            "path": [
+              "sandboxCreate"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "list": {
+        "data": {
+          "sandboxes": [
+            {
+              "catalogName": "acmeCo/sandbox",
+              "state": "RUNNING"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "deleteRunning": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "only a STOPPED or FAILED sandbox can be deleted; stop it with sandboxStop first",
+            "path": [
+              "sandboxDelete"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "start": {
+        "data": {
+          "sandboxStart": {
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "stop": {
+        "data": {
+          "sandboxStop": {
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "stopped": {
+        "data": {
+          "sandbox": {
+            "hasSnapshot": true,
+            "state": "STOPPED"
+          }
+        }
+      }
+    },
+    {
+      "start": {
+        "data": {
+          "sandboxStart": {
+            "state": "STOPPED"
+          }
+        }
+      }
+    },
+    {
+      "restarted": {
+        "data": {
+          "sandbox": {
+            "hasSnapshot": true,
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "stop": {
+        "data": {
+          "sandboxStop": {
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "delete": {
+        "data": {
+          "sandboxDelete": true
+        }
+      }
+    },
+    {
+      "afterDelete": {
+        "data": {
+          "sandbox": null
+        }
+      }
+    },
+    {
+      "deleteAgain": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "sandbox not found",
+            "path": [
+              "sandboxDelete"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "snapshots": 0
+}

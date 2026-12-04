@@ -3,109 +3,49 @@
 use async_graphql::Context;
 use std::sync::Arc;
 
-/// A persistent Linux VM that runs the user's shell commands.
+/// A Linux environment that runs the user's shell commands. While it runs, an
+/// instance hosts it. What it keeps while it's stopped is its `/work`.
 #[derive(Debug, async_graphql::SimpleObject)]
-#[graphql(complex)]
 pub struct Sandbox {
     pub catalog_name: models::Name,
     pub created_at: chrono::DateTime<chrono::Utc>,
-    /// False until a new sandbox reaches its baseline state (flowctl installed).
-    pub ready: bool,
+    pub state: SandboxState,
+    /// When `/work` was last saved, as the sandbox stopped. Null if it never
+    /// stopped.
+    pub snapshot_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-#[async_graphql::ComplexObject]
-impl Sandbox {
-    /// A command started in this sandbox, or null if it does not exist.
-    async fn command(
-        &self,
-        ctx: &Context<'_>,
-        id: models::Id,
-    ) -> async_graphql::Result<Option<Command>> {
-        let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
-        let sandbox = resolve_sandbox(env, self.catalog_name.as_str()).await?;
-        let command = crate::sandboxes::get_command(&client, &sandbox, id)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, %id, "failed to look up sandbox command");
-                async_graphql::Error::new("failed to look up sandbox command")
-            })?;
-
-        Ok(command.map(Command::from))
-    }
-
-    /// Commands started in this sandbox
-    async fn commands(&self, ctx: &Context<'_>) -> async_graphql::Result<Option<Vec<Command>>> {
-        let env = ctx.data::<crate::Envelope>()?;
-
-        let client = sprites_client(ctx)?;
-        let sandbox = resolve_sandbox(env, self.catalog_name.as_str()).await?;
-        let commands = crate::sandboxes::list_commands(&client, &sandbox)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, "failed to list commands");
-                async_graphql::Error::new("failed to list commands")
-            })?;
-
-        Ok(Some(commands.into_iter().map(Command::from).collect()))
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
+pub enum SandboxState {
+    /// An instance is starting, and the saved `/work` is restored onto it.
+    Starting,
+    /// The sandbox runs commands. It stops once it runs none for a while.
+    Running,
+    /// `/work` is being saved, and then the instance terminated.
+    Stopping,
+    /// The sandbox has no instance. Start it to run commands.
+    Stopped,
+    /// The sandbox lost its `/work`, and can't start again. Delete it.
+    Failed,
 }
 
 impl From<crate::sandboxes::Sandbox> for Sandbox {
     fn from(sandbox: crate::sandboxes::Sandbox) -> Self {
+        use crate::sandboxes::Status;
+
+        let state = match sandbox.status {
+            Status::Starting => SandboxState::Starting,
+            Status::Running => SandboxState::Running,
+            Status::Stopping => SandboxState::Stopping,
+            Status::Stopped => SandboxState::Stopped,
+            Status::Failed => SandboxState::Failed,
+        };
         Self {
             catalog_name: models::Name::new(sandbox.catalog_name),
             created_at: sandbox.created_at,
-            ready: sandbox.baseline_checkpoint_id.is_some(),
+            state,
+            snapshot_at: sandbox.snapshot_at,
         }
-    }
-}
-
-/// A command run in a sandbox.
-#[derive(Debug, async_graphql::SimpleObject)]
-pub struct Command {
-    pub id: models::Id,
-    pub command: String,
-    pub requested_at: chrono::DateTime<chrono::Utc>,
-    /// Poll stdout with this `path` and `sandboxFileRead`.
-    pub stdout_path: String,
-    /// Poll stderr with this `path` and `sandboxFileRead`.
-    pub stderr_path: String,
-    /// Null until the command exits (crashed commands may not record their exit code)
-    pub exit_code: Option<i32>,
-}
-
-impl From<crate::sandboxes::Command> for Command {
-    fn from(event: crate::sandboxes::Command) -> Self {
-        use crate::sandboxes::CommandFile;
-
-        Self {
-            id: event.id,
-            command: event.command,
-            requested_at: event.requested_at,
-            stdout_path: CommandFile::Stdout.path(event.id),
-            stderr_path: CommandFile::Stderr.path(event.id),
-            exit_code: event.exit_code,
-        }
-    }
-}
-
-#[derive(Debug, async_graphql::SimpleObject)]
-#[graphql(complex)]
-pub struct FileRead {
-    #[graphql(skip)]
-    pub data: Vec<u8>,
-    pub offset: i32,
-}
-
-#[async_graphql::ComplexObject]
-impl FileRead {
-    async fn base64(&self) -> String {
-        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &self.data)
-    }
-
-    async fn utf8(&self) -> String {
-        String::from_utf8_lossy(&self.data).into_owned()
     }
 }
 
@@ -154,40 +94,6 @@ impl SandboxesQuery {
 
         Ok(sandboxes.into_iter().map(Sandbox::from).collect())
     }
-
-    async fn sandbox_file_read(
-        &self,
-        ctx: &Context<'_>,
-        catalog_name: models::Name,
-        path: String,
-        #[graphql(desc = "Byte offset", default = 0)] offset: i32,
-        #[graphql(desc = "Max 1 MiB")] limit: Option<i32>,
-    ) -> async_graphql::Result<FileRead> {
-        let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
-
-        // resolve_sandbox will error if the user doesn't own catalog_name
-        let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
-
-        let offset = u64::try_from(offset)
-            .map_err(|_| async_graphql::Error::new("offset must not be negative"))?;
-        let limit = limit
-            .map(u64::try_from)
-            .transpose()
-            .map_err(|_| async_graphql::Error::new("limit must not be negative"))?;
-
-        let chunk = crate::sandboxes::read_file(&client, &sandbox, &path, offset, limit)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, %path, "failed to read sandbox file");
-                async_graphql::Error::new(format!("failed to read sandbox file: {err:#}"))
-            })?;
-
-        Ok(FileRead {
-            data: chunk.bytes,
-            offset: i32::try_from(chunk.offset).unwrap_or(i32::MAX),
-        })
-    }
 }
 
 #[derive(Debug, Default)]
@@ -195,7 +101,8 @@ pub struct SandboxesMutation;
 
 #[async_graphql::Object]
 impl SandboxesMutation {
-    /// Returns after flowctl is installed.
+    /// Returns the sandbox while it's STARTING. Poll its state until it's
+    /// RUNNING.
     async fn sandbox_create(
         &self,
         ctx: &Context<'_>,
@@ -224,20 +131,15 @@ impl SandboxesMutation {
             )
         })?;
         if !accepted {
-            let mut consent_url =
-                url::Url::parse("https://dashboard.estuary.dev/legal-consent").unwrap();
-            consent_url
-                .query_pairs_mut()
-                .append_pair("type", "sandbox")
-                .append_pair("tenant", tenant.trim_end_matches('/'));
             return Err(async_graphql::Error::new(format!(
-                "The tenant must accept a sandbox agreement before creating sandboxes. Accept at {consent_url}"
+                "The tenant must accept a sandbox agreement before creating sandboxes. Accept at {}",
+                consent_url(tenant)
             )));
         }
-        let client = sprites_client(ctx)?;
+        let providers = &ctx.data::<Arc<crate::App>>()?.sandbox_providers;
 
         let sandbox =
-            crate::sandboxes::create(&client, &env.pg_pool, claims.sub, catalog_name.as_str())
+            crate::sandboxes::create(providers, &env.pg_pool, claims.sub, catalog_name.as_str())
                 .await
                 .map_err(|err| match err {
                     crate::sandboxes::CreateError::Other(err) => {
@@ -251,104 +153,84 @@ impl SandboxesMutation {
         Ok(sandbox.into())
     }
 
-    /// Returns once the command has started - read its output by polling `sandboxFileRead`.
-    async fn sandbox_execute(
+    /// Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
+    /// state until it's RUNNING. A FAILED sandbox can't start.
+    async fn sandbox_start(
         &self,
         ctx: &Context<'_>,
         catalog_name: models::Name,
-        command: String,
-        stdin: Option<String>,
-    ) -> async_graphql::Result<Command> {
+    ) -> async_graphql::Result<Sandbox> {
         let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
 
         // resolve_sandbox will error if the user doesn't own catalog_name
         let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
+        if sandbox.status == crate::sandboxes::Status::Failed {
+            return Err(async_graphql::Error::new(
+                "the sandbox failed and lost its files, so it can't start; delete it and create another",
+            ));
+        }
+        send(env, &sandbox, crate::sandboxes::Message::Start).await?;
 
-        let id = ctx
-            .data::<Arc<crate::App>>()?
-            .id_generator
-            .lock()
-            .unwrap()
-            .next();
-
-        let event = crate::sandboxes::execute(&client, id, &sandbox, &command, stdin.as_deref())
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, "failed to start sandbox command");
-                async_graphql::Error::new(format!("failed to start command: {err:#}"))
-            })?;
-
-        tracing::info!(%sandbox.id, %event.id, "started sandbox command");
-        Ok(event.into())
+        Ok(sandbox.into())
     }
 
-    async fn sandbox_cancel(
+    /// Asks a RUNNING sandbox to stop, and returns it as it is now. Its
+    /// `/work` is saved, and commands which are running are cancelled. A
+    /// sandbox which is STARTING stops once it's running.
+    async fn sandbox_stop(
         &self,
         ctx: &Context<'_>,
         catalog_name: models::Name,
-        id: models::Id,
-    ) -> async_graphql::Result<bool> {
+    ) -> async_graphql::Result<Sandbox> {
         let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
 
         // resolve_sandbox will error if the user doesn't own catalog_name
         let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
+        send(env, &sandbox, crate::sandboxes::Message::Stop).await?;
 
-        let cancelled = crate::sandboxes::cancel_command(&client, &sandbox, id)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, %id, "failed to cancel sandbox command");
-                async_graphql::Error::new(format!("failed to cancel command: {err:#}"))
-            })?;
-
-        tracing::info!(%sandbox.id, %id, cancelled, "cancelled sandbox command");
-        Ok(cancelled)
+        Ok(sandbox.into())
     }
 
-    /// Restore the sandbox to its baseline, discarding all changes, past
-    /// commands, and their output.
-    async fn sandbox_reset(
-        &self,
-        ctx: &Context<'_>,
-        catalog_name: models::Name,
-    ) -> async_graphql::Result<bool> {
-        let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
-
-        // resolve_sandbox will error if the user doesn't own catalog_name
-        let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
-
-        crate::sandboxes::reset(&client, &sandbox)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, "failed to reset sandbox");
-                async_graphql::Error::new(format!("failed to reset sandbox: {err:#}"))
-            })?;
-
-        Ok(true)
-    }
-
+    /// Asks a STOPPED or FAILED sandbox to be deleted, with its saved `/work`.
+    /// Stop a sandbox before deleting it. Its catalog name stays reserved until
+    /// it's deleted.
     async fn sandbox_delete(
         &self,
         ctx: &Context<'_>,
         catalog_name: models::Name,
     ) -> async_graphql::Result<bool> {
         let env = ctx.data::<crate::Envelope>()?;
-        let client = sprites_client(ctx)?;
 
         // resolve_sandbox will error if the user doesn't own catalog_name
         let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
-
-        crate::sandboxes::delete(&client, &env.pg_pool, &sandbox)
-            .await
-            .map_err(|err| {
-                tracing::error!(?err, %sandbox.id, "failed to delete sandbox");
-                async_graphql::Error::new(format!("failed to delete sandbox: {err:#}"))
-            })?;
+        if !matches!(
+            sandbox.status,
+            crate::sandboxes::Status::Stopped | crate::sandboxes::Status::Failed
+        ) {
+            return Err(async_graphql::Error::new(
+                "only a STOPPED or FAILED sandbox can be deleted; stop it with sandboxStop first",
+            ));
+        }
+        send(env, &sandbox, crate::sandboxes::Message::Delete).await?;
 
         Ok(true)
     }
+}
+
+async fn send(
+    env: &crate::Envelope,
+    sandbox: &crate::sandboxes::Sandbox,
+    message: crate::sandboxes::Message,
+) -> async_graphql::Result<()> {
+    crate::sandboxes::send(&env.pg_pool, sandbox.id, message)
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, %sandbox.id, ?message, "failed to message sandbox controller");
+            async_graphql::Error::new("failed to update sandbox")
+        })?;
+
+    tracing::info!(%sandbox.id, ?message, "messaged sandbox controller");
+    Ok(())
 }
 
 async fn fetch_sandbox(
@@ -357,19 +239,21 @@ async fn fetch_sandbox(
 ) -> async_graphql::Result<Option<crate::sandboxes::Sandbox>> {
     let claims = env.claims()?;
 
-    let sandboxes = crate::sandboxes::fetch(&env.pg_pool, &[catalog_name.to_string()], &[])
+    crate::sandboxes::fetch_owned(&env.pg_pool, claims, catalog_name)
         .await
         .map_err(|err| {
             tracing::error!(?err, %catalog_name, %claims.sub, "failed to look up sandbox");
             async_graphql::Error::new("failed to look up sandbox")
-        })?;
+        })
+}
 
-    // A sandbox is visible only to the user who created it.
-    // This will eventually be replaced with a proper authorization check on the incoming catalog_name
-    // based on user capabilities and respect for token limits (like capability_mask)
-    Ok(sandboxes
-        .into_iter()
-        .find(|sandbox| sandbox.user_id == claims.sub))
+/// Where a tenant's admin accepts the sandbox agreement.
+fn consent_url(tenant: &str) -> url::Url {
+    let mut url = url::Url::parse("https://dashboard.estuary.dev/legal-consent").unwrap();
+    url.query_pairs_mut()
+        .append_pair("type", "sandbox")
+        .append_pair("tenant", tenant.trim_end_matches('/'));
+    url
 }
 
 /// Errors if sandbox not found
@@ -380,13 +264,6 @@ async fn resolve_sandbox(
     fetch_sandbox(env, catalog_name)
         .await?
         .ok_or_else(|| async_graphql::Error::new("sandbox not found"))
-}
-
-fn sprites_client(ctx: &Context<'_>) -> async_graphql::Result<Arc<crate::sprites::Client>> {
-    ctx.data::<Arc<crate::App>>()?
-        .sprites
-        .clone()
-        .ok_or_else(|| async_graphql::Error::new("Sandboxes are not configured"))
 }
 
 #[cfg(test)]
@@ -450,7 +327,7 @@ mod test {
         .execute(&pool)
         .await
         .unwrap();
-        // The test server has no VM provider; reaching it proves consent passed.
+        // The test server has no sandbox provider; reaching it proves consent passed.
         let response: serde_json::Value = server.graphql(&query, Some(&token)).await;
         outcomes.push(response["errors"][0]["message"].clone());
         insta::assert_json_snapshot!(outcomes, @r#"
@@ -460,5 +337,146 @@ mod test {
           "Sandboxes are not configured"
         ]
         "#);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn sandbox_lifecycle(pool: sqlx::PgPool) {
+        let user = uuid::Uuid::from_bytes([0x11; 16]);
+        sqlx::query("INSERT INTO auth.users (id, email) VALUES ($1, 'alice@example.test')")
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tenants (tenant) VALUES ('acmeCo/')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO user_grants (user_id, object_role, capability, bundles)
+             VALUES ($1, 'acmeCo/', 'read', ARRAY['create_sandbox']::capability_bundle[])",
+        )
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO internal.tenant_consent
+                 (user_id, user_email, terms_id, tenant_name, tenant_id)
+             SELECT $1, 'alice@example.test', l.id, t.tenant, t.id
+             FROM internal.legal_terms l CROSS JOIN tenants t
+             WHERE l.type = 'sandbox' AND l.version = 1",
+        )
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let fake = std::sync::Arc::new(crate::sandboxes::fake::Fake::new("fake"));
+        let providers = crate::sandboxes::Providers::new(
+            vec![fake.clone() as std::sync::Arc<dyn crate::sandboxes::provider::Provider>],
+            Some("fake"),
+        )
+        .unwrap();
+        let server = crate::test_server::TestServer::start_with_sandbox_providers(
+            pool.clone(),
+            crate::test_server::snapshot(pool.clone(), false).await,
+            providers,
+        )
+        .await;
+        let token = server.make_access_token(user, None);
+
+        let mut outcomes = Vec::new();
+        let mut run = async |step: &str, query: &str| {
+            let response: serde_json::Value = server
+                .graphql(&serde_json::json!({ "query": query }), Some(&token))
+                .await;
+            outcomes.push(serde_json::json!({ step: response }));
+        };
+
+        run(
+            "create",
+            r#"mutation { sandboxCreate(catalogName: "acmeCo/sandbox") { catalogName state } }"#,
+        )
+        .await;
+        run(
+            "createAgain",
+            r#"mutation { sandboxCreate(catalogName: "acmeCo/sandbox") { catalogName } }"#,
+        )
+        .await;
+        let (snapshots, _snapshots_dir) = crate::sandboxes::fake::snapshots();
+        let controller =
+            || crate::sandboxes::fake::controller(&server.app.sandbox_providers, &snapshots);
+        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        run("list", r#"query { sandboxes { catalogName state } }"#).await;
+
+        let query =
+            r#"query { sandbox(catalogName: "acmeCo/sandbox") { state hasSnapshot: snapshotAt } }"#;
+        run(
+            "deleteRunning",
+            r#"mutation { sandboxDelete(catalogName: "acmeCo/sandbox") }"#,
+        )
+        .await;
+        run(
+            "start",
+            r#"mutation { sandboxStart(catalogName: "acmeCo/sandbox") { state } }"#,
+        )
+        .await;
+        run(
+            "stop",
+            r#"mutation { sandboxStop(catalogName: "acmeCo/sandbox") { state } }"#,
+        )
+        .await;
+        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        run("stopped", query).await;
+
+        run(
+            "start",
+            r#"mutation { sandboxStart(catalogName: "acmeCo/sandbox") { state } }"#,
+        )
+        .await;
+        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        run("restarted", query).await;
+
+        run(
+            "stop",
+            r#"mutation { sandboxStop(catalogName: "acmeCo/sandbox") { state } }"#,
+        )
+        .await;
+        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        run(
+            "delete",
+            r#"mutation { sandboxDelete(catalogName: "acmeCo/sandbox") }"#,
+        )
+        .await;
+        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
+        assert!(errors.is_empty(), "{errors:?}");
+        run(
+            "afterDelete",
+            r#"query { sandbox(catalogName: "acmeCo/sandbox") { catalogName } }"#,
+        )
+        .await;
+        run(
+            "deleteAgain",
+            r#"mutation { sandboxDelete(catalogName: "acmeCo/sandbox") }"#,
+        )
+        .await;
+
+        // `snapshotAt` varies, so only its presence is kept.
+        for outcome in &mut outcomes {
+            for response in outcome.as_object_mut().unwrap().values_mut() {
+                if let Some(at) = response.pointer_mut("/data/sandbox/hasSnapshot") {
+                    *at = (!at.is_null()).into();
+                }
+            }
+        }
+        insta::assert_json_snapshot!(serde_json::json!({
+            "outcomes": outcomes,
+            "calls": fake.calls(),
+            "snapshots": std::fs::read_dir(_snapshots_dir.path()).unwrap().count(),
+        }));
     }
 }

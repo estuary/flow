@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update internal.sandboxes set status = $2, updated_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Macaddr8",
+        {
+          "Custom": {
+            "name": "internal.sandbox_status",
+            "kind": {
+              "Enum": [
+                "starting",
+                "running",
+                "stopping",
+                "stopped",
+                "failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf29a1adbdd55acf5d2efe76f4cd7d302789b63f1bd236acae6222228f5634c2"
+}

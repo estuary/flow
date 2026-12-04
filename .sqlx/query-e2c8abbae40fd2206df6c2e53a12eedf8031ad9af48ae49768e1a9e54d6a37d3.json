@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update internal.tasks set wake_at = now() where task_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2c8abbae40fd2206df6c2e53a12eedf8031ad9af48ae49768e1a9e54d6a37d3"
+}

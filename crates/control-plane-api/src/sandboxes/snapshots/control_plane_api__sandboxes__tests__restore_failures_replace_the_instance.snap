@@ -1,0 +1,51 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": errors, \"afterFailure\": after_failure, \"calls\": fake.calls(),\n    \"instances\": fake.instances(), \"records\": records(&pool, &dir).await,\n})"
+---
+{
+  "afterFailure": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {
+          "handle": true
+        },
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "starting"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 1
+  },
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "start #2",
+    "prepare #2",
+    "start #2",
+    "prepare #2"
+  ],
+  "errors": [],
+  "instances": [
+    "#2: ws/notes=\"kept\""
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {
+          "check_at": true
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": true,
+        "status": "running"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 1
+  }
+}

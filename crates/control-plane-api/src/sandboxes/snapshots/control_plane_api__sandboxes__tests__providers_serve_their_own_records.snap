@@ -1,0 +1,70 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"created\": created, \"errors\": [unconfigured, configured], \"alpha\":\n    alpha.calls(), \"beta\": beta.calls(), \"records\":\n    records(&pool, &dir).await,\n})"
+---
+{
+  "alpha": [
+    "start #1",
+    "prepare #1",
+    "terminate #1"
+  ],
+  "beta": [
+    "start #1",
+    "prepare #1",
+    "terminate #1"
+  ],
+  "created": {
+    "sandboxes": {
+      "acmeCo/first": {
+        "controller": {
+          "check_at": true
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "alpha",
+        "snapshotAt": false,
+        "status": "running"
+      },
+      "acmeCo/second": {
+        "controller": {
+          "check_at": true
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "beta",
+        "snapshotAt": false,
+        "status": "running"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 2
+  },
+  "errors": [
+    [
+      "sandbox acmeCo/first is hosted by provider \"alpha\", which is not configured"
+    ],
+    []
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/first": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      },
+      "acmeCo/second": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 2,
+    "tasks": 2
+  }
+}

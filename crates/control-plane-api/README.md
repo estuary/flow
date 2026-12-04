@@ -75,6 +75,32 @@ URLs. It calls the Cloud Storage XML API with `gcp_auth` credentials, found on
 first use of a `gs://` URL. A put is atomic. Build databases
 (`publications/builds.rs`) are stored through it.
 
+## Sandboxes
+
+- `sandboxes/mod.rs`: `internal.sandboxes` records. A sandbox is its record
+  and, once it has stopped, a snapshot of its `/work`. An ephemeral instance
+  hosts it while it's STARTING, RUNNING, or STOPPING. The instance's
+  entrypoint is sandbox-init (`crates/sandbox-init`), a gRPC server.
+  `Providers` (on `App`) serves a running instance by the record's `provider`
+  column, so instances outlive a change of the default provider. The API never
+  writes a record's status: it sends `Message`s to the record's controller.
+- `sandboxes/controller.rs`: the `SANDBOX_CONTROLLER` automation, one task per
+  record with the record's id. It's the sole writer of status, instance, and
+  `snapshot_at`. `next_step` is its pure state machine. It starts and prepares
+  an instance and restores the snapshot through sandbox-init, stops a sandbox
+  idle past `--sandbox-idle-timeout` (or told to), and snapshots `/work`
+  before it terminates the instance. A sandbox whose `/work` is lost, or whose
+  instance stays unreachable, is FAILED. The agent runs the controller only
+  when a provider and a snapshot store are configured.
+- `sandboxes/snapshots.rs`: snapshots as `<id>.tar.gz` under
+  `--sandbox-snapshots-root`, a `gs://` or `file://` URL of `object_store.rs`.
+  A put of a body over `--sandbox-snapshot-max-mib` stores nothing.
+- `sandboxes/provider.rs`: `Provider`, the interface to a host of instances:
+  start, prepare, terminate, and the `Endpoint` of an instance's
+  sandbox-init. It's implemented by `fake.rs` (tests, with in-process
+  sandbox-inits).
+- `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
+
 ## Development
 
 > **NOTE:** All commands below should be run from inside the Lima VM.

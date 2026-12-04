@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    update internal.sandboxes\n                    set provider = $2, provider_state = $3, updated_at = now()\n                    where id = $1\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Macaddr8",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b38f50a51acd5e70448b579a2a95a00f83fa63f32c6f7e24b2c254c799822b0f"
+}
