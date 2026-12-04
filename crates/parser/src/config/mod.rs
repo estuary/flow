@@ -1,4 +1,5 @@
 pub mod character_separated;
+pub mod excel;
 pub mod protobuf;
 pub mod xml;
 
@@ -329,9 +330,13 @@ pub enum Format {
     #[schemars(title = "XML")]
     Xml(xml::XmlConfig),
 
-    /// Placeholders for files types that are unsupported at this time.
-    #[schemars(skip)]
-    Excel,
+    /// Excel workbooks (.xlsx, .xlsm, .xlsb, .xls). Each row of each selected sheet is
+    /// emitted as a JSON document.
+    #[serde(rename = "excel")]
+    #[schemars(title = "Excel")]
+    Excel(excel::ExcelConfig),
+
+    /// Placeholder for a file type that is unsupported at this time.
     #[schemars(skip)]
     Ods, // Open-document spreadsheet, for LibreOffice, etc.
 }
@@ -345,7 +350,7 @@ impl fmt::Display for Format {
             Format::Csv(_) => "csv",
             Format::Protobuf(_) => "protobuf",
             Format::W3cExtendedLog => "w3cExtendedLog",
-            Format::Excel => "excel",
+            Format::Excel(_) => "excel",
             Format::Parquet => "parquet",
             Format::Xml(_) => "xml",
             Format::Ods => "ods",
@@ -720,7 +725,7 @@ mod test {
         // `Deserialize` impl for `Format` that deserializes the `config` using two passes. On the
         // first pass, deserialize it into a `Value` or `RawValue`. Then, once the target variant
         // (and thus the target type of `config`) is known, deserialize that as the typed value.
-        let types = ["json", "auto", "avro", "w3cExtendedLog", "xml"];
+        let types = ["json", "auto", "avro", "w3cExtendedLog", "xml", "excel"];
         for ty in types {
             let config = json!({
                 "format": {
@@ -772,6 +777,50 @@ mod test {
         assert_eq!(
             parsed.format,
             serde_json::from_value::<Format>(serialized).unwrap()
+        );
+    }
+
+    #[test]
+    fn excel_config_is_deserialized() {
+        for config in [json!(null), json!({})] {
+            let parsed: ParseConfig = serde_json::from_value(json!({
+                "format": {"type": "excel", "config": config}
+            }))
+            .expect("deserialize config");
+            assert_eq!(Format::Excel(Default::default()), parsed.format);
+        }
+
+        let parsed: ParseConfig = serde_json::from_value(json!({
+            "format": {
+                "type": "excel",
+                "config": {
+                    "sheets": ["Weekly", "Monthly"],
+                    "startCell": "B3",
+                    "headers": false,
+                }
+            }
+        }))
+        .expect("deserialize config");
+        let expected = Format::Excel(excel::ExcelConfig {
+            sheets: vec!["Weekly".to_string(), "Monthly".to_string()],
+            start_cell: Some("B3".to_string()),
+            headers: false,
+        });
+        assert_eq!(expected, parsed.format);
+
+        // Round-trips through serialization, which omits default values.
+        let serialized = serde_json::to_value(&parsed.format).unwrap();
+        assert_eq!(
+            json!({"type": "excel", "config": {"sheets": ["Weekly", "Monthly"], "startCell": "B3", "headers": false}}),
+            serialized
+        );
+        assert_eq!(
+            parsed.format,
+            serde_json::from_value::<Format>(serialized).unwrap()
+        );
+        assert_eq!(
+            json!({"type": "excel", "config": {}}),
+            serde_json::to_value(Format::Excel(Default::default())).unwrap()
         );
     }
 
