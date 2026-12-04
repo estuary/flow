@@ -1,0 +1,71 @@
+---
+source: crates/notifications/src/lib.rs
+expression: notifications
+---
+[
+  {
+    "alertType": "auto_discover_failed",
+    "fired": true,
+    "resolved": true
+  },
+  {
+    "alertType": "shard_failed",
+    "fired": true,
+    "resolved": true
+  },
+  {
+    "alertType": "task_chronically_failing",
+    "fired": true,
+    "resolved": false
+  },
+  {
+    "alertType": "task_auto_disabled_failing",
+    "fired": true,
+    "resolved": false
+  },
+  {
+    "alertType": "task_idle",
+    "fired": true,
+    "resolved": false
+  },
+  {
+    "alertType": "task_auto_disabled_idle",
+    "fired": true,
+    "resolved": false
+  },
+  {
+    "alertType": "data_movement_stalled",
+    "fired": true,
+    "resolved": true
+  },
+  {
+    "alertType": "free_trial",
+    "fired": true,
+    "resolved": true
+  },
+  {
+    "alertType": "free_trial_ending",
+    "fired": true,
+    "resolved": false
+  },
+  {
+    "alertType": "free_trial_stalled",
+    "fired": false,
+    "resolved": false
+  },
+  {
+    "alertType": "missing_payment_method",
+    "fired": false,
+    "resolved": true
+  },
+  {
+    "alertType": "background_publication_failed",
+    "fired": true,
+    "resolved": true
+  },
+  {
+    "alertType": "bindings_auto_disabled",
+    "fired": true,
+    "resolved": false
+  }
+]

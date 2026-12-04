@@ -395,6 +395,64 @@ async fn test_legacy_task_auto_disabled_alerts_resolve() {
     assert_eq!(after, completed, "completed event history must not change");
 }
 
+#[tokio::test]
+async fn test_spec_deletion_leaves_tenant_alerts() {
+    let mut harness = TestHarness::init("spec_deletion_leaves_tenant_alerts").await;
+    harness.setup_tenant("acmeCo").await;
+    let pool = harness.pool.clone();
+    // A spec whose name is that of the tenant's `free_trial` alert.
+    let catalog_name = "acmeCo/alerts/free_trial";
+    insert_capture_for_controller(&pool, catalog_name, chrono::Duration::minutes(1)).await;
+
+    let mut id_gen = models::IdGenerator::new(1);
+    let (tenant_alert, spec_alert) = (id_gen.next(), id_gen.next());
+    let fire = |id, alert_type| {
+        AlertAction::Fire(control_plane_api::alerts::FireAlert {
+            id,
+            catalog_name: catalog_name.to_string(),
+            alert_type,
+            fired_at: Utc::now(),
+            base_arguments: Default::default(),
+        })
+    };
+    let mut txn = pool.begin().await.unwrap();
+    apply_alert_actions(
+        vec![
+            fire(tenant_alert, AlertType::FreeTrial),
+            fire(spec_alert, AlertType::ShardFailed),
+        ],
+        &mut txn,
+    )
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
+
+    sqlx::query("update live_specs set spec = null, built_spec = null where catalog_name = $1")
+        .bind(catalog_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+    harness.run_pending_controllers(None).await;
+    harness.assert_live_spec_hard_deleted(catalog_name).await;
+
+    // The spec's alert resolves without notifications, and the tenant's alert
+    // stays open with its notification task.
+    let open = control_plane_api::alerts::fetch_open_alerts_by_catalog_name(&[catalog_name], &pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        open.iter().map(|alert| alert.id).collect::<Vec<_>>(),
+        [tenant_alert]
+    );
+    let tasks: Vec<models::Id> =
+        sqlx::query_scalar("select task_id from internal.tasks where task_id = any($1)")
+            .bind(vec![tenant_alert, spec_alert])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(tasks, [tenant_alert]);
+}
+
 async fn assert_task_deleted(task_id: models::Id, harness: &mut TestHarness) {
     let rows = sqlx::query_scalar!(
         r#"select count(*) as "count!: i64" from internal.tasks where task_id = $1"#,

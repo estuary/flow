@@ -40,7 +40,7 @@ expression: email.body
         </div>
         <div class="divider"></div>
         <div class="email-content">
-            <p class="body-text">Your Estuary account <span class="identifier">acmeCo/</span> has started its 30-day free trial. This trial will end on <strong>2024-02-14</strong>. Billing will begin accruing then.</p>
+            <p class="body-text">Your Estuary account <span class="identifier">acmeCo/</span> has started its 30-day free trial. This trial will end on <strong>2024-02-14T00:00:00</strong>. Billing will begin accruing then.</p>
             <div class="signature">
                 Thanks,<br>
                 Estuary Team

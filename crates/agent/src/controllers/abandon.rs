@@ -7,12 +7,11 @@ use crate::controllers::publication_status::PendingPublication;
 use crate::controlplane::ControlPlane;
 use chrono::{DateTime, Utc};
 use models::status::AbandonStatus;
+use models::status::alerts::{
+    TaskAutoDisabledFailingArguments, TaskChronicallyFailingArguments, TaskIdleArguments,
+};
 use models::status::publications::PublicationStatus;
 use models::status::{AlertType, Alerts};
-
-/// Extra field keys stored in alert `extra` maps for notification templates.
-const EXTRA_DISABLE_AT: &str = "disable_at";
-const EXTRA_FAILING_SINCE: &str = "failing_since";
 
 /// Why a task is being auto-disabled, used as the publication detail message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,40 +182,32 @@ fn evaluate_alerts(
         // disable_at and failing_since are the source of truth, so we don't
         // shift the disable date if the env config changes between runs.
         if !alerts_status.contains_key(&AlertType::TaskChronicallyFailing) {
-            let failing_since = shard_failed_first_ts.format("%Y-%m-%d").to_string();
-            let disable_at = (now + config.chronically_failing_disable_after)
-                .format("%Y-%m-%d")
-                .to_string();
+            let arguments = TaskChronicallyFailingArguments {
+                disable_at: (now + config.chronically_failing_disable_after).date_naive(),
+                failing_since: shard_failed_first_ts.date_naive(),
+            };
 
             alerts::set_alert_firing(
                 alerts_status,
                 AlertType::TaskChronicallyFailing,
                 now,
-                format!("task shards have been failing since {failing_since}"),
+                format!(
+                    "task shards have been failing since {}",
+                    arguments.failing_since
+                ),
                 1, // Each abandonment alert is only ever fired once.
                 catalog_type,
             );
-            let alert = alerts_status
+            alerts_status
                 .get_mut(&AlertType::TaskChronicallyFailing)
-                .expect("just inserted");
-            alert
-                .extra
-                .insert(EXTRA_DISABLE_AT.to_string(), disable_at.into());
-            alert
-                .extra
-                .insert(EXTRA_FAILING_SINCE.to_string(), failing_since.into());
+                .expect("just inserted")
+                .set_extra(&arguments);
         }
 
-        let disable_at = alerts_status
-            .get(&AlertType::TaskChronicallyFailing)
-            .expect("TaskChronicallyFailing alert was just set")
-            .extra
-            .get(EXTRA_DISABLE_AT)
-            .expect("disable_at was just inserted")
-            .as_str()
-            .expect("disable_at must be a string");
-        let disable_at = chrono::NaiveDate::parse_from_str(disable_at, "%Y-%m-%d")
-            .expect("disable_at was set from a valid date");
+        let TaskChronicallyFailingArguments { disable_at, .. } = alerts_status
+            [&AlertType::TaskChronicallyFailing]
+            .extra_as()
+            .expect("task_chronically_failing alert has its arguments");
 
         if now.date_naive() >= disable_at
             && auto_disable_enabled(alert_config, DisableReason::ChronicallyFailing)
@@ -246,9 +237,9 @@ fn evaluate_alerts(
 
     if is_idle {
         if !alerts_status.contains_key(&AlertType::TaskIdle) {
-            let disable_at = (now + config.abandon_idle_disable_after)
-                .format("%Y-%m-%d")
-                .to_string();
+            let arguments = TaskIdleArguments {
+                disable_at: (now + config.abandon_idle_disable_after).date_naive(),
+            };
 
             alerts::set_alert_firing(
                 alerts_status,
@@ -267,20 +258,12 @@ fn evaluate_alerts(
             alerts_status
                 .get_mut(&AlertType::TaskIdle)
                 .expect("just inserted")
-                .extra
-                .insert(EXTRA_DISABLE_AT.to_string(), disable_at.into());
+                .set_extra(&arguments);
         }
 
-        let disable_at = alerts_status
-            .get(&AlertType::TaskIdle)
-            .expect("TaskIdle alert was just set")
-            .extra
-            .get(EXTRA_DISABLE_AT)
-            .expect("disable_at was just inserted")
-            .as_str()
-            .expect("disable_at must be a string");
-        let disable_at = chrono::NaiveDate::parse_from_str(disable_at, "%Y-%m-%d")
-            .expect("disable_at was set from a valid date");
+        let TaskIdleArguments { disable_at } = alerts_status[&AlertType::TaskIdle]
+            .extra_as()
+            .expect("task_idle alert has its arguments");
 
         if now.date_naive() >= disable_at && auto_disable_enabled(alert_config, DisableReason::Idle)
         {
@@ -309,27 +292,22 @@ fn fire_auto_disabled_event(
 
     match reason {
         DisableReason::ChronicallyFailing => {
-            let failing_since = alerts_status[&AlertType::TaskChronicallyFailing].extra
-                [EXTRA_FAILING_SINCE]
-                .clone();
+            let TaskChronicallyFailingArguments { failing_since, .. } = alerts_status
+                [&AlertType::TaskChronicallyFailing]
+                .extra_as()
+                .expect("task_chronically_failing alert has its arguments");
             alerts::set_alert_firing(
                 alert_events,
                 AlertType::TaskAutoDisabledFailing,
                 now,
-                format!(
-                    "task auto-disabled after shards failing since {}",
-                    failing_since
-                        .as_str()
-                        .expect("failing_since must be a string")
-                ),
+                format!("task auto-disabled after shards failing since {failing_since}"),
                 1,
                 catalog_type,
             );
             alert_events
                 .get_mut(&AlertType::TaskAutoDisabledFailing)
                 .expect("just inserted")
-                .extra
-                .insert(EXTRA_FAILING_SINCE.to_string(), failing_since);
+                .set_extra(&TaskAutoDisabledFailingArguments { failing_since });
         }
         DisableReason::Idle => alerts::set_alert_firing(
             alert_events,
@@ -846,15 +824,10 @@ mod test {
         );
         assert!(reason.is_none());
 
-        let original_disable_at = alerts
-            .get(&AlertType::TaskChronicallyFailing)
-            .expect("just fired")
-            .extra
-            .get(EXTRA_DISABLE_AT)
+        let original_disable_at = alerts[&AlertType::TaskChronicallyFailing]
+            .extra_as::<TaskChronicallyFailingArguments>()
             .unwrap()
-            .as_str()
-            .unwrap()
-            .to_string();
+            .disable_at;
 
         // Shrink the grace period to 1 day. If disable_at were recomputed,
         // tick 2 would set it to now+1d and immediately trigger auto-disable
@@ -875,14 +848,10 @@ mod test {
         assert!(reason.is_none());
 
         // Verify the stored disable_at hasn't changed.
-        let current_disable_at = alerts
-            .get(&AlertType::TaskChronicallyFailing)
+        let current_disable_at = alerts[&AlertType::TaskChronicallyFailing]
+            .extra_as::<TaskChronicallyFailingArguments>()
             .unwrap()
-            .extra
-            .get(EXTRA_DISABLE_AT)
-            .unwrap()
-            .as_str()
-            .unwrap();
+            .disable_at;
         assert_eq!(original_disable_at, current_disable_at);
     }
 
@@ -1188,15 +1157,10 @@ mod test {
         );
         assert!(reason.is_none());
 
-        let original_disable_at = alerts
-            .get(&AlertType::TaskIdle)
-            .expect("just fired")
-            .extra
-            .get(EXTRA_DISABLE_AT)
+        let original_disable_at = alerts[&AlertType::TaskIdle]
+            .extra_as::<TaskIdleArguments>()
             .unwrap()
-            .as_str()
-            .unwrap()
-            .to_string();
+            .disable_at;
 
         // Shrink the grace period to 1 day. If disable_at were recomputed,
         // tick 2 would set it to now+1d and immediately trigger auto-disable
@@ -1217,14 +1181,10 @@ mod test {
         assert!(reason.is_none());
 
         // Verify the stored disable_at hasn't changed.
-        let current_disable_at = alerts
-            .get(&AlertType::TaskIdle)
+        let current_disable_at = alerts[&AlertType::TaskIdle]
+            .extra_as::<TaskIdleArguments>()
             .unwrap()
-            .extra
-            .get(EXTRA_DISABLE_AT)
-            .unwrap()
-            .as_str()
-            .unwrap();
+            .disable_at;
         assert_eq!(original_disable_at, current_disable_at);
     }
 
