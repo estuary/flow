@@ -2,6 +2,8 @@
 //! Command output is saved to the sandbox under `.estuary/command/<id>`,
 //! so reset and delete discard them.
 
+pub mod snapshots;
+
 use anyhow::Context;
 use futures::StreamExt;
 
