@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Publish this checkout's flowctl, flow-connector-init and sops for local:funnel to serve"
+#MISE depends=["build:local-rust", "build:connector-init", "build:sops"]
+
+source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/../build/lib.sh"
+ensure_stack_env
+prepare_dirs
+
+# An agent's sandbox downloads these through local:funnel, as it would the
+# assets of a flowctl release. So they're packaged as a Linux x86-64 release
+# is. They're the stack's own debug builds, stripped of debug info: Funnel's
+# bandwidth makes a download of the unstripped flowctl slow.
+if [ "$(uname -m)" != x86_64 ]; then
+    echo "Error: releases are built for Linux x86-64, and this machine is $(uname -m)." >&2
+    exit 1
+fi
+RELEASES_DIR="${FLOW_STACK_DIR}/releases"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "${STAGING}"' EXIT
+
+objcopy --strip-debug "${CARGO_TARGET_DIR}/debug/flowctl" "${STAGING}/flowctl"
+objcopy --strip-debug "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/debug/flow-connector-init" \
+    "${STAGING}/flow-connector-init"
+objcopy --strip-debug "${GOBIN}/sops" "${STAGING}/sops"
+
+package_flowctl_release "${STAGING}" "${RELEASES_DIR}" flowctl-x86_64-linux
+echo "Published to ${RELEASES_DIR}:"
+for asset in flowctl-x86_64-linux flowctl-x86_64-linux.tar.gz; do
+    echo "  ${asset}  $(du -h "${RELEASES_DIR}/${asset}" | cut -f1)"
+done
+
+if [ -f "${FLOW_STACK_DIR}/funnel.env" ]; then
+    echo "Served at $(sed -n 's/^RELEASES_URL=//p' "${FLOW_STACK_DIR}/funnel.env")/"
+else
+    echo "Start local:funnel to serve them."
+fi

@@ -97,6 +97,7 @@ Offsets within a stack's 1000-wide block:
 | +25 | bigtable emulator |
 | +30 / +31 | dekaf upstream Kafka / KRaft controller |
 | +40 | data-plane-controller (dev-facing) |
+| +45 | MCP server (`estuary/mcp`'s `local:serve`) |
 | +200 + 100·p | data plane `p ∈ 0..7` (`FLOW_PLANE_BASE` = base+200) |
 
 Not stack-scoped: cockpit :9090, and the dashboard/UI origin
@@ -484,6 +485,14 @@ flowctl catalog list        # FLOWCTL_PROFILE is ambient
 flowctl picks up `FLOW_AUTH_TOKEN` (a refresh token), which takes precedence over
 loaded config.
 
+The task also serves a tenant that a dashboard user created, as testing MCP
+requires: name that tenant and the user's email, and the task emits the user's
+credentials.
+
+```bash
+mise run local:test-tenant --tenant <tenant> --user <email>
+```
+
 ## Driving a local runtime QA loop
 
 Keep the stack stateful while iterating. After changing reactor-side Go or Rust,
@@ -531,6 +540,27 @@ With a single stack on the host you can omit `[stack]`. It:
 
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
+
+## MCP
+
+The README of `estuary/mcp` walks through serving claude.ai or ChatGPT from a
+stack, with `local:funnel`.
+
+`local:funnel` makes this machine reachable from the internet. It refuses to
+run until the stack signs tokens with its own secret, and the restart that
+takes resets the stack's database. Run `local:funnel` before `local:stack` to
+avoid that.
+
+An agent such as claude.ai runs flowctl in its own sandbox, off this machine.
+So Funnel also serves what that flowctl uses:
+- the agent's API (`/api/` and `/authorize/`), which approvals' profiles name;
+- config-encryption (`/v1/encrypt-config`);
+- this checkout's flowctl, flow-connector-init and sops (`/dev/releases/`), which
+  `local:releases` publishes under the asset names of a flowctl release. Run it
+  again after changing flowctl.
+
+The data plane stays private. `/authorize/` hands out its localhost addresses,
+so commands which read journals or task logs work only on this machine.
 
 ## Standalone helpers
 
