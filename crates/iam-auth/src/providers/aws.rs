@@ -21,22 +21,12 @@ pub async fn generate_tokens(config: &AWSConfig, task_name: &str) -> anyhow::Res
 
     let sts_client = aws_sdk_sts::Client::new(&aws_config);
 
-    // Sanitize and truncate task_name to fit within AWS role session name limit of 64 chars
-    // AWS role session names must match pattern [\\w+=,.@-]*
-    // Format: "flow.{task_name}@{timestamp}" - keeping task_name <= 48 chars
-    let sanitized_task_name = task_name.replace('/', ".");
-    let truncated_task_name = if sanitized_task_name.len() > 48 {
-        &sanitized_task_name[sanitized_task_name.len() - 48..]
-    } else {
-        &sanitized_task_name
-    };
-
     let assume_role_request = sts_client
         .assume_role_with_web_identity()
         .role_arn(&config.aws_role_arn)
         .role_session_name(&format!(
             "flow.{}@{}",
-            truncated_task_name,
+            truncate_task_name(task_name),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs()
@@ -69,4 +59,39 @@ pub async fn generate_tokens(config: &AWSConfig, task_name: &str) -> anyhow::Res
         session_token: credentials.session_token().to_string(),
         expires_at,
     })
+}
+
+/// Sanitize and truncate `task_name` to fit within an AWS role session name.
+/// Session names are at most 64 chars and must match `[\w+=,.@-]*`.
+/// They're formatted as "flow.{task_name}@{timestamp}", leaving 48 bytes for the task name.
+fn truncate_task_name(task_name: &str) -> String {
+    let sanitized = task_name.replace('/', ".");
+    if sanitized.len() <= 48 {
+        return sanitized;
+    }
+    // Round up to a char boundary: `len() - 48` may fall inside a multi-byte character.
+    let start = sanitized.ceil_char_boundary(sanitized.len() - 48);
+    sanitized[start..].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_truncate_task_name() {
+        let cases = [
+            // A short name is kept whole.
+            "acmeCo/orders",
+            // A long name keeps its last 48 bytes.
+            "acmeCo/a-long-prefix/another-long-prefix/source-postgres/orders",
+            // The 48 byte cut falls inside of `é`, which is dropped.
+            "acmeCo/é/another-long-prefix/source-postgres/orders-v10",
+        ];
+        insta::assert_debug_snapshot!(cases.map(super::truncate_task_name), @r#"
+        [
+            "acmeCo.orders",
+            "refix.another-long-prefix.source-postgres.orders",
+            ".another-long-prefix.source-postgres.orders-v10",
+        ]
+        "#);
+    }
 }
