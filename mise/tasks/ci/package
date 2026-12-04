@@ -21,7 +21,7 @@ cat > ${HOME}/flow-package/tags <<EOF
 $(git describe --tags --dirty)
 EOF
 
-ln $(which sops) ${PACKAGE_DIR}/sops
+ln ${GOBIN}/sops ${PACKAGE_DIR}/
 ln ${CARGO_TARGET_DIR}/${ARCH}-unknown-linux-musl/release/capture-python ${PACKAGE_DIR}/
 ln ${CARGO_TARGET_DIR}/${ARCH}-unknown-linux-musl/release/derive-python ${PACKAGE_DIR}/
 ln ${CARGO_TARGET_DIR}/${ARCH}-unknown-linux-musl/release/derive-typescript ${PACKAGE_DIR}/
