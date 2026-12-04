@@ -997,13 +997,13 @@ mod tests {
         );
     }
 
-    fn billing_threshold_exceeded_arguments(subtotal_usd_cents: i64) -> serde_json::Value {
+    fn billing_threshold_exceeded_arguments(charges_usd_cents: i64) -> serde_json::Value {
         arguments(
             BillingThresholdExceededArguments {
                 tenant: "acmeCo/".to_string(),
                 month: "January 2024".to_string(),
                 threshold_usd_cents: 100_000,
-                subtotal_usd_cents,
+                charges_usd_cents,
             },
             &[user_a()],
         )
