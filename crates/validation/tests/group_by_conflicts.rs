@@ -66,6 +66,21 @@ test://example/catalog.yaml:
 }
 
 #[test]
+fn test_trial_storage_disables_binding() {
+    let (selections, errors) = common::run_selection(
+        MODEL_YAML,
+        r#"
+driver:
+  storageMappings:
+    the/:
+      stores: [{ provider: GCS, bucket: estuary-trial, prefix: collection-data/ }]
+      recoveryStores: [{ provider: GCS, bucket: estuary-trial }]
+"#,
+    );
+    insta::assert_debug_snapshot!((selections, errors));
+}
+
+#[test]
 fn test_reenable_with_backfill() {
     // Backfilling a re-enabled binding allows the changed group-by.
     let (selections, errors) = common::run_selection(
