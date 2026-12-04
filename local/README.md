@@ -97,6 +97,7 @@ Offsets within a stack's 1000-wide block:
 | +25 | bigtable emulator |
 | +30 / +31 | dekaf upstream Kafka / KRaft controller |
 | +40 | data-plane-controller (dev-facing) |
+| +45 | MCP server (`estuary/mcp`'s `local:serve`) |
 | +200 + 100·p | data plane `p ∈ 0..7` (`FLOW_PLANE_BASE` = base+200) |
 
 Not stack-scoped: cockpit :9090, and the dashboard/UI origin
@@ -488,6 +489,17 @@ flowctl catalog list        # FLOWCTL_PROFILE is ambient
 flowctl picks up `FLOW_AUTH_TOKEN` (a refresh token), which takes precedence over
 loaded config.
 
+A tenant's sandboxes require its acceptance of the sandbox agreement. Neither
+the dashboard nor `legalAccept` records it until sandboxes launch, so
+`--sandbox-agreement` records it as the user. This also serves a tenant that a
+dashboard user created, as testing MCP requires: name that tenant and the
+user's email, and the task accepts the agreement and emits the user's
+credentials.
+
+```bash
+mise run local:test-tenant --tenant <tenant> --user <email> --sandbox-agreement
+```
+
 ## Driving a local runtime QA loop
 
 Keep the stack stateful while iterating. After changing reactor-side Go or Rust,
@@ -536,7 +548,7 @@ With a single stack on the host you can omit `[stack]`. It:
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
 
-## Sandboxes
+## Sandboxes and MCP
 
 A stack's agent runs each sandbox as a Docker container of its image,
 `flow-sandbox:<stack>`, which includes the stack's flowctl and
@@ -553,8 +565,16 @@ Commands in a sandbox run connectors, as `flowctl generate` and `preview` do,
 with rootless Podman. On a host with AppArmor, sandbox containers run under the
 profile `local/sandbox.apparmor`, which the task may ask for `sudo` to install.
 
+A tenant's sandboxes also require its sandbox agreement: see `--sandbox-agreement`
+in "Provisioning tenant credentials".
 `crates/control-plane-api/src/sandboxes/docker.rs` documents how the
-containers behave.
+containers behave. The README of `estuary/mcp` walks through serving claude.ai
+or ChatGPT from a stack, with `local:funnel`.
+
+`local:funnel` makes this machine reachable from the internet. It refuses to
+run until the stack signs tokens with its own secret, and the restart that
+takes resets the stack's database. Run `local:funnel` before `local:stack` to
+avoid that.
 
 ## Standalone helpers
 
