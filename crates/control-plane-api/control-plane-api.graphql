@@ -2160,6 +2160,17 @@ type MutationRoot {
 	"""
 	sandboxCreate(catalogName: Name!): Sandbox!
 	"""
+	Approves a credential for the commands of a sandbox workspace, which
+	replaces any approval of the same workspace and name.
+	
+	The masks narrow the caller's own authority, as do those of
+	`POST /api/v1/auth/token`. `capabilityMask` names `CapabilityBundle`
+	values in any case. Each tenant the masks reach must have accepted a
+	sandbox agreement. Empty masks are allowed, and make a credential which
+	identifies the user without granting access.
+	"""
+	sandboxCredentialApprove(catalogName: Name!, workspace: String!, name: String!, capabilityMask: [String!]!, prefixMask: [String!]!, durationMinutes: Int!): SandboxCredential!
+	"""
 	Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
 	state until it's RUNNING. A FAILED sandbox can't start.
 	"""
@@ -2926,10 +2937,11 @@ type QueryRoot {
 	owned by the caller. Read it for each command.
 	
 	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token.
-	It identifies the caller and grants nothing. Callers who may not mint
-	restricted tokens are refused.
+	It has the masks of the named `credential`, which the caller must have
+	approved for `workspace`. Without one, it identifies the caller and
+	grants nothing. Callers who may not mint restricted tokens are refused.
 	"""
-	sandboxExecEndpoint(catalogName: Name!, workspace: String!): SandboxExecEndpoint!
+	sandboxExecEndpoint(catalogName: Name!, workspace: String!, credential: String): SandboxExecEndpoint!
 	sandboxes: [Sandbox!]!
 	"""
 	Returns a discover visible to the caller, or null.
@@ -3034,6 +3046,33 @@ type Sandbox {
 	stopped.
 	"""
 	snapshotAt: DateTime
+	"""
+	Unexpired credential approvals of the sandbox's workspaces.
+	"""
+	credentials: [SandboxCredential!]!
+}
+
+"""
+A user's approval of a credential for the commands of a sandbox workspace.
+A command which names the credential receives, as `FLOW_AUTH_TOKEN`, a
+token minted from the caller's own authority and restricted to the
+approval's masks. Nothing secret is stored.
+"""
+type SandboxCredential {
+	workspace: String!
+	name: String!
+	"""
+	Names of the capability bundles to which minted tokens are restricted.
+	"""
+	capabilityMask: [String!]!
+	"""
+	Catalog prefixes to which minted tokens are restricted.
+	"""
+	prefixMask: [String!]!
+	"""
+	No token is minted from the approval after this time.
+	"""
+	expiresAt: DateTime!
 }
 
 """

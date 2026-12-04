@@ -133,7 +133,102 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
       }
     },
     {
+      "missingCredential": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "credential \"nope\" is not approved for workspace \"ws\" of this sandbox",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "otherWorkspace": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "credential \"good\" is not approved for workspace \"other\" of this sandbox",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expiredCredential": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "credential \"expired\" of workspace \"ws\" expired at 2020-01-01T00:00:00Z; approve it again",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nonApprover": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "credential \"bobs\" of workspace \"ws\" was approved by another user",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "restrictedCaller": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "sandbox commands run with a token minted from yours: Restricted tokens cannot mint new tokens",
+            "path": [
+              "sandboxExecEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "restrictedCallerWithoutCredential": {
         "data": null,
         "errors": [
           {
@@ -152,27 +247,58 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
       }
     }
   ],
-  "running": {
-    "claims": {
-      "aud": "authenticated",
-      "capability_mask": [],
-      "email": "alice@example.test",
-      "lifetime": 3600,
-      "prefix_mask": [],
-      "role": "postgrest_cant_use_this_token",
-      "sub": "11111111-1111-1111-1111-111111111111"
+  "running": [
+    {
+      "claims": {
+        "aud": "authenticated",
+        "capability_mask": [],
+        "email": "alice@example.test",
+        "lifetime": 3600,
+        "prefix_mask": [],
+        "role": "postgrest_cant_use_this_token",
+        "sub": "11111111-1111-1111-1111-111111111111"
+      },
+      "credential": null,
+      "endpoint": {
+        "env": "<env>",
+        "expiresAt": null,
+        "metadata": [
+          {
+            "name": "x-fake-instance",
+            "value": "#1"
+          }
+        ],
+        "state": "RUNNING",
+        "url": "<url>"
+      }
     },
-    "endpoint": {
-      "env": "<env>",
-      "expiresAt": null,
-      "metadata": [
-        {
-          "name": "x-fake-instance",
-          "value": "#1"
-        }
-      ],
-      "state": "RUNNING",
-      "url": "<url>"
+    {
+      "claims": {
+        "aud": "authenticated",
+        "capability_mask": [
+          "Viewer"
+        ],
+        "email": "alice@example.test",
+        "lifetime": 3600,
+        "prefix_mask": [
+          "acmeCo/"
+        ],
+        "role": "postgrest_cant_use_this_token",
+        "sub": "11111111-1111-1111-1111-111111111111"
+      },
+      "credential": "good",
+      "endpoint": {
+        "env": "<env>",
+        "expiresAt": null,
+        "metadata": [
+          {
+            "name": "x-fake-instance",
+            "value": "#1"
+          }
+        ],
+        "state": "RUNNING",
+        "url": "<url>"
+      }
     }
-  }
+  ]
 }

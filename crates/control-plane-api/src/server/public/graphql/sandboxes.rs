@@ -1,12 +1,16 @@
 //! GraphQL operations over [`crate::sandboxes`].
 
 use async_graphql::Context;
+use itertools::Itertools;
 use std::sync::Arc;
 
 /// A Linux environment that runs the user's shell commands. While it runs, an
 /// instance hosts it. What it keeps while it's stopped is its `/work`.
 #[derive(Debug, async_graphql::SimpleObject)]
+#[graphql(complex)]
 pub struct Sandbox {
+    #[graphql(skip)]
+    pub id: models::Id,
     pub catalog_name: models::Name,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub state: SandboxState,
@@ -41,10 +45,87 @@ impl From<crate::sandboxes::Sandbox> for Sandbox {
             Status::Failed => SandboxState::Failed,
         };
         Self {
+            id: sandbox.id,
             catalog_name: models::Name::new(sandbox.catalog_name),
             created_at: sandbox.created_at,
             state,
             snapshot_at: sandbox.snapshot_at,
+        }
+    }
+}
+
+#[async_graphql::ComplexObject]
+impl Sandbox {
+    /// Unexpired credential approvals of the sandbox's workspaces.
+    async fn credentials(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Vec<SandboxCredential>> {
+        let env = ctx.data::<crate::Envelope>()?;
+
+        let credentials = sqlx::query_as!(
+            crate::sandboxes::credentials::Credential,
+            r#"
+            select
+                workspace,
+                name,
+                capability_mask,
+                prefix_mask,
+                approved_by,
+                expires_at
+            from internal.sandbox_credentials
+            where sandbox_id = $1 and expires_at > now()
+            order by workspace, name
+            "#,
+            self.id as models::Id,
+        )
+        .fetch_all(&env.pg_pool)
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, sandbox_id = %self.id, "failed to fetch sandbox credentials");
+            async_graphql::Error::new("failed to fetch sandbox credentials")
+        })?;
+
+        Ok(credentials
+            .into_iter()
+            .map(SandboxCredential::from)
+            .collect())
+    }
+}
+
+/// A user's approval of a credential for the commands of a sandbox workspace.
+/// A command which names the credential receives, as `FLOW_AUTH_TOKEN`, a
+/// token minted from the caller's own authority and restricted to the
+/// approval's masks. Nothing secret is stored.
+#[derive(Debug, async_graphql::SimpleObject)]
+pub struct SandboxCredential {
+    pub workspace: String,
+    pub name: String,
+    /// Names of the capability bundles to which minted tokens are restricted.
+    pub capability_mask: Vec<String>,
+    /// Catalog prefixes to which minted tokens are restricted.
+    pub prefix_mask: Vec<String>,
+    /// No token is minted from the approval after this time.
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<crate::sandboxes::credentials::Credential> for SandboxCredential {
+    fn from(credential: crate::sandboxes::credentials::Credential) -> Self {
+        let crate::sandboxes::credentials::Credential {
+            workspace,
+            name,
+            capability_mask,
+            prefix_mask,
+            approved_by: _,
+            expires_at,
+        } = credential;
+
+        Self {
+            workspace,
+            name,
+            capability_mask,
+            prefix_mask,
+            expires_at,
         }
     }
 }
@@ -97,13 +178,15 @@ impl SandboxesQuery {
     /// owned by the caller. Read it for each command.
     ///
     /// The command's `FLOW_AUTH_TOKEN` is minted from the caller's token.
-    /// It identifies the caller and grants nothing. Callers who may not mint
-    /// restricted tokens are refused.
+    /// It has the masks of the named `credential`, which the caller must have
+    /// approved for `workspace`. Without one, it identifies the caller and
+    /// grants nothing. Callers who may not mint restricted tokens are refused.
     async fn sandbox_exec_endpoint(
         &self,
         ctx: &Context<'_>,
         catalog_name: models::Name,
         workspace: String,
+        credential: Option<String>,
     ) -> async_graphql::Result<SandboxExecEndpoint> {
         let env = ctx.data::<crate::Envelope>()?;
         let app = ctx.data::<Arc<crate::App>>()?;
@@ -126,7 +209,8 @@ impl SandboxesQuery {
             return Ok(not_running(state));
         }
 
-        let token = mint_command_token(app, claims).await?;
+        let token =
+            mint_command_token(app, claims, sandbox.id, &workspace, credential.as_deref()).await?;
 
         let endpoint = async {
             app.sandbox_providers
@@ -247,6 +331,92 @@ impl SandboxesMutation {
         Ok(sandbox.into())
     }
 
+    /// Approves a credential for the commands of a sandbox workspace, which
+    /// replaces any approval of the same workspace and name.
+    ///
+    /// The masks narrow the caller's own authority, as do those of
+    /// `POST /api/v1/auth/token`. `capabilityMask` names `CapabilityBundle`
+    /// values in any case. Each tenant the masks reach must have accepted a
+    /// sandbox agreement. Empty masks are allowed, and make a credential which
+    /// identifies the user without granting access.
+    async fn sandbox_credential_approve(
+        &self,
+        ctx: &Context<'_>,
+        catalog_name: models::Name,
+        workspace: String,
+        name: String,
+        capability_mask: Vec<String>,
+        prefix_mask: Vec<String>,
+        duration_minutes: i32,
+    ) -> async_graphql::Result<SandboxCredential> {
+        let env = ctx.data::<crate::Envelope>()?;
+        let claims = env.claims()?;
+
+        crate::sandboxes::credentials::validate(&workspace, &name, duration_minutes)
+            .map_err(async_graphql::Error::new)?;
+        // Store each bundle once, by its name.
+        let capability_mask = capability_mask
+            .iter()
+            .map(|name| models::authz::parse_capability_bundle(name))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(async_graphql::Error::new)?
+            .into_iter()
+            .unique()
+            .map(|bundle| <&str>::from(bundle).to_string())
+            .collect::<Vec<_>>();
+        let tenants = crate::sandboxes::credentials::consent_tenants(&prefix_mask)
+            .map_err(async_graphql::Error::new)?;
+
+        // resolve_sandbox will error if the user doesn't own catalog_name
+        let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
+        crate::server::public::token_exchange::verify_may_mint(claims, &env.pg_pool).await?;
+
+        for tenant in &tenants {
+            let accepted = super::legal_terms::check_authorized_consent(
+                env,
+                tenant,
+                super::legal_terms::LegalTermsType::Sandbox,
+                super::legal_terms::ConsentVersion::Gte(1),
+            )
+            .await?;
+
+            if !accepted {
+                return Err(async_graphql::Error::new(format!(
+                    "Tenant {tenant} must accept a sandbox agreement before sandbox credentials may access it. Accept at {}",
+                    consent_url(tenant)
+                )));
+            }
+        }
+
+        let credential = crate::sandboxes::credentials::approve(
+            &env.pg_pool,
+            sandbox.id,
+            &workspace,
+            &name,
+            &capability_mask,
+            &prefix_mask,
+            claims.sub,
+            duration_minutes,
+        )
+        .await
+        .map_err(|err| {
+            tracing::error!(?err, %sandbox.id, "failed to approve sandbox credential");
+            async_graphql::Error::new("failed to approve sandbox credential")
+        })?;
+
+        tracing::info!(
+            %claims.sub,
+            %sandbox.id,
+            %workspace,
+            %name,
+            ?capability_mask,
+            ?prefix_mask,
+            %credential.expires_at,
+            "approved sandbox credential"
+        );
+        Ok(credential.into())
+    }
+
     /// Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
     /// state until it's RUNNING. A FAILED sandbox can't start.
     async fn sandbox_start(
@@ -351,19 +521,65 @@ fn not_running(state: SandboxState) -> SandboxExecEndpoint {
     }
 }
 
-/// Mints the `FLOW_AUTH_TOKEN` of a command, which identifies the caller and
-/// grants nothing.
+/// Mints the `FLOW_AUTH_TOKEN` of a command. Without a credential, the token
+/// identifies the caller and grants nothing. With one, its approval must be
+/// unexpired and the caller's own. The token has the approval's masks, and
+/// doesn't outlive the approval.
 async fn mint_command_token(
     app: &crate::App,
     claims: &crate::ControlClaims,
+    sandbox_id: models::Id,
+    workspace: &str,
+    credential: Option<&str>,
 ) -> async_graphql::Result<String> {
     let now = tokens::now();
-    let expires_at = now + crate::server::public::token_exchange::RESTRICTED_TOKEN_DURATION;
+    let mut expires_at = now + crate::server::public::token_exchange::RESTRICTED_TOKEN_DURATION;
+
+    let (capability_mask, prefix_mask) = match credential {
+        None => (Vec::new(), Vec::new()),
+        Some(name) => {
+            let approval =
+                crate::sandboxes::credentials::fetch(&app.pg_pool, sandbox_id, workspace, name)
+                    .await
+                    .map_err(|err| {
+                        tracing::error!(?err, %sandbox_id, "failed to fetch sandbox credential");
+                        async_graphql::Error::new("failed to fetch sandbox credential")
+                    })?;
+            let Some(approval) = approval else {
+                return Err(async_graphql::Error::new(format!(
+                    "credential {name:?} is not approved for workspace {workspace:?} of this sandbox"
+                )));
+            };
+            if approval.expires_at <= now {
+                return Err(async_graphql::Error::new(format!(
+                    "credential {name:?} of workspace {workspace:?} expired at {}; approve it again",
+                    approval
+                        .expires_at
+                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+                )));
+            }
+            if approval.approved_by != claims.sub {
+                return Err(async_graphql::Error::new(format!(
+                    "credential {name:?} of workspace {workspace:?} was approved by another user"
+                )));
+            }
+
+            expires_at = std::cmp::min(expires_at, approval.expires_at);
+            // The approval stored only names it parsed.
+            let capability_mask = approval
+                .capability_mask
+                .iter()
+                .map(|name| models::authz::parse_capability_bundle(name))
+                .collect::<Result<Vec<_>, _>>()
+                .expect("approved capability bundles parse");
+            (capability_mask, approval.prefix_mask)
+        }
+    };
 
     let minted = crate::server::public::token_exchange::mint_restricted_token(
         claims,
-        Some(Vec::new()),
-        Some(Vec::new()),
+        Some(capability_mask),
+        Some(prefix_mask),
         now,
         expires_at,
         app,
@@ -615,6 +831,221 @@ mod test {
             "snapshots": std::fs::read_dir(_snapshots_dir.path()).unwrap().count(),
         }));
     }
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn sandbox_credential_approvals(pool: sqlx::PgPool) {
+        let alice = uuid::Uuid::from_bytes([0x11; 16]);
+        let bob = uuid::Uuid::from_bytes([0x22; 16]);
+        sqlx::query(
+            "INSERT INTO auth.users (id, email)
+             VALUES ($1, 'alice@example.test'), ($2, 'bob@example.test')",
+        )
+        .bind(alice)
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO tenants (tenant) VALUES ('acmeCo/'), ('otherCo/'), ('thirdCo/')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO user_grants (user_id, object_role, capability, bundles) VALUES
+             ($1, 'acmeCo/', 'read', ARRAY['create_sandbox']::capability_bundle[]),
+             ($1, 'otherCo/', 'read', ARRAY[]::capability_bundle[]),
+             ($2, 'acmeCo/', 'read', ARRAY[]::capability_bundle[])",
+        )
+        .bind(alice)
+        .bind(bob)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Only acmeCo/ has accepted the sandbox agreement.
+        sqlx::query(
+            "INSERT INTO internal.tenant_consent
+                 (user_id, user_email, terms_id, tenant_name, tenant_id)
+             SELECT $1, 'alice@example.test', l.id, t.tenant, t.id
+             FROM internal.legal_terms l CROSS JOIN tenants t
+             WHERE l.type = 'sandbox' AND l.version = 1 AND t.tenant = 'acmeCo/'",
+        )
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let fake = std::sync::Arc::new(crate::sandboxes::fake::Fake::new("fake"));
+        let providers = crate::sandboxes::Providers::new(
+            vec![fake.clone() as std::sync::Arc<dyn crate::sandboxes::provider::Provider>],
+            Some("fake"),
+        )
+        .unwrap();
+        let server = crate::test_server::TestServer::start_with_sandbox_providers(
+            pool.clone(),
+            crate::test_server::snapshot(pool.clone(), false).await,
+            providers,
+        )
+        .await;
+        let alice_token = server.make_access_token(alice, Some("alice@example.test"));
+        let bob_token = server.make_access_token(bob, Some("bob@example.test"));
+        let restricted_token = server.make_restricted_access_token(
+            alice,
+            Some("alice@example.test"),
+            Some(Vec::new()),
+            None,
+        );
+
+        let mut outcomes = Vec::new();
+        let mut run = async |step: &str, token: &str, query: &str| {
+            let response: serde_json::Value = server
+                .graphql(&serde_json::json!({ "query": query }), Some(token))
+                .await;
+            outcomes.push(serde_json::json!({ step: response }));
+        };
+        let approve = |workspace: &str,
+                       name: &str,
+                       capability_mask: &str,
+                       prefixes: &str,
+                       minutes: i32| {
+            format!(
+                r#"mutation {{ sandboxCredentialApprove(
+                    catalogName: "acmeCo/sandbox", workspace: "{workspace}", name: "{name}",
+                    capabilityMask: {capability_mask}, prefixMask: {prefixes}, durationMinutes: {minutes}
+                ) {{ workspace name capabilityMask prefixMask }} }}"#
+            )
+        };
+
+        run(
+            "create",
+            &alice_token,
+            r#"mutation { sandboxCreate(catalogName: "acmeCo/sandbox") { catalogName } }"#,
+        )
+        .await;
+
+        // An empty-scope credential needs no consent.
+        run(
+            "approveEmpty",
+            &alice_token,
+            &approve("ws", "ident", "[]", "[]", 60),
+        )
+        .await;
+        run(
+            "approveScoped",
+            &alice_token,
+            &approve(
+                "ws",
+                "reader",
+                r#"["Viewer", "Viewer"]"#,
+                r#"["acmeCo/", "acmeCo/nested/", "ops/dp/public/", "ops/dp/private/acmeCo/"]"#,
+                480,
+            ),
+        )
+        .await;
+
+        for (step, token, query) in [
+            (
+                "invalidWorkspace",
+                &alice_token,
+                approve("WS", "x", "[]", "[]", 60),
+            ),
+            (
+                "invalidName",
+                &alice_token,
+                approve("ws", "-x", "[]", "[]", 60),
+            ),
+            (
+                "zeroDuration",
+                &alice_token,
+                approve("ws", "x", "[]", "[]", 0),
+            ),
+            (
+                "longDuration",
+                &alice_token,
+                approve("ws", "x", "[]", "[]", 481),
+            ),
+            (
+                "unknownCapability",
+                &alice_token,
+                approve("ws", "x", r#"["Viewer", "read"]"#, "[]", 60),
+            ),
+            (
+                "invalidPrefix",
+                &alice_token,
+                approve("ws", "x", "[]", r#"["acmeCo"]"#, 60),
+            ),
+            (
+                "unsupportedPrefix",
+                &alice_token,
+                approve("ws", "x", "[]", r#"["ops/tasks/"]"#, 60),
+            ),
+            (
+                "consentMissing",
+                &alice_token,
+                approve("ws", "x", "[]", r#"["acmeCo/", "otherCo/"]"#, 60),
+            ),
+            (
+                "privateDataPlaneConsentMissing",
+                &alice_token,
+                approve("ws", "x", "[]", r#"["ops/dp/private/otherCo/"]"#, 60),
+            ),
+            (
+                "tenantUnauthorized",
+                &alice_token,
+                approve("ws", "x", "[]", r#"["thirdCo/"]"#, 60),
+            ),
+            ("notOwner", &bob_token, approve("ws", "x", "[]", "[]", 60)),
+            (
+                "restrictedCaller",
+                &restricted_token,
+                approve("ws", "x", "[]", "[]", 60),
+            ),
+        ] {
+            run(step, token, &query).await;
+        }
+
+        // Approving again replaces the approval.
+        run(
+            "replace",
+            &alice_token,
+            &approve("ws", "reader", r#"["Admin"]"#, r#"["acmeCo/nested/"]"#, 30),
+        )
+        .await;
+        run(
+            "otherWorkspace",
+            &alice_token,
+            &approve("other-ws", "reader", "[]", "[]", 1),
+        )
+        .await;
+
+        sqlx::query(
+            "UPDATE internal.sandbox_credentials SET expires_at = now() - interval '1 minute'
+             WHERE name = 'ident'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        run(
+            "list",
+            &alice_token,
+            r#"query { sandbox(catalogName: "acmeCo/sandbox") {
+                credentials { workspace name capabilityMask prefixMask }
+            } }"#,
+        )
+        .await;
+
+        // Each row's duration and approver. The expired row remains.
+        let rows: Vec<(String, String, i32, bool)> = sqlx::query_as(
+            "SELECT workspace, name,
+                    extract(epoch from expires_at - created_at)::int4,
+                    approved_by = $1
+             FROM internal.sandbox_credentials ORDER BY workspace, name",
+        )
+        .bind(alice)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        insta::assert_json_snapshot!(serde_json::json!({"outcomes": outcomes, "rows": rows}));
+    }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn sandbox_exec_endpoint(pool: sqlx::PgPool) {
@@ -646,6 +1077,7 @@ mod test {
         .await;
 
         let (snapshots, _snapshots_dir) = crate::sandboxes::fake::snapshots();
+        let mut sandboxes = Vec::new();
         for name in [
             "acmeCo/sandbox",
             "acmeCo/starting",
@@ -653,14 +1085,16 @@ mod test {
             "acmeCo/stopped",
             "acmeCo/failed",
         ] {
-            crate::sandboxes::fake::create_running(
-                &server.app.sandbox_providers,
-                &snapshots,
-                &pool,
-                alice,
-                name,
-            )
-            .await;
+            sandboxes.push(
+                crate::sandboxes::fake::create_running(
+                    &server.app.sandbox_providers,
+                    &snapshots,
+                    &pool,
+                    alice,
+                    name,
+                )
+                .await,
+            );
         }
         sqlx::query(
             "UPDATE internal.sandboxes SET
@@ -668,6 +1102,32 @@ mod test {
                 provider = CASE WHEN catalog_name IN ('acmeCo/stopped', 'acmeCo/failed') THEN NULL ELSE provider END,
                 provider_state = CASE WHEN catalog_name IN ('acmeCo/stopped', 'acmeCo/failed') THEN NULL ELSE provider_state END
              WHERE catalog_name <> 'acmeCo/sandbox'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let approve = async |name: &str, approved_by: uuid::Uuid| {
+            crate::sandboxes::credentials::approve(
+                &pool,
+                sandboxes[0].id,
+                "ws",
+                name,
+                &["Viewer".to_string()],
+                &["acmeCo/".to_string()],
+                approved_by,
+                // Longer than a token lives, so tokens are capped at an hour.
+                120,
+            )
+            .await
+            .unwrap();
+        };
+        approve("expired", alice).await;
+        approve("bobs", bob).await;
+        approve("good", alice).await;
+        sqlx::query(
+            "UPDATE internal.sandbox_credentials
+             SET expires_at = '2020-01-01T00:00:00Z' WHERE name = 'expired'",
         )
         .execute(&pool)
         .await
@@ -681,62 +1141,88 @@ mod test {
             None,
             Some(vec!["acmeCo/".to_string()]),
         );
-        let query = |catalog_name: &str, workspace: &str| {
+        let query = |catalog_name: &str, workspace: &str, credential: Option<&str>| {
             serde_json::json!({
-                "query": r#"query($catalogName: Name!, $workspace: String!) {
-                    sandboxExecEndpoint(catalogName: $catalogName, workspace: $workspace) {
+                "query": r#"query($catalogName: Name!, $workspace: String!, $credential: String) {
+                    sandboxExecEndpoint(catalogName: $catalogName, workspace: $workspace, credential: $credential) {
                         state url metadata { name value } expiresAt env { name value }
                     }
                 }"#,
                 "variables": {
                     "catalogName": catalog_name,
                     "workspace": workspace,
+                    "credential": credential,
                 },
             })
         };
 
         let mut outcomes = Vec::new();
         for (step, token, query) in [
-            ("unauthenticated", None, query("acmeCo/sandbox", "ws")),
+            ("unauthenticated", None, query("acmeCo/sandbox", "ws", None)),
             (
                 "notOwner",
                 Some(&bob_token),
-                query("acmeCo/sandbox", "ws"),
+                query("acmeCo/sandbox", "ws", None),
             ),
             (
                 "missing",
                 Some(&alice_token),
-                query("acmeCo/missing", "ws"),
+                query("acmeCo/missing", "ws", None),
             ),
             (
                 "invalidWorkspace",
                 Some(&alice_token),
-                query("acmeCo/sandbox", "../ws"),
+                query("acmeCo/sandbox", "../ws", None),
             ),
             (
                 "starting",
                 Some(&alice_token),
-                query("acmeCo/starting", "ws"),
+                query("acmeCo/starting", "ws", None),
             ),
             (
                 "stopping",
                 Some(&alice_token),
-                query("acmeCo/stopping", "ws"),
+                query("acmeCo/stopping", "ws", None),
             ),
             (
                 "stopped",
                 Some(&alice_token),
-                query("acmeCo/stopped", "ws"),
+                query("acmeCo/stopped", "ws", None),
             ),
             (
                 "failed",
                 Some(&alice_token),
-                query("acmeCo/failed", "ws"),
+                query("acmeCo/failed", "ws", None),
+            ),
+            (
+                "missingCredential",
+                Some(&alice_token),
+                query("acmeCo/sandbox", "ws", Some("nope")),
+            ),
+            (
+                "otherWorkspace",
+                Some(&alice_token),
+                query("acmeCo/sandbox", "other", Some("good")),
+            ),
+            (
+                "expiredCredential",
+                Some(&alice_token),
+                query("acmeCo/sandbox", "ws", Some("expired")),
+            ),
+            (
+                "nonApprover",
+                Some(&alice_token),
+                query("acmeCo/sandbox", "ws", Some("bobs")),
             ),
             (
                 "restrictedCaller",
                 Some(&restricted_token),
-                query("acmeCo/sandbox", "ws"),
+                query("acmeCo/sandbox", "ws", Some("good")),
+            ),
+            (
+                "restrictedCallerWithoutCredential",
+                Some(&restricted_token),
+                query("acmeCo/sandbox", "ws", None),
             ),
         ] {
             let response: serde_json::Value =
@@ -745,72 +1231,79 @@ mod test {
         }
 
         // A command run through the endpoint has its minted token.
-        let response: serde_json::Value = server
-            .graphql(&query("acmeCo/sandbox", "ws"), Some(&alice_token))
-            .await;
-        let endpoint = &response["data"]["sandboxExecEndpoint"];
-        let pairs = |field: &str| -> Vec<(String, String)> {
-            endpoint[field]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|pair| {
-                    (
-                        pair["name"].as_str().unwrap().to_string(),
-                        pair["value"].as_str().unwrap().to_string(),
-                    )
-                })
-                .collect()
-        };
-        let env = pairs("env");
-        let mut client = crate::sandboxes::provider::Endpoint {
-            url: endpoint["url"].as_str().unwrap().to_string(),
-            metadata: pairs("metadata"),
-            expires_at: None,
-        }
-        .dial()
-        .unwrap();
+        let mut running = Vec::new();
+        for credential in [None, Some("good")] {
+            let response: serde_json::Value = server
+                .graphql(
+                    &query("acmeCo/sandbox", "ws", credential),
+                    Some(&alice_token),
+                )
+                .await;
+            let endpoint = &response["data"]["sandboxExecEndpoint"];
+            let pairs = |field: &str| -> Vec<(String, String)> {
+                endpoint[field]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|pair| {
+                        (
+                            pair["name"].as_str().unwrap().to_string(),
+                            pair["value"].as_str().unwrap().to_string(),
+                        )
+                    })
+                    .collect()
+            };
+            let env = pairs("env");
+            let mut client = crate::sandboxes::provider::Endpoint {
+                url: endpoint["url"].as_str().unwrap().to_string(),
+                metadata: pairs("metadata"),
+                expires_at: None,
+            }
+            .dial()
+            .unwrap();
 
-        let start = proto::ExecRequest {
-            start: Some(proto::exec_request::Start {
-                workspace: "ws".to_string(),
-                command: "printf %s \"$FLOW_AUTH_TOKEN\"".to_string(),
-                env: env.iter().cloned().collect(),
+            let start = proto::ExecRequest {
+                start: Some(proto::exec_request::Start {
+                    workspace: "ws".to_string(),
+                    command: "printf %s \"$FLOW_AUTH_TOKEN\"".to_string(),
+                    env: env.iter().cloned().collect(),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let mut responses = client
-            .exec(futures::stream::iter([start]))
-            .await
-            .unwrap()
-            .into_inner();
-        let mut stdout = Vec::new();
-        while let Some(response) = responses.message().await.unwrap() {
-            stdout.extend_from_slice(&response.stdout);
+            };
+            let mut responses = client
+                .exec(futures::stream::iter([start]))
+                .await
+                .unwrap()
+                .into_inner();
+            let mut stdout = Vec::new();
+            while let Some(response) = responses.message().await.unwrap() {
+                stdout.extend_from_slice(&response.stdout);
+            }
+            let (_, token) = &env[0];
+            assert_eq!(String::from_utf8(stdout).unwrap(), *token);
+
+            // Claims of the minted token, with its lifetime in place of its times.
+            let payload = token.split('.').nth(1).unwrap();
+            let payload =
+                base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, payload)
+                    .unwrap();
+            let mut claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            let claims = claims.as_object_mut().unwrap();
+            let lifetime = claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap();
+            claims.remove("exp");
+            claims.remove("iat");
+            claims.insert("lifetime".to_string(), lifetime.into());
+
+            let mut endpoint = endpoint.clone();
+            endpoint["url"] = "<url>".into();
+            endpoint["env"] = "<env>".into();
+            running.push(serde_json::json!({
+                "credential": credential,
+                "endpoint": endpoint,
+                "claims": claims,
+            }));
         }
-        let (_, token) = &env[0];
-        assert_eq!(String::from_utf8(stdout).unwrap(), *token);
-
-        // Claims of the minted token, with its lifetime in place of its times.
-        let payload = token.split('.').nth(1).unwrap();
-        let payload =
-            base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, payload)
-                .unwrap();
-        let mut claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        let claims = claims.as_object_mut().unwrap();
-        let lifetime = claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap();
-        claims.remove("exp");
-        claims.remove("iat");
-        claims.insert("lifetime".to_string(), lifetime.into());
-
-        let mut endpoint = endpoint.clone();
-        endpoint["url"] = "<url>".into();
-        endpoint["env"] = "<env>".into();
-        let running = serde_json::json!({
-            "endpoint": endpoint,
-            "claims": claims,
-        });
 
         insta::assert_json_snapshot!(serde_json::json!({
             "refusals": outcomes,
