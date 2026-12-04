@@ -2005,8 +2005,9 @@ func (m *Open) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_Open proto.InternalMessageInfo
 
-// CloseNow is sent Controller → Shard → Leader, as a request to
-// immediately close a transaction being held open by policy.
+// The leader decides when to close each transaction. CloseNow asks it to
+// close the open transaction as soon as it can, instead of waiting.
+// A controller sends it through its shard, or a shard sends its own.
 type CloseNow struct {
 	// Monotonic sequence of this request within its sending controller.
 	// A materialization leader echoes the highest it has received as
@@ -2055,7 +2056,7 @@ var xxx_messageInfo_CloseNow proto.InternalMessageInfo
 // Synced reports a materialization leader's transaction-acknowledgement
 // progress. The leader broadcasts it Leader → Shards → Controllers, and
 // shards relay it unmodified. Broadcasts are demand-driven: the leader is
-// silent until it receives a session's first CloseNow, and thereafter
+// silent until it receives a CloseNow with a non-zero `seq`, and thereafter
 // re-broadcasts whenever its counts change.
 //
 // Synced is the answer half of CloseNow, and together they form a commit
@@ -2526,12 +2527,12 @@ type Materialize struct {
 	Persist *Persist `protobuf:"bytes,50,opt,name=persist,proto3" json:"persist,omitempty"`
 	// Shard zero → Leader. State is durable.
 	Persisted *Persisted `protobuf:"bytes,51,opt,name=persisted,proto3" json:"persisted,omitempty"`
-	// Controller → Shard → Leader. Request immediate close of the
-	// currently-open transaction.
+	// Controller → Shard → Leader, or Shard → Leader. Request immediate close
+	// of the currently-open transaction.
 	CloseNow *CloseNow `protobuf:"bytes,52,opt,name=close_now,json=closeNow,proto3" json:"close_now,omitempty"`
 	// Leader → Shards → Controllers. Transaction acknowledgement progress,
-	// sent after a session's first CloseNow and whenever its counts change
-	// thereafter. Shards relay it unmodified.
+	// sent after a session's first non-zero `CloseNow.seq` and whenever its
+	// counts change thereafter. Shards relay it unmodified.
 	Synced *Synced `protobuf:"bytes,53,opt,name=synced,proto3" json:"synced,omitempty"`
 	// Controller → Shard → Leader. Graceful shutdown request.
 	Stop *Stop `protobuf:"bytes,60,opt,name=stop,proto3" json:"stop,omitempty"`
