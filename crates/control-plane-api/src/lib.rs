@@ -19,6 +19,7 @@ pub mod live_specs;
 pub mod logs;
 pub mod object_store;
 pub mod publications;
+pub mod sandboxes;
 pub mod secrets;
 pub mod server;
 pub mod storage_mappings;
