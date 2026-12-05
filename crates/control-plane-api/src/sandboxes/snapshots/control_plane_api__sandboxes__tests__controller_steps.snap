@@ -1,20 +1,32 @@
 ---
 source: crates/control-plane-api/src/sandboxes/mod.rs
+assertion_line: 1154
 expression: steps
 ---
 [
-  "begin: Starting => Begin, left [Stop]",
-  "start: Starting => Start { handle: \"sbx-1\" }, left []",
-  "prepare: Starting => Prepare, left []",
-  "restore: Starting => Restore, left []",
-  "runningWaits: Running => Wait(60s), left []",
-  "runningChecks: Running => Check, left []",
-  "runningWithoutCheck: Running => Check, left []",
-  "runningStopped: Running => Stop, left [Delete]",
-  "stopping: Stopping => Snapshot, left [Start]",
-  "stopped: Stopped => Suspend, left []",
-  "stoppedStarted: Stopped => Restart, left [Delete]",
-  "stoppedDeleted: Stopped => Delete, left [Start]",
-  "failedStarted: Failed => Suspend, left []",
-  "failedDeleted: Failed => Delete, left []"
+  "begin: Starting => Begin, intent Some(Stop)",
+  "start: Starting => Start { handle: \"sbx-1\" }, intent None",
+  "prepare: Starting => Prepare, intent None",
+  "restore: Starting => Restore, intent None",
+  "runningWaits: Running => Wait(60s), intent None",
+  "runningChecks: Running => Check, intent None",
+  "runningWithoutCheck: Running => Check, intent None",
+  "runningStopped: Running => Stop, intent None",
+  "stopping: Stopping => Snapshot, intent Some(Start)",
+  "stoppingStartWithdrawn: Stopping => Snapshot, intent None",
+  "stoppingTerminates: Stopping => Terminate(Stored), intent Some(Start)",
+  "stoppingTerminatesLost: Stopping => Terminate(Lost), intent None",
+  "startingStopWithdrawn: Starting => Begin, intent None",
+  "runningStopIntended: Running => Stop, intent None",
+  "startingDeleteIntended: Starting => Begin, intent Some(Delete)",
+  "runningDeleted: Running => Stop, intent Some(Delete)",
+  "stoppingDeleteIntended: Stopping => Snapshot, intent Some(Delete)",
+  "stopped: Stopped => Suspend, intent None",
+  "stoppedDeleteIntended: Stopped => Delete, intent None",
+  "stoppedStartIntended: Stopped => Restart, intent None",
+  "stoppedCannotStart: Stopped => Suspend, intent None",
+  "stoppedDeleted: Stopped => Delete, intent None",
+  "stoppedStarted: Stopped => Restart, intent None",
+  "failedStarted: Failed => Suspend, intent None",
+  "failedDeleted: Failed => Delete, intent None"
 ]

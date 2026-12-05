@@ -2182,9 +2182,9 @@ type MutationRoot {
 	"""
 	sandboxStop(catalogName: Name!): Sandbox!
 	"""
-	Asks a STOPPED or FAILED sandbox to be deleted, with its saved `/work`.
-	Stop a sandbox before deleting it. Its catalog name stays reserved until
-	it's deleted.
+	Asks the sandbox to be deleted, with its saved `/work`. A sandbox
+	which isn't STOPPED or FAILED is stopped first, which cancels commands
+	that are running. Its catalog name stays reserved until it's deleted.
 	"""
 	sandboxDelete(catalogName: Name!): Boolean!
 	"""

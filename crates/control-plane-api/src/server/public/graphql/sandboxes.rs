@@ -455,9 +455,9 @@ impl SandboxesMutation {
         Ok(sandbox.into())
     }
 
-    /// Asks a STOPPED or FAILED sandbox to be deleted, with its saved `/work`.
-    /// Stop a sandbox before deleting it. Its catalog name stays reserved until
-    /// it's deleted.
+    /// Asks the sandbox to be deleted, with its saved `/work`. A sandbox
+    /// which isn't STOPPED or FAILED is stopped first, which cancels commands
+    /// that are running. Its catalog name stays reserved until it's deleted.
     async fn sandbox_delete(
         &self,
         ctx: &Context<'_>,
@@ -467,14 +467,6 @@ impl SandboxesMutation {
 
         // resolve_sandbox will error if the user doesn't own catalog_name
         let sandbox = resolve_sandbox(env, catalog_name.as_str()).await?;
-        if !matches!(
-            sandbox.status,
-            crate::sandboxes::Status::Stopped | crate::sandboxes::Status::Failed
-        ) {
-            return Err(async_graphql::Error::new(
-                "only a STOPPED or FAILED sandbox can be deleted; stop it with sandboxStop first",
-            ));
-        }
         send(env, &sandbox, crate::sandboxes::Message::Delete).await?;
 
         Ok(true)
@@ -765,11 +757,6 @@ mod test {
         let query =
             r#"query { sandbox(catalogName: "acmeCo/sandbox") { state hasSnapshot: snapshotAt } }"#;
         run(
-            "deleteRunning",
-            r#"mutation { sandboxDelete(catalogName: "acmeCo/sandbox") }"#,
-        )
-        .await;
-        run(
             "start",
             r#"mutation { sandboxStart(catalogName: "acmeCo/sandbox") { state } }"#,
         )
@@ -792,15 +779,9 @@ mod test {
         assert!(errors.is_empty(), "{errors:?}");
         run("restarted", query).await;
 
+        // A delete stops the running sandbox first.
         run(
-            "stop",
-            r#"mutation { sandboxStop(catalogName: "acmeCo/sandbox") { state } }"#,
-        )
-        .await;
-        let errors = crate::sandboxes::fake::run_controllers(&pool, controller()).await;
-        assert!(errors.is_empty(), "{errors:?}");
-        run(
-            "delete",
+            "deleteRunning",
             r#"mutation { sandboxDelete(catalogName: "acmeCo/sandbox") }"#,
         )
         .await;

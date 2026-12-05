@@ -55,16 +55,18 @@ pub enum Status {
     Failed,
 }
 
-/// Messages to a sandbox's controller. It reads them only while the sandbox
-/// is running, stopped, or failed, and ignores one which doesn't apply.
+/// Messages to a sandbox's controller. It keeps the latest one which its
+/// status can't act on yet, and ignores one which doesn't apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Message {
-    /// Start a stopped sandbox.
+    /// Start a stopped sandbox. A stopping sandbox starts once it's stopped.
     Start,
-    /// Stop a running sandbox, even while commands run.
+    /// Stop a running sandbox, even while commands run. A starting sandbox
+    /// stops once it's running.
     Stop,
-    /// Delete a stopped or failed sandbox, with its snapshot.
+    /// Delete the sandbox, with its snapshot. A sandbox which isn't stopped
+    /// or failed is stopped first.
     Delete,
 }
 
@@ -538,9 +540,8 @@ mod tests {
         let mut errors = run(&pool, &providers, &snapshots, DAY).await;
         steps.push(("started", records(&pool, &dir).await));
 
-        // Messages which don't apply to a running sandbox are ignored.
+        // A message which doesn't apply to a running sandbox is ignored.
         send(&pool, name, Message::Start).await;
-        send(&pool, name, Message::Delete).await;
         errors.extend(run(&pool, &providers, &snapshots, DAY).await);
         steps.push(("ignoredWhileRunning", records(&pool, &dir).await));
 
@@ -561,8 +562,9 @@ mod tests {
         steps.push(("restarted", records(&pool, &dir).await));
         let instances_restarted = fake.instances();
 
-        send(&pool, name, Message::Stop).await;
+        // A delete stops a running sandbox, and a later start is ignored.
         send(&pool, name, Message::Delete).await;
+        send(&pool, name, Message::Start).await;
         errors.extend(run(&pool, &providers, &snapshots, DAY).await);
         steps.push(("deleted", records(&pool, &dir).await));
 
@@ -778,6 +780,55 @@ mod tests {
         std::fs::create_dir(dir.path()).unwrap();
     }
 
+    /// A stop which is cut short after it terminated the instance retries
+    /// only the terminate, and the sandbox stops with its stored snapshot.
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn terminate_failures_are_retried(pool: sqlx::PgPool) {
+        setup(&pool).await;
+        let fake = Arc::new(Fake::new("fake"));
+        let providers = providers(&[&fake], Some("fake"));
+        let (snapshots, dir) = fake::snapshots();
+
+        fake::create_running(&providers, &snapshots, &pool, USER, "acmeCo/sandbox").await;
+        fake.inner.lock().unwrap().fail_terminate = true;
+        send(&pool, "acmeCo/sandbox", Message::Stop).await;
+        let terminate_errors = run(&pool, &providers, &snapshots, DAY).await;
+        let after_terminate_failure = records(&pool, &dir).await;
+
+        fake.inner.lock().unwrap().fail_terminate = false;
+        fake::expire_heartbeats(&pool).await;
+        let errors = run(&pool, &providers, &snapshots, DAY).await;
+
+        insta::assert_json_snapshot!(serde_json::json!({
+            "errors": [terminate_errors, errors],
+            "afterTerminateFailure": after_terminate_failure,
+            "calls": fake.calls(),
+            "records": records(&pool, &dir).await,
+        }));
+    }
+
+    /// Controllers without a default provider leave a stopped sandbox stopped.
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn stopped_sandboxes_need_a_default_provider(pool: sqlx::PgPool) {
+        setup(&pool).await;
+        let fake = Arc::new(Fake::new("fake"));
+        let (snapshots, dir) = fake::snapshots();
+
+        let with_default = providers(&[&fake], Some("fake"));
+        fake::create_running(&with_default, &snapshots, &pool, USER, "acmeCo/sandbox").await;
+        send(&pool, "acmeCo/sandbox", Message::Stop).await;
+        let mut errors = run(&pool, &with_default, &snapshots, DAY).await;
+
+        let without_default = providers(&[&fake], None);
+        send(&pool, "acmeCo/sandbox", Message::Start).await;
+        errors.extend(run(&pool, &without_default, &snapshots, DAY).await);
+
+        insta::assert_json_snapshot!(serde_json::json!({
+            "errors": errors,
+            "records": records(&pool, &dir).await,
+        }));
+    }
+
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn store_failures(pool: sqlx::PgPool) {
         setup(&pool).await;
@@ -868,7 +919,7 @@ mod tests {
     #[test]
     fn controller_steps() {
         use super::Status::*;
-        use super::controller::{State, next_step};
+        use super::controller::{SnapshotResult, State, next_step};
 
         let now: chrono::DateTime<chrono::Utc> = "2026-12-03T12:00:00Z".parse().unwrap();
         let at = |minutes: i64| Some(now + chrono::Duration::minutes(minutes));
@@ -927,7 +978,7 @@ mod tests {
                     check_at: at(1),
                     ..Default::default()
                 },
-                vec![Message::Start, Message::Delete],
+                vec![Message::Start],
             ),
             (
                 "runningChecks",
@@ -951,7 +1002,7 @@ mod tests {
                     check_at: at(1),
                     ..Default::default()
                 },
-                vec![Message::Start, Message::Stop, Message::Delete],
+                vec![Message::Start, Message::Stop],
             ),
             (
                 "stopping",
@@ -960,22 +1011,114 @@ mod tests {
                 vec![Message::Start],
             ),
             (
+                "stoppingStartWithdrawn",
+                sandbox(Stopping, true, false),
+                State::default(),
+                vec![Message::Start, Message::Stop],
+            ),
+            (
+                "stoppingTerminates",
+                sandbox(Stopping, true, false),
+                State {
+                    snapshot: Some(SnapshotResult::Stored),
+                    intent: Some(Message::Start),
+                    ..Default::default()
+                },
+                vec![],
+            ),
+            (
+                "stoppingTerminatesLost",
+                sandbox(Stopping, true, false),
+                State {
+                    snapshot: Some(SnapshotResult::Lost),
+                    ..Default::default()
+                },
+                vec![],
+            ),
+            (
+                "startingStopWithdrawn",
+                sandbox(Starting, false, false),
+                State {
+                    intent: Some(Message::Stop),
+                    ..Default::default()
+                },
+                vec![Message::Start],
+            ),
+            (
+                "runningStopIntended",
+                sandbox(Running, true, false),
+                State {
+                    check_at: at(1),
+                    intent: Some(Message::Stop),
+                    ..Default::default()
+                },
+                vec![],
+            ),
+            (
+                "startingDeleteIntended",
+                sandbox(Starting, false, false),
+                State::default(),
+                vec![Message::Stop, Message::Delete, Message::Start],
+            ),
+            (
+                "runningDeleted",
+                sandbox(Running, true, false),
+                State {
+                    check_at: at(1),
+                    ..Default::default()
+                },
+                vec![Message::Delete, Message::Stop],
+            ),
+            (
+                "stoppingDeleteIntended",
+                sandbox(Stopping, true, false),
+                State {
+                    intent: Some(Message::Start),
+                    ..Default::default()
+                },
+                vec![Message::Delete],
+            ),
+            (
                 "stopped",
                 sandbox(Stopped, false, true),
                 State::default(),
                 vec![],
             ),
             (
-                "stoppedStarted",
+                "stoppedDeleteIntended",
+                sandbox(Stopped, false, true),
+                State {
+                    intent: Some(Message::Delete),
+                    ..Default::default()
+                },
+                vec![Message::Start],
+            ),
+            (
+                "stoppedStartIntended",
+                sandbox(Stopped, false, true),
+                State {
+                    intent: Some(Message::Start),
+                    ..Default::default()
+                },
+                vec![],
+            ),
+            (
+                "stoppedCannotStart",
                 sandbox(Stopped, false, true),
                 State::default(),
-                vec![Message::Stop, Message::Start, Message::Delete],
+                vec![Message::Start],
             ),
             (
                 "stoppedDeleted",
                 sandbox(Stopped, false, true),
                 State::default(),
-                vec![Message::Delete, Message::Start],
+                vec![Message::Stop, Message::Start, Message::Delete],
+            ),
+            (
+                "stoppedStarted",
+                sandbox(Stopped, false, true),
+                State::default(),
+                vec![Message::Stop, Message::Start],
             ),
             (
                 "failedStarted",
@@ -993,17 +1136,18 @@ mod tests {
 
         let steps = cases
             .into_iter()
-            .map(|(name, sandbox, state, messages)| {
+            .map(|(name, sandbox, mut state, messages)| {
                 let mut inbox = messages
                     .into_iter()
                     .map(|message| (models::Id::zero(), Some(message)))
                     .collect();
-                let step = next_step(&sandbox, &state, &mut inbox, now);
-                let left: Vec<_> = inbox
-                    .into_iter()
-                    .map(|(_, message)| message.unwrap())
-                    .collect();
-                format!("{name}: {:?} => {step:?}, left {left:?}", sandbox.status)
+                let can_start = name != "stoppedCannotStart";
+                let step = next_step(&sandbox, &mut state, &mut inbox, now, can_start);
+                assert!(inbox.is_empty());
+                format!(
+                    "{name}: {:?} => {step:?}, intent {:?}",
+                    sandbox.status, state.intent
+                )
             })
             .collect::<Vec<_>>();
 

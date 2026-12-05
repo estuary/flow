@@ -8,10 +8,15 @@
 //! - Starting: mint a handle, `Provider::start` an instance, `Provider::prepare`
 //!   it, and `Restore` the snapshot through its sandbox-init. Then it's running.
 //! - Running: stop when told to. Otherwise, once a minute, `Snapshot` it if
-//!   it's been idle for the idle timeout, and become stopped.
-//! - Stopping: `Snapshot` it, and terminate the instance. Then it's stopped.
+//!   it's been idle for the idle timeout, and become stopping.
+//! - Stopping: `Snapshot` it, and persist what became of the snapshot. Then
+//!   terminate the instance, and become stopped or failed.
 //! - Stopped: start when told to, or delete.
 //! - Failed: delete.
+//!
+//! What became of the snapshot is persisted before the instance is terminated.
+//! A poll which is cut short after `Provider::terminate` then retries only the
+//! terminate, and doesn't snapshot an instance which no longer exists.
 //!
 //! A `Snapshot` fences sandbox-init: it serves no new command. An idle
 //! `Snapshot` which finds commands open, or too recent, is refused and doesn't
@@ -22,9 +27,12 @@
 //! A `Restore` is called once per instance. If it fails, the instance is
 //! replaced under the same handle.
 //!
-//! The API sends [`Message`]s. The controller reads its inbox only while the
-//! sandbox is running, stopped, or failed, and otherwise leaves messages there
-//! until it is. A message which doesn't apply to the status is ignored.
+//! The API sends [`Message`]s. Every poll takes all of them from its inbox.
+//! A message which the status can't act on yet is kept as the `intent` of
+//! [`State`]: a Stop while starting, a Start while stopping, or a Delete
+//! until the sandbox is stopped or failed. A later message replaces or
+//! withdraws a Stop or Start. A Delete is final, and stops a running sandbox.
+//! A message which doesn't apply to the status is ignored.
 //!
 //! A failed provider or store call fails the poll. The automations server polls
 //! the task again once its heartbeat times out, which also retries a call cut
@@ -74,6 +82,22 @@ pub struct State {
     /// Since when the instance has been unreachable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreachable_since: Option<chrono::DateTime<chrono::Utc>>,
+    /// What became of the snapshot of a stopping sandbox. It's persisted
+    /// before the instance is terminated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<SnapshotResult>,
+    /// The latest message which the sandbox hasn't acted on yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<Message>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SnapshotResult {
+    /// The snapshot is stored, so the sandbox becomes stopped.
+    Stored,
+    /// `/work` is lost, so the sandbox becomes failed.
+    Lost,
 }
 
 /// What a poll does.
@@ -88,12 +112,14 @@ pub enum Step {
     Prepare,
     /// Restore the snapshot, if any, and become running.
     Restore,
-    /// Snapshot a running sandbox if it's idle, and become stopped.
+    /// Snapshot a running sandbox if it's idle, and become stopping.
     Check,
     /// Become stopping.
     Stop,
-    /// Snapshot `/work`, terminate the instance, and become stopped.
+    /// Snapshot `/work`, and persist what became of the snapshot.
     Snapshot,
+    /// Terminate the instance, and become stopped or failed.
+    Terminate(SnapshotResult),
     /// Become starting.
     Restart,
     /// Delete the snapshot and then the record.
@@ -104,14 +130,36 @@ pub enum Step {
     Suspend,
 }
 
-/// Returns the step which `sandbox` calls for. It takes the messages it acts
-/// on from `inbox`, and leaves the rest.
+/// Returns the step which `sandbox` calls for. It takes every message from
+/// `inbox`, and keeps in `state.intent` the latest which is yet to be acted on.
+/// A stopped sandbox starts only if `can_start`.
 pub fn next_step(
     sandbox: &Sandbox,
-    state: &State,
+    state: &mut State,
     inbox: &mut std::collections::VecDeque<(models::Id, Option<Message>)>,
     now: chrono::DateTime<chrono::Utc>,
+    can_start: bool,
 ) -> Step {
+    for message in inbox.drain(..).filter_map(|(_, message)| message) {
+        match (state.intent, sandbox.status, message) {
+            // A Delete is final: no later message replaces or withdraws it.
+            (Some(Message::Delete), _, Message::Delete) => {}
+            (Some(Message::Delete), _, _) => ignore(sandbox, message),
+
+            (_, _, Message::Delete)
+            | (_, Status::Starting | Status::Running, Message::Stop)
+            | (_, Status::Stopping | Status::Stopped, Message::Start) => {
+                state.intent = Some(message)
+            }
+            // The sandbox is already headed where the message asks, which
+            // withdraws an earlier message that asked otherwise.
+            (_, Status::Starting, Message::Start) | (_, Status::Stopping, Message::Stop) => {
+                state.intent = None
+            }
+            _ => ignore(sandbox, message),
+        }
+    }
+
     match sandbox.status {
         Status::Starting => match (&state.handle, &sandbox.provider_state) {
             (None, _) => Step::Begin,
@@ -122,11 +170,14 @@ pub fn next_step(
             (Some(_), Some(_)) => Step::Restore,
         },
         Status::Running => {
-            while let Some((_, message)) = inbox.pop_front() {
-                match message {
-                    Some(Message::Stop) => return Step::Stop,
-                    other => ignore(sandbox, other),
+            match state.intent {
+                Some(Message::Stop) => {
+                    state.intent = None;
+                    return Step::Stop;
                 }
+                // The Delete is kept, and applies once the sandbox has stopped.
+                Some(Message::Delete) => return Step::Stop,
+                Some(Message::Start) | None => {}
             }
             match state.check_at {
                 Some(check_at) if check_at > now => {
@@ -135,26 +186,24 @@ pub fn next_step(
                 _ => Step::Check,
             }
         }
-        Status::Stopping => Step::Snapshot,
-        Status::Stopped | Status::Failed => {
-            while let Some((_, message)) = inbox.pop_front() {
-                match message {
-                    Some(Message::Start) if sandbox.status == Status::Stopped => {
-                        return Step::Restart;
-                    }
-                    Some(Message::Delete) => return Step::Delete,
-                    other => ignore(sandbox, other),
-                }
+        Status::Stopping => match state.snapshot {
+            Some(result) => Step::Terminate(result),
+            None => Step::Snapshot,
+        },
+        Status::Stopped | Status::Failed => match state.intent.take() {
+            Some(Message::Delete) => Step::Delete,
+            Some(Message::Start) if sandbox.status == Status::Stopped && can_start => Step::Restart,
+            Some(message) => {
+                ignore(sandbox, message);
+                Step::Suspend
             }
-            Step::Suspend
-        }
+            None => Step::Suspend,
+        },
     }
 }
 
-fn ignore(sandbox: &Sandbox, message: Option<Message>) {
-    if let Some(message) = message {
-        tracing::warn!(%sandbox.id, status = ?sandbox.status, ?message, "ignoring sandbox message which doesn't apply");
-    }
+fn ignore(sandbox: &Sandbox, message: Message) {
+    tracing::warn!(%sandbox.id, status = ?sandbox.status, ?message, "ignoring sandbox message which doesn't apply");
 }
 
 #[derive(Debug)]
@@ -250,7 +299,8 @@ impl automations::Executor for Controller {
         };
         let id = sandbox.id;
         let now = chrono::Utc::now();
-        let step = next_step(&sandbox, state, inbox, now);
+        let can_start = self.providers.default_provider().is_some();
+        let step = next_step(&sandbox, state, inbox, now, can_start);
 
         Ok(match step {
             Step::Begin => {
@@ -297,7 +347,10 @@ impl automations::Executor for Controller {
                             .terminate(instance)
                             .await
                             .context("terminating sandbox instance")?;
-                        *state = State::default();
+                        *state = State {
+                            intent: state.intent,
+                            ..Default::default()
+                        };
                         return Ok(Outcome::Failed { id });
                     };
                     Some(body)
@@ -319,6 +372,7 @@ impl automations::Executor for Controller {
                 }
                 *state = State {
                     check_at: Some(now + CHECK_INTERVAL),
+                    intent: state.intent,
                     ..Default::default()
                 };
                 tracing::info!(%id, "sandbox is running");
@@ -329,24 +383,47 @@ impl automations::Executor for Controller {
                     .await?
             }
             Step::Stop => {
-                *state = State::default();
+                *state = State {
+                    intent: state.intent,
+                    ..Default::default()
+                };
                 tracing::info!(%id, "stopping sandbox");
                 Outcome::Stopping { id }
             }
             Step::Snapshot => self.snapshot(&sandbox, state, now, None).await?,
+            Step::Terminate(result) => {
+                let (provider, instance) = self.instance(&sandbox)?;
+                provider
+                    .terminate(instance)
+                    .await
+                    .context("terminating sandbox instance")?;
+                *state = State {
+                    intent: state.intent,
+                    ..Default::default()
+                };
+                match result {
+                    SnapshotResult::Stored => {
+                        tracing::info!(%id, "sandbox is stopped");
+                        Outcome::Stopped { id }
+                    }
+                    SnapshotResult::Lost => Outcome::Failed { id },
+                }
+            }
             Step::Restart => {
-                *state = State::default();
+                *state = State {
+                    intent: state.intent,
+                    ..Default::default()
+                };
                 tracing::info!(%id, "starting sandbox");
                 Outcome::Restarted { id }
             }
             Step::Delete => {
-                if sandbox.snapshot_at.is_some() {
-                    self.snapshots
-                        .delete(id)
-                        .await
-                        .context("deleting sandbox snapshot")?;
-                }
-                inbox.clear();
+                // A snapshot can be stored without `snapshot_at` being set,
+                // when the sandbox failed after its first snapshot was put.
+                self.snapshots
+                    .delete(id)
+                    .await
+                    .context("deleting sandbox snapshot")?;
                 tracing::info!(%id, "deleted sandbox");
                 Outcome::Deleted { id }
             }
@@ -375,9 +452,9 @@ impl Controller {
         Ok((provider, instance))
     }
 
-    /// Snapshots a running or stopping sandbox into the store, and then
-    /// terminates its instance. A running sandbox is snapshot only if it's
-    /// been idle for `if_idle_for`.
+    /// Snapshots a running or stopping sandbox into the store, and keeps what
+    /// became of the snapshot in `state`. The sandbox is then stopping. A
+    /// running sandbox is snapshot only if it's been idle for `if_idle_for`.
     async fn snapshot(
         &self,
         sandbox: &Sandbox,
@@ -392,22 +469,23 @@ impl Controller {
             .await
             .context("fetching sandbox endpoint")?;
 
-        let stored = match snapshot(&endpoint, if_idle_for, &self.snapshots, id).await {
-            Ok(snapshots::Put::Stored) => true,
+        let result = match snapshot(&endpoint, if_idle_for, &self.snapshots, id).await {
+            Ok(snapshots::Put::Stored) => SnapshotResult::Stored,
             Ok(snapshots::Put::TooLarge) => {
                 tracing::warn!(%id, "sandbox snapshot is too large, so the sandbox failed");
-                false
+                SnapshotResult::Lost
             }
             Err(SnapshotError::Busy) => {
                 *state = State {
                     check_at: Some(now + CHECK_INTERVAL),
+                    intent: state.intent,
                     ..Default::default()
                 };
                 return Ok(Outcome::Continue);
             }
             Err(SnapshotError::Unarmed(status)) => {
                 tracing::warn!(%id, ?status, "sandbox-init restarted and lost /work, so the sandbox failed");
-                false
+                SnapshotResult::Lost
             }
             Err(SnapshotError::Instance(err)) => {
                 let since = *state.unreachable_since.get_or_insert(now);
@@ -421,30 +499,28 @@ impl Controller {
                     });
                 }
                 tracing::warn!(%id, ?err, "sandbox instance couldn't be snapshotted, so the sandbox failed");
-                false
+                SnapshotResult::Lost
             }
             // An idle snapshot fenced sandbox-init, so it's now stopping.
             // A stopping sandbox retries its snapshot.
             Err(SnapshotError::Store(err)) if sandbox.status == Status::Running => {
                 tracing::warn!(%id, ?err, "failed to store sandbox snapshot, so stopping the sandbox");
-                *state = State::default();
+                *state = State {
+                    intent: state.intent,
+                    ..Default::default()
+                };
                 return Ok(Outcome::Stopping { id });
             }
             Err(SnapshotError::Store(err)) => return Err(err.context("storing sandbox snapshot")),
         };
 
-        provider
-            .terminate(instance)
-            .await
-            .context("terminating sandbox instance")?;
-        *state = State::default();
-
-        if stored {
-            tracing::info!(%id, idle = if_idle_for.is_some(), "sandbox is stopped");
-            Ok(Outcome::Stopped { id })
-        } else {
-            Ok(Outcome::Failed { id })
-        }
+        tracing::info!(%id, ?result, idle = if_idle_for.is_some(), "sandbox instance is snapshot");
+        *state = State {
+            snapshot: Some(result),
+            intent: state.intent,
+            ..Default::default()
+        };
+        Ok(Outcome::Stopping { id })
     }
 }
 

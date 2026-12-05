@@ -22,6 +22,9 @@ pub struct Inner {
     pub instances: std::collections::BTreeMap<String, Instance>,
     pub fail_start: bool,
     pub fail_prepare: bool,
+    /// A terminate fails after it has terminated the instance, as a poll
+    /// which is cut short does.
+    pub fail_terminate: bool,
 }
 
 pub struct Instance {
@@ -220,6 +223,9 @@ impl Provider for Fake {
             && let Some(shutdown) = instance.shutdown.take()
         {
             _ = shutdown.send(());
+        }
+        if inner.fail_terminate {
+            anyhow::bail!("fake terminate failure");
         }
         Ok(())
     }

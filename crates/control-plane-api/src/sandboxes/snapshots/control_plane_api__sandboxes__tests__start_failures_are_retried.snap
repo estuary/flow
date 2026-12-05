@@ -7,11 +7,10 @@ expression: "serde_json::json!({\n    \"errors\": [start_errors, prepare_errors,
     "sandboxes": {
       "acmeCo/sandbox": {
         "controller": {
-          "handle": true
+          "handle": true,
+          "intent": "stop"
         },
-        "inbox": [
-          "stop"
-        ],
+        "inbox": [],
         "instance": true,
         "provider": "fake",
         "snapshotAt": false,
@@ -25,11 +24,10 @@ expression: "serde_json::json!({\n    \"errors\": [start_errors, prepare_errors,
     "sandboxes": {
       "acmeCo/sandbox": {
         "controller": {
-          "handle": true
+          "handle": true,
+          "intent": "stop"
         },
-        "inbox": [
-          "stop"
-        ],
+        "inbox": [],
         "instance": false,
         "provider": null,
         "snapshotAt": false,
