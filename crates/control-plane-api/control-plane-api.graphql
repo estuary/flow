@@ -706,27 +706,6 @@ enum CollectionMethod {
 }
 
 """
-A command run in a sandbox.
-"""
-type Command {
-	id: Id!
-	command: String!
-	requestedAt: DateTime!
-	"""
-	Poll stdout with this `path` and `sandboxFileRead`.
-	"""
-	stdoutPath: String!
-	"""
-	Poll stderr with this `path` and `sandboxFileRead`.
-	"""
-	stderrPath: String!
-	"""
-	Null until the command exits (crashed commands may not record their exit code)
-	"""
-	exitCode: Int
-}
-
-"""
 Result of checking storage health for a catalog prefix.
 """
 type ConnectionHealthTestResult {
@@ -1470,12 +1449,6 @@ type FieldProvenance {
 	source: String
 }
 
-type FileRead {
-	offset: Int!
-	base64: String!
-	utf8: String!
-}
-
 """
 A flattened fragment store. Fields which don't apply to the
 store's `provider` are null.
@@ -2185,21 +2158,6 @@ type MutationRoot {
 	via createApiKey and revokeApiKey.
 	"""
 	revokeRefreshToken(id: Id!): Boolean!
-	"""
-	Returns after flowctl is installed.
-	"""
-	sandboxCreate(catalogName: Name!): Sandbox!
-	"""
-	Returns once the command has started - read its output by polling `sandboxFileRead`.
-	"""
-	sandboxExecute(catalogName: Name!, command: String!, stdin: String): Command!
-	sandboxCancel(catalogName: Name!, id: Id!): Boolean!
-	"""
-	Restore the sandbox to its baseline, discarding all changes, past
-	commands, and their output.
-	"""
-	sandboxReset(catalogName: Name!): Boolean!
-	sandboxDelete(catalogName: Name!): Boolean!
 	"""
 	Create a service account homed at the specified catalog name, seeded
 	with the given user_grants.
@@ -2951,18 +2909,6 @@ type QueryRoot {
 	given grain, over the half-open window `[start, end)`.
 	"""
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
-	sandbox(catalogName: Name!): Sandbox
-	sandboxes: [Sandbox!]!
-	sandboxFileRead(		catalogName: Name!,		path: String!,
-		"""
-		Byte offset
-		"""
-		offset: Int! = 0,
-		"""
-		Max 1 MiB
-		"""
-		limit: Int
-	): FileRead!
 	"""
 	Returns a discover visible to the caller, or null.
 	"""
@@ -3051,26 +2997,6 @@ type RepublishRequested {
 	and complete.
 	"""
 	lastBuildId: Id!
-}
-
-"""
-A persistent Linux VM that runs the user's shell commands.
-"""
-type Sandbox {
-	catalogName: Name!
-	createdAt: DateTime!
-	"""
-	False until a new sandbox reaches its baseline state (flowctl installed).
-	"""
-	ready: Boolean!
-	"""
-	A command started in this sandbox, or null if it does not exist.
-	"""
-	command(id: Id!): Command
-	"""
-	Commands started in this sandbox
-	"""
-	commands: [Command!]
 }
 
 """

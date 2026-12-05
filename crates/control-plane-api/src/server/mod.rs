@@ -46,10 +46,6 @@ pub struct App {
     pub pg_pool: sqlx::PgPool,
     pub publisher: crate::publications::Publisher,
     pub snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-    /// Client for the Fly.io Sprites API, which backs GraphQL sandboxes.
-    /// `None` when unconfigured, in which case the sandbox mutations fail
-    /// closed. See `server::public::graphql::sandboxes`.
-    pub sprites: Option<Arc<crate::sprites::Client>>,
     /// Signing secret for verifying inbound Stripe webhook deliveries. `None`
     /// when unconfigured, in which case the webhook endpoint fails closed rather
     /// than trusting any request. See `server::public::stripe_webhooks`.
@@ -65,7 +61,6 @@ impl App {
         pg_pool: sqlx::PgPool,
         publisher: crate::publications::Publisher,
         snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        sprites: Option<Arc<crate::sprites::Client>>,
         stripe_webhook_secret: Option<String>,
     ) -> Self {
         Self {
@@ -78,7 +73,6 @@ impl App {
             pg_pool,
             publisher,
             snapshot,
-            sprites,
             stripe_webhook_secret,
         }
     }
