@@ -247,12 +247,15 @@ mod tests {
         let prefix = "aliceCo/ctest-catalog-stats/";
         seed(&client, prefix).await;
 
-        let server = test_server::TestServer::start_with_catalog_stats(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             // The resolver goes through Envelope::authorization_outcome, so
             // gate the Snapshot to exercise the refresh-and-retry path.
             test_server::snapshot(pool, true).await,
-            client,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);

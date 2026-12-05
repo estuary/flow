@@ -715,10 +715,13 @@ mod tests {
             .await
             .unwrap();
 
-        let server = test_server::TestServer::start_with_catalog_stats(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool, false).await,
-            client,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
@@ -756,10 +759,13 @@ mod tests {
         let client = std::sync::Arc::new(
             catalog_stats::test_util::connect_emulator("ctest-open-metrics-missing").await,
         );
-        let server = test_server::TestServer::start_with_catalog_stats(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool, false).await,
-            client,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
