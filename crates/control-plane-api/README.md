@@ -23,6 +23,9 @@ callers supply tenant metadata and collection and recovery storage mappings.
 The GraphQL layer owns signup validation and MSA consent. Legal acceptance in
 `server/public/graphql/legal_terms.rs` requires ManageLegal from the requesting
 user's direct grants; role grants cannot authorize consent.
+Sandbox consent remains disabled for all tenants until sandboxes are ready for
+external use. A sensitive-tenant check follows the rollout block and must remain
+when that block is removed.
 `legalCheck(tenant:, type:, version:)` requires CatalogRead anywhere within the tenant
 and returns whether it has accepted a matching version. Supply exactly one of
 `version.eq` or `version.gte`; consent from a deleted tenant does not carry over
