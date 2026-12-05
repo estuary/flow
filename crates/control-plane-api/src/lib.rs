@@ -17,6 +17,7 @@ mod interval;
 pub mod jobs;
 pub mod live_specs;
 pub mod logs;
+pub mod object_store;
 pub mod publications;
 pub mod sandboxes;
 pub mod secrets;

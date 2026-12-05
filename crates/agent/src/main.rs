@@ -305,11 +305,6 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     let jwt_secret: String =
         std::env::var("CONTROL_PLANE_JWT_SECRET").context("missing CONTROL_PLANE_JWT_SECRET")?;
 
-    if args.builds_root.scheme() == "file" {
-        std::fs::create_dir_all(args.builds_root.path())
-            .context("failed to create builds-root directory")?;
-    }
-
     // Start a logs sink into which agent loops may stream logs.
     let (logs_tx, logs_rx) = tokio::sync::mpsc::channel(8192);
     let logs_sink = control_plane_api::logs::serve_sink(pg_pool.clone(), logs_rx);
