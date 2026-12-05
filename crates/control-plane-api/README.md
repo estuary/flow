@@ -79,6 +79,14 @@ URLs. It calls the Cloud Storage XML API with `gcp_auth` credentials, found on
 first use of a `gs://` URL. A put is atomic. Build databases
 (`publications/builds.rs`) are stored through it.
 
+## Sandboxes
+
+- `sandboxes/provider.rs`: `Provider`, the interface to a host of instances:
+  start, prepare, terminate, and the `Endpoint` of an instance's
+  sandbox-init. It's implemented by `docker.rs` (local development).
+
+Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
+
 ## Development
 
 > **NOTE:** All commands below should be run from inside the Lima VM.

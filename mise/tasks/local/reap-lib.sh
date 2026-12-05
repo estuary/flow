@@ -55,7 +55,8 @@ reap_teardown_stack() {
         "flow-*@${cluster}-*.service" "flow-*@${cluster}-*.target" 2>/dev/null || true
 
     # Reclaim disk: build artifacts (the big item, regenerated on the next
-    # build), the private state dir, and Supabase volumes/network.
+    # build), the private state dir, Supabase volumes/network, and the sandbox
+    # image (`mise run local:sandbox-image`).
     local target="${HOME}/cargo-target/${name}"
     if [ "${target}" != "${HOME}/cargo-target" ] && [ -d "${target}" ]; then
         rm -rf "${target}"
@@ -76,6 +77,7 @@ reap_teardown_stack() {
             docker volume rm "${vol}" >/dev/null 2>&1 || true
         done < <(docker volume ls --format '{{.Name}}' 2>/dev/null | grep '^supabase_' || true)
         docker network rm "supabase_network_${name}" >/dev/null 2>&1 || true
+        docker image rm "flow-sandbox:${name}" >/dev/null 2>&1 || true
     fi
 }
 

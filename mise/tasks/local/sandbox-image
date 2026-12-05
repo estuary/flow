@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#MISE description="Build the Docker image of this stack's sandboxes (flow-sandbox:<stack>)"
+#MISE depends=["build:connector-init", "build:local-rust", "local:tls-cert"]
+
+set -euo pipefail
+
+source "$(dirname "$0")/lib.sh"
+ensure_stack_env
+prepare_dirs
+
+# The image includes this stack's flowctl and flow-connector-init, so it's
+# tagged per stack. Sandboxes observe a rebuild on their next start. Its other
+# input besides the Dockerfile is the machine's CA, which every stack shares.
+IMAGE="flow-sandbox:${FLOW_STACK_NAME}"
+CA_CERT="${FLOW_LOCAL}/ca.crt"
+
+# The build context holds only the two binaries, which build in different
+# target directories.
+BIN_DIR="${FLOW_STACK_DIR}/sandbox-bin"
+mkdir -p "${BIN_DIR}"
+install -m 0755 "${CARGO_TARGET_DIR}/debug/flowctl" "${BIN_DIR}/flowctl"
+install -m 0755 "${CARGO_TARGET_DIR}/$(uname -m)-unknown-linux-musl/debug/flow-connector-init" \
+    "${BIN_DIR}/flow-connector-init"
+
+docker build --tag "${IMAGE}" \
+    --build-context "flow-local=$(dirname "${CA_CERT}")" \
+    --build-context "flow-bin=${BIN_DIR}" \
+    - < "$(flow_repo_root)/local/sandbox.Dockerfile"
+echo "Built ${IMAGE}"
+
+# Sandbox containers run under this AppArmor profile, which permits the user
+# namespaces and mounts of nested rootless containers. It's installed so that
+# it's loaded again at boot, and only when it changed, which needs sudo.
+PROFILE="$(flow_repo_root)/local/sandbox.apparmor"
+if [ -d /sys/kernel/security/apparmor ] && {
+    ! cmp -s "${PROFILE}" /etc/apparmor.d/flow-sandbox \
+        || ! grep -qsx flow-sandbox /sys/kernel/security/apparmor/policy/profiles/*/name
+}; then
+    sudo install -m 0644 "${PROFILE}" /etc/apparmor.d/flow-sandbox
+    sudo apparmor_parser --replace /etc/apparmor.d/flow-sandbox
+fi
