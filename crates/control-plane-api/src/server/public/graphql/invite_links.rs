@@ -1643,12 +1643,13 @@ mod test {
 
         let provider = std::sync::Arc::new(crate::billing::InMemoryBillingProvider::new());
         provider.add_customer("aliceCo/", "cus_alice", None);
-        let server = test_server::TestServer::start_with_config(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool.clone(), true).await,
-            Some(provider.clone()),
-            None,
-            models::AlertConfig::default(),
+            test_server::Options {
+                billing_provider: Some(provider.clone()),
+                ..Default::default()
+            },
         )
         .await;
         let alice_token = server.make_access_token(
