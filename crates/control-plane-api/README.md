@@ -37,8 +37,15 @@ when its name is reused.
 the current tenant containing `catalogName`, and refuses service accounts.
 `sandboxes` requires ViewSandbox on a prefix covering each returned name.
 `startSandbox`, `stopSandbox`, and `deleteSandbox` require EditSandbox on the
-sandbox's name. `Sandbox.execEndpoint` also requires that the caller created
-the sandbox: its commands run as one user and can read one another's tokens.
+sandbox's name. `Sandbox.execEndpoint` and `approveSandboxCredential` also
+require that the caller created the sandbox: its commands run as one user and
+can read one another's tokens. `approveSandboxCredential` refuses restricted
+tokens, and requires an accepted sandbox agreement of each tenant its prefix
+mask reaches.
+`Sandbox.credentials` lists only the approvals the caller made, which are the
+ones their commands may name.
+`Sandbox.execEndpoint` refuses a missing, expired, or other user's credential
+with code `SANDBOX_CREDENTIAL_REFUSED`.
 
 GraphQL terminal authorization failures carry an
 `authorization::AuthorizationDenied` source with the required capability bits.
@@ -110,10 +117,15 @@ first use of a `gs://` URL. A put is atomic. Build databases
   start, prepare, terminate, and the `Endpoint` of an instance's
   sandbox-init. It's implemented by `docker.rs` (local development, see
   `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
+- `sandboxes/credentials.rs`: approvals of capability and prefix masks for the
+  commands of a sandbox. A workspace isn't a security boundary, so an approval
+  covers every workspace. Nothing secret is stored.
 - `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
   `Sandbox.execEndpoint` returns a RUNNING sandbox's endpoint, and mints the
-  command's `FLOW_AUTH_TOKEN` from the caller's claims. Clients read it for
-  each command, and dial sandbox-init themselves.
+  command's `FLOW_AUTH_TOKEN` from the caller's claims and an approval's
+  masks. It reports that approval and when the token expires, so clients
+  needn't read them separately. Clients read it for each command, and dial
+  sandbox-init themselves.
 
 Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
 

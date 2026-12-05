@@ -2165,6 +2165,17 @@ type MutationRoot {
 	"""
 	createSandbox(catalogName: Name!): Sandbox!
 	"""
+	Approves a credential for the commands of a sandbox, which replaces any
+	approval of the same name. Only the user who created the sandbox may
+	approve, from an unrestricted token, and they need EditSandbox on its
+	name.
+	
+	The masks narrow the caller's own authority. Each tenant the masks reach
+	must have accepted a sandbox agreement. Empty masks are allowed, and
+	make a credential which identifies the user without granting access.
+	"""
+	approveSandboxCredential(catalogName: Name!, name: String!, capabilityMask: [CapabilityBundle!]!, prefixMask: [String!]!, durationMinutes: Int!): SandboxCredential!
+	"""
 	Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
 	state until it's RUNNING. A FAILED sandbox can't start. The caller
 	needs EditSandbox on the sandbox's name.
@@ -3054,16 +3065,24 @@ type Sandbox {
 	"""
 	snapshotAt: DateTime
 	"""
+	Unexpired credentials of the sandbox which the caller approved. These
+	are the credentials the caller's commands may name.
+	"""
+	credentials: [SandboxCredential!]!
+	"""
 	How to run one command in the sandbox. Null unless it's RUNNING. Only
 	the user who created the sandbox may read it, and they need EditSandbox
 	on its name. Each read mints a token, so read it for each command and
 	not across a list of sandboxes.
 	
-	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token. It
-	identifies the caller and grants nothing. Callers who may not mint
-	restricted tokens are refused.
+	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token.
+	It has the masks of the named `credential`, which the caller must have
+	approved for the sandbox. Without one, it identifies the caller and
+	grants nothing. Callers who may not mint restricted tokens are refused.
+	A refusal of the credential has code `SANDBOX_CREDENTIAL_REFUSED`: the
+	caller may approve a credential and pass it instead.
 	"""
-	execEndpoint: SandboxExecEndpoint
+	execEndpoint(credential: String): SandboxExecEndpoint
 }
 
 type SandboxConnection {
@@ -3075,6 +3094,31 @@ type SandboxConnection {
 	A list of edges.
 	"""
 	edges: [SandboxEdge!]!
+}
+
+"""
+A user's approval of a credential for the commands of a sandbox. Any
+command of the sandbox may name the credential, whatever its workspace. It
+receives, as `FLOW_AUTH_TOKEN`, a token minted from the caller's own
+authority and restricted to the approval's masks. Nothing secret is stored.
+"""
+type SandboxCredential {
+	"""
+	User-given name of the credential.
+	"""
+	name: String!
+	"""
+	Capability bundles to which minted tokens are restricted.
+	"""
+	capabilityMask: [CapabilityBundle!]!
+	"""
+	Catalog prefixes to which minted tokens are restricted.
+	"""
+	prefixMask: [String!]!
+	"""
+	No token is minted from the approval after this time.
+	"""
+	expiresAt: DateTime!
 }
 
 """
@@ -3116,6 +3160,17 @@ type SandboxExecEndpoint {
 	`FLOW_AUTH_TOKEN` minted for this command, which expires within an hour.
 	"""
 	env: [SandboxNameValue!]!
+	"""
+	When `FLOW_AUTH_TOKEN` expires: an hour after it's minted, or when
+	`credential`'s approval lapses, if that's sooner.
+	"""
+	tokenExpiresAt: DateTime!
+	"""
+	The approval of the named credential, whose masks `FLOW_AUTH_TOKEN`
+	carries. Null if no credential was named, as the token then grants
+	nothing.
+	"""
+	credential: SandboxCredential
 }
 
 type SandboxNameValue {

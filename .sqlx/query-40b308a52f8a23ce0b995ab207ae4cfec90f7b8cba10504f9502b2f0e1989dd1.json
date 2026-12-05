@@ -1,0 +1,152 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        insert into internal.sandbox_credentials (\n            sandbox_id, name, capability_mask, prefix_mask, approved_by, expires_at\n        )\n        values ($1, $2, $3, $4, $5, now() + make_interval(mins => $6))\n        on conflict (sandbox_id, name) do update set\n            capability_mask = excluded.capability_mask,\n            prefix_mask = excluded.prefix_mask,\n            approved_by = excluded.approved_by,\n            created_at = now(),\n            expires_at = excluded.expires_at\n        returning\n            name,\n            capability_mask as \"capability_mask: Vec<models::authz::CapabilityBundle>\",\n            prefix_mask,\n            approved_by,\n            expires_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "capability_mask: Vec<models::authz::CapabilityBundle>",
+        "type_info": {
+          "Custom": {
+            "name": "capability_bundle[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "capability_bundle",
+                  "kind": {
+                    "Enum": [
+                      "viewer",
+                      "writer",
+                      "editor",
+                      "admin",
+                      "billing",
+                      "team_admin",
+                      "delegate",
+                      "assume",
+                      "manage_data_plane",
+                      "manage_service_accounts",
+                      "create_sandbox",
+                      "view_billing",
+                      "edit_billing",
+                      "edit_secret",
+                      "view_data_plane_private_networking",
+                      "modify_data_plane_private_networking",
+                      "catalog_read"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "capability_mask"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prefix_mask",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "prefix_mask"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "approved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "approved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        },
+        "Text",
+        {
+          "Custom": {
+            "name": "capability_bundle[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "capability_bundle",
+                  "kind": {
+                    "Enum": [
+                      "viewer",
+                      "writer",
+                      "editor",
+                      "admin",
+                      "billing",
+                      "team_admin",
+                      "delegate",
+                      "assume",
+                      "manage_data_plane",
+                      "manage_service_accounts",
+                      "create_sandbox",
+                      "view_billing",
+                      "edit_billing",
+                      "edit_secret",
+                      "view_data_plane_private_networking",
+                      "modify_data_plane_private_networking",
+                      "catalog_read"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "TextArray",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "40b308a52f8a23ce0b995ab207ae4cfec90f7b8cba10504f9502b2f0e1989dd1"
+}

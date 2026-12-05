@@ -92,9 +92,9 @@ pub enum CapabilityBit {
     // their state.
     ViewSandbox,
     // `EditSandbox` permits creating, starting, stopping, and deleting the
-    // sandboxes under a prefix. Running a sandbox's commands also requires
-    // that the caller created it, because its commands share a user and can
-    // read one another's tokens.
+    // sandboxes under a prefix. Running a sandbox's commands and approving its
+    // credentials also require that the caller created it, because its
+    // commands share a user and can read one another's tokens.
     EditSandbox,
     ManageAlerts,
     ManageLegal,

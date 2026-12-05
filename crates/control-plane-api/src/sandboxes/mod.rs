@@ -10,6 +10,7 @@
 //! [`Message`]s.
 
 pub mod controller;
+pub mod credentials;
 pub mod docker;
 #[cfg(test)]
 pub mod fake;

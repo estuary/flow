@@ -172,7 +172,152 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
       }
     },
     {
+      "missingCredential": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "extensions": {
+              "code": "SANDBOX_CREDENTIAL_REFUSED"
+            },
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "credential \"nope\" is not approved for this sandbox",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expiredCredential": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "extensions": {
+              "code": "SANDBOX_CREDENTIAL_REFUSED"
+            },
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "credential \"expired\" expired at 2020-01-01T00:00:00Z",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "nonApprover": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "extensions": {
+              "code": "SANDBOX_CREDENTIAL_REFUSED"
+            },
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "credential \"bobs\" was approved by another user",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "restrictedCaller": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "sandbox commands run with a token minted from yours: Restricted tokens cannot mint new tokens",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "restrictedCallerWithoutCredential": {
         "data": {
           "sandboxes": {
             "edges": [
@@ -206,26 +351,107 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
       }
     }
   ],
-  "running": {
-    "claims": {
-      "aud": "authenticated",
-      "capability_mask": [],
-      "email": "alice@example.test",
-      "lifetime": 3600,
-      "prefix_mask": [],
-      "role": "postgrest_cant_use_this_token",
-      "sub": "11111111-1111-1111-1111-111111111111"
+  "running": [
+    {
+      "claims": {
+        "aud": "authenticated",
+        "capability_mask": [],
+        "email": "alice@example.test",
+        "lifetime": 3600,
+        "prefix_mask": [],
+        "role": "postgrest_cant_use_this_token",
+        "sub": "11111111-1111-1111-1111-111111111111"
+      },
+      "credential": null,
+      "endpoint": {
+        "credential": null,
+        "env": "<env>",
+        "expiresAt": null,
+        "metadata": [
+          {
+            "name": "x-fake-instance",
+            "value": "#1"
+          }
+        ],
+        "tokenExpiresAt": "<exp>",
+        "url": "<url>"
+      }
     },
-    "endpoint": {
-      "env": "<env>",
-      "expiresAt": null,
-      "metadata": [
-        {
-          "name": "x-fake-instance",
-          "value": "#1"
-        }
-      ],
-      "url": "<url>"
+    {
+      "claims": {
+        "aud": "authenticated",
+        "capability_mask": [
+          "Viewer"
+        ],
+        "email": "alice@example.test",
+        "lifetime": 3600,
+        "prefix_mask": [
+          "acmeCo/"
+        ],
+        "role": "postgrest_cant_use_this_token",
+        "sub": "11111111-1111-1111-1111-111111111111"
+      },
+      "credential": "good",
+      "endpoint": {
+        "credential": {
+          "capabilityMask": [
+            "Viewer"
+          ],
+          "expiresAt": "<expiresAt>",
+          "name": "good",
+          "prefixMask": [
+            "acmeCo/"
+          ]
+        },
+        "env": "<env>",
+        "expiresAt": null,
+        "metadata": [
+          {
+            "name": "x-fake-instance",
+            "value": "#1"
+          }
+        ],
+        "tokenExpiresAt": "<exp>",
+        "url": "<url>"
+      }
+    },
+    {
+      "claims": {
+        "aud": "authenticated",
+        "capability_mask": [
+          "Viewer"
+        ],
+        "email": "alice@example.test",
+        "lifetime": 1800,
+        "prefix_mask": [
+          "acmeCo/"
+        ],
+        "role": "postgrest_cant_use_this_token",
+        "sub": "11111111-1111-1111-1111-111111111111"
+      },
+      "credential": "brief",
+      "endpoint": {
+        "credential": {
+          "capabilityMask": [
+            "Viewer"
+          ],
+          "expiresAt": "<expiresAt>",
+          "name": "brief",
+          "prefixMask": [
+            "acmeCo/"
+          ]
+        },
+        "env": "<env>",
+        "expiresAt": null,
+        "metadata": [
+          {
+            "name": "x-fake-instance",
+            "value": "#1"
+          }
+        ],
+        "tokenExpiresAt": "<exp>",
+        "url": "<url>"
+      }
     }
-  }
+  ]
 }
