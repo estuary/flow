@@ -5,10 +5,10 @@ use std::path::PathBuf;
 /// Command-line arguments for the runtime-sidecar process.
 ///
 /// Naming aligns with sibling Rust services (`dekaf`) for unprefixed
-/// `DATA_PLANE_*`, `CERTIFICATE_*`, and `AGENT_ENDPOINT` envs. The
-/// reactor (Go consumer) uses `FLOW_*` and `CONSUMER_*` namespaced
-/// envs because that's `go-flags`/gazette `mainboilerplate` convention;
-/// we follow the unprefixed form here.
+/// `DATA_PLANE_*` and `CERTIFICATE_*` envs. The reactor (Go consumer) uses
+/// `FLOW_*` and `CONSUMER_*` namespaced envs because that's
+/// `go-flags`/gazette `mainboilerplate` convention; we follow the unprefixed
+/// form here. URLs of control-plane services are `FLOW_*_URL` everywhere.
 #[derive(Debug, Parser)]
 #[command(about, version)]
 pub struct Args {
@@ -51,8 +51,16 @@ pub struct Args {
     pub certificate_key_file: Option<PathBuf>,
 
     /// Estuary agent REST base URL used to issue `/authorize/task` calls.
-    #[arg(long, env = "AGENT_ENDPOINT")]
-    pub agent_endpoint: url::Url,
+    #[arg(
+        long = "agent-url",
+        env = "FLOW_AGENT_URL",
+        required_unless_present = "legacy_agent_endpoint"
+    )]
+    pub agent_url: Option<url::Url>,
+
+    // TRANSITIONAL(flow-url-names): legacy name of `agent_url`.
+    #[arg(long = "agent-endpoint", env = "AGENT_ENDPOINT", hide = true)]
+    pub legacy_agent_endpoint: Option<url::Url>,
 
     /// Broker zone passed to `gazette::Router::new`.
     #[arg(long, env = "GAZETTE_ZONE", default_value = "local")]
@@ -81,7 +89,15 @@ pub async fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<
     let shuffle_signer = proto_grpc::Signer::new(args.data_plane_fqdn.clone(), signing_key.clone());
 
     // Build REST + Router.
-    let api_client = flow_client_next::rest::Client::new(&args.agent_endpoint, "runtime-sidecar");
+    // TRANSITIONAL(flow-url-names): AGENT_ENDPOINT is accepted until
+    // deployments use FLOW_AGENT_URL.
+    if args.legacy_agent_endpoint.is_some() {
+        tracing::warn!("AGENT_ENDPOINT is deprecated: use FLOW_AGENT_URL");
+    }
+    let agent_url = (args.agent_url.as_ref())
+        .or(args.legacy_agent_endpoint.as_ref())
+        .expect("clap requires an agent URL");
+    let api_client = flow_client_next::rest::Client::new(agent_url, "runtime-sidecar");
     let router = gazette::Router::new(&args.gazette_zone);
 
     use proto_gazette::capability::{APPEND, APPLY, LIST, READ};

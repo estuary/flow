@@ -117,7 +117,7 @@ laptop — the Next.js dev-server at `http://localhost:3000` — and reaches a s
 (local or remote) through `mise run vm:port-forward`. So there is one global
 `FLOW_DASHBOARD_ORIGIN=http://localhost:3000`. Every origin-sensitive consumer
 reads it: the CORS allow-origins on brokers/reactors/agent, Supabase `site_url`,
-the flowctl profile `dashboard_url`, and the reactor's `FLOW_DASHBOARD`.
+the flowctl profile `dashboard_url`, and the reactor's `FLOW_DASHBOARD_URL`.
 
 **Escape hatch — a second UI against a second stack.** To run another UI against a
 *second* stack concurrently, the convention is that it lives at that stack's

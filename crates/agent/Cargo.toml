@@ -18,6 +18,7 @@ billing-types = { path = "../billing-types" }
 build = { path = "../build" }
 catalog-stats = { path = "../catalog-stats" }
 control-plane-api = { path = "../control-plane-api" }
+flow-client-next = { path = "../flow-client-next" }
 dekaf = { path = "../dekaf" }
 discover = { path = "../discover" }
 doc = { path = "../doc" }

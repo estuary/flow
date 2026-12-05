@@ -91,7 +91,7 @@ SECRETS_KMS_KEY=age1x4kj9xj8n9w0zjtz04m7eq2ahaec3kg6hsvp02hj2s5t42adcacqzq3ep0
 SOPS_AGE_KEY=AGE-SECRET-KEY-15HVSX9LVZT2FHEUN0N3W7HZG5G5JJKK8ED4UZ3T88M7ZDDW6U50S5L063P
 
 # Control-plane API which authorizes each decryption.
-CONTROL_PLANE_URL=http://localhost:${FLOW_PORT_AGENT}/
+FLOW_AGENT_URL=http://localhost:${FLOW_PORT_AGENT}/
 EOF
 } > "${FLOW_ENV_DIR}/config-encryption-${NAME}.env"
 
