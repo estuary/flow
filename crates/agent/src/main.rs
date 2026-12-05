@@ -407,14 +407,6 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         &args.allow_origin,
         alert_config_defaults,
     )?;
-    // Bind only now that the database is connected and we're able to serve.
-    // Cloud Run's TCP startup probe gates traffic on this port being open:
-    // binding earlier routes requests to an instance that cannot yet serve them.
-    let api_listener = tokio::net::TcpListener::bind(format!("[::]:{}", args.api_port))
-        .await
-        .context("failed to bind server port")?;
-    let api_server = axum::serve(api_listener, api_router).with_graceful_shutdown(shutdown.clone());
-    let api_server = async move { anyhow::Result::Ok(api_server.await?) };
 
     let automations_fut = if args.max_automations > 0 {
         let connector_tags_executor =
@@ -484,6 +476,15 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     } else {
         futures::future::ready(Ok(())).boxed()
     };
+
+    // Bind only now that the database is connected and we're able to serve.
+    // Cloud Run's TCP startup probe gates traffic on this port being open:
+    // binding earlier routes requests to an instance that cannot yet serve them.
+    let api_listener = tokio::net::TcpListener::bind(format!("[::]:{}", args.api_port))
+        .await
+        .context("failed to bind server port")?;
+    let api_server = axum::serve(api_listener, api_router).with_graceful_shutdown(shutdown.clone());
+    let api_server = async move { anyhow::Result::Ok(api_server.await?) };
 
     std::mem::drop(logs_tx);
 
