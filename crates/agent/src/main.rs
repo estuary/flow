@@ -144,9 +144,14 @@ struct Args {
     #[clap(long, env)]
     email_reply_to_address: Option<String>,
 
-    /// The URL of the dashboard UI, which is used when rendering links
-    #[clap(long, env, default_value = "https://dashboard.estuary.dev/")]
-    dashboard_base_url: String,
+    /// Base URL of the dashboard UI, which alert emails link to. Defaults to
+    /// production.
+    #[clap(long = "dashboard-url", env = "FLOW_DASHBOARD_URL")]
+    dashboard_url: Option<url::Url>,
+
+    // TRANSITIONAL(flow-url-names): legacy name of `dashboard_url`.
+    #[clap(long = "dashboard-base-url", env = "DASHBOARD_BASE_URL", hide = true)]
+    legacy_dashboard_base_url: Option<url::Url>,
 
     /// When `true`, any *newly-created* capture without an explicit
     /// `enable-runtime-v2` shard flag is published onto runtime v2. Existing
@@ -383,6 +388,15 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     let tenant_controller_billing_provider = billing_provider.clone();
     let tenant_controller_catalog_stats = catalog_stats.clone();
 
+    // TRANSITIONAL(flow-url-names): DASHBOARD_BASE_URL is accepted until
+    // deployments use FLOW_DASHBOARD_URL.
+    if args.legacy_dashboard_base_url.is_some() {
+        tracing::warn!("DASHBOARD_BASE_URL is deprecated: use FLOW_DASHBOARD_URL");
+    }
+    let dashboard_url = (args.dashboard_url)
+        .or(args.legacy_dashboard_base_url)
+        .unwrap_or_else(|| flow_client_next::DEFAULT_DASHBOARD_URL.clone());
+
     let sprites = args
         .sprites_token
         .map(|token| Arc::new(control_plane_api::sprites::Client::new(token)));
@@ -459,7 +473,7 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
                 agent::alerts::Sender::Disabled
             };
             let alert_notifications =
-                agent::alerts::AlertNotifications::new(&args.dashboard_base_url, sender)?;
+                agent::alerts::AlertNotifications::new(dashboard_url.as_str(), sender)?;
             automations_server = automations_server.register(alert_notifications);
         }
 
