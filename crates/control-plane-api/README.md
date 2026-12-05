@@ -37,7 +37,8 @@ when its name is reused.
 the current tenant containing `catalogName`, and refuses service accounts.
 `sandboxes` requires ViewSandbox on a prefix covering each returned name.
 `startSandbox`, `stopSandbox`, and `deleteSandbox` require EditSandbox on the
-sandbox's name.
+sandbox's name. `Sandbox.execEndpoint` also requires that the caller created
+the sandbox: its commands run as one user and can read one another's tokens.
 
 GraphQL terminal authorization failures carry an
 `authorization::AuthorizationDenied` source with the required capability bits.
@@ -110,6 +111,9 @@ first use of a `gs://` URL. A put is atomic. Build databases
   sandbox-init. It's implemented by `docker.rs` (local development, see
   `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
 - `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
+  `Sandbox.execEndpoint` returns a RUNNING sandbox's endpoint, and mints the
+  command's `FLOW_AUTH_TOKEN` from the caller's claims. Clients read it for
+  each command, and dial sandbox-init themselves.
 
 Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
 

@@ -1,0 +1,231 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
+expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, })"
+---
+{
+  "refusals": [
+    {
+      "unauthenticated": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 21,
+                "line": 2
+              }
+            ],
+            "message": "code: 'The request does not have valid authentication credentials', message: \"This is an authenticated API but the request is missing a required Authorization: Bearer token\"",
+            "path": [
+              "sandboxes"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "viewerWithoutEdit": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "extensions": {
+              "code": "FORBIDDEN",
+              "requiredBundleOptions": [
+                "Editor",
+                "Admin"
+              ]
+            },
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'acmeCo/sandbox'. Retry with one of: Editor, Admin",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "editorNotCreator": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "only the user who created a sandbox may run commands in it",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "missing": {
+        "data": {
+          "sandboxes": {
+            "edges": []
+          }
+        }
+      }
+    },
+    {
+      "starting": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "STARTING"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "stopping": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "STOPPING"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "stopped": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "STOPPED"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "failed": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "FAILED"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "restrictedCaller": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "execEndpoint": null,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        },
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 29,
+                "line": 5
+              }
+            ],
+            "message": "sandbox commands run with a token minted from yours: Restricted tokens cannot mint new tokens",
+            "path": [
+              "sandboxes",
+              "edges",
+              0,
+              "node",
+              "execEndpoint"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "running": {
+    "claims": {
+      "aud": "authenticated",
+      "capability_mask": [],
+      "email": "alice@example.test",
+      "lifetime": 3600,
+      "prefix_mask": [],
+      "role": "postgrest_cant_use_this_token",
+      "sub": "11111111-1111-1111-1111-111111111111"
+    },
+    "endpoint": {
+      "env": "<env>",
+      "expiresAt": null,
+      "metadata": [
+        {
+          "name": "x-fake-instance",
+          "value": "#1"
+        }
+      ],
+      "url": "<url>"
+    }
+  }
+}

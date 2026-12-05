@@ -3053,6 +3053,17 @@ type Sandbox {
 	stopped.
 	"""
 	snapshotAt: DateTime
+	"""
+	How to run one command in the sandbox. Null unless it's RUNNING. Only
+	the user who created the sandbox may read it, and they need EditSandbox
+	on its name. Each read mints a token, so read it for each command and
+	not across a list of sandboxes.
+	
+	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token. It
+	identifies the caller and grants nothing. Callers who may not mint
+	restricted tokens are refused.
+	"""
+	execEndpoint: SandboxExecEndpoint
 }
 
 type SandboxConnection {
@@ -3078,6 +3089,38 @@ type SandboxEdge {
 	A cursor for use in pagination
 	"""
 	cursor: String!
+}
+
+"""
+How to run commands in a sandbox. Clients dial its gRPC endpoint, which
+serves the `sandbox.Sandbox` service of
+`go/protocols/sandbox/sandbox.proto`, and call `Exec`.
+"""
+type SandboxExecEndpoint {
+	"""
+	URL of the gRPC endpoint. Its scheme selects the transport: `unix` for
+	a local socket, or `https`. Over `unix`, send an authority such as
+	`localhost`, not the socket's path.
+	"""
+	url: String!
+	"""
+	gRPC metadata to send with each call.
+	"""
+	metadata: [SandboxNameValue!]!
+	"""
+	When `metadata` expires. Null if it doesn't.
+	"""
+	expiresAt: DateTime
+	"""
+	Environment variables to add to each command's `env`. They include a
+	`FLOW_AUTH_TOKEN` minted for this command, which expires within an hour.
+	"""
+	env: [SandboxNameValue!]!
+}
+
+type SandboxNameValue {
+	name: String!
+	value: String!
 }
 
 enum SandboxState {

@@ -21,7 +21,8 @@ same unprivileged user as the commands it runs.
 The control plane's sandbox controller
 (`crates/control-plane-api/src/sandboxes/controller.rs`) is the client of
 Restore and Snapshot. Command clients, such as the `estuary/mcp` server, are
-the clients of Exec.
+the clients of Exec. They find an instance's endpoint and their command's
+`FLOW_AUTH_TOKEN` through the `Sandbox.execEndpoint` GraphQL field.
 
 ## Phases
 

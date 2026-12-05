@@ -170,7 +170,8 @@ pub(crate) async fn generate_access_token(
     })
 }
 
-/// Lifetime of a restricted token minted by the token exchange.
+/// Lifetime of a restricted token minted by the token exchange, and the most
+/// that a sandbox command's minted token may have.
 pub(crate) const RESTRICTED_TOKEN_DURATION: std::time::Duration =
     std::time::Duration::from_secs(3600);
 
