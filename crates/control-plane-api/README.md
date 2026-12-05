@@ -70,6 +70,11 @@ task read a collection with `JournalRead` or write it with `JournalAppend`.
 Publication (`publications::specs::spec_collection_denials`) and discover
 merges require the same bits, so a published spec may run.
 
+`object_store.rs` gets, puts, and deletes objects named by `gs://` or `file://`
+URLs. It calls the Cloud Storage XML API with `gcp_auth` credentials, found on
+first use of a `gs://` URL. A put is atomic. Build databases
+(`publications/builds.rs`) are stored through it.
+
 ## Development
 
 > **NOTE:** All commands below should be run from inside the Lima VM.

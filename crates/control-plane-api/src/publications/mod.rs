@@ -442,7 +442,6 @@ impl Publisher {
                 publication_id,
                 build_id,
                 tmpdir,
-                self.logs_tx.clone(),
                 logs_token,
             )
             .await?;

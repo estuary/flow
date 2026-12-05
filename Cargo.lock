@@ -2225,6 +2225,7 @@ dependencies = [
  "flow-client-next",
  "futures",
  "gazette",
+ "gcp_auth",
  "hex",
  "hmac 0.12.1",
  "humantime",
