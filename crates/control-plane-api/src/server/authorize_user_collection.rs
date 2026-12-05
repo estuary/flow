@@ -375,10 +375,6 @@ mod tests {
             "400: the ManageDataPlane capability bundle conveys no journal or shard capability bits"
           ],
           [
-            "CreateSandbox",
-            "400: the CreateSandbox capability bundle conveys no journal or shard capability bits"
-          ],
-          [
             "Delegate",
             "400: the Delegate capability bundle conveys no journal or shard capability bits"
           ],
