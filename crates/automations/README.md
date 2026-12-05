@@ -64,6 +64,7 @@ Registered task types in `task_types` module:
 - `DATA_MOVEMENT_ALERT_EVALS` - Evaluates `data_movement_stalled` alerts
 - `TENANT_CONTROLLER` - Reconciles a tenant's billing contact with Stripe, raises its quotas once it has a payment method or doesn't need one, checks daily whether to start its free trial, and fires its trial and payment method alerts
 - `DATA_PLANE_CONTROLLER_DEV` - Second data-plane-controller deployment
+- `SANDBOX_CONTROLLER` - Starts and stops the instance of one sandbox, snapshotting its `/work`, and deletes the sandbox
 
 Task types are the only axis on which the dequeue partitions work, so they
 double as the mechanism for splitting one executor across two deployments:

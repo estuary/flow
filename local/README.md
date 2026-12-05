@@ -117,7 +117,8 @@ laptop — the Next.js dev-server at `http://localhost:3000` — and reaches a s
 (local or remote) through `mise run vm:port-forward`. So there is one global
 `FLOW_DASHBOARD_ORIGIN=http://localhost:3000`. Every origin-sensitive consumer
 reads it: the CORS allow-origins on brokers/reactors/agent, Supabase `site_url`,
-the flowctl profile `dashboard_url`, and the reactor's `FLOW_DASHBOARD_URL`.
+the flowctl profile `dashboard_url`, and the agent's and reactor's
+`FLOW_DASHBOARD_URL`.
 
 **Escape hatch — a second UI against a second stack.** To run another UI against a
 *second* stack concurrently, the convention is that it lives at that stack's
@@ -360,6 +361,8 @@ Per stack, under `~/flow-local/<name>/` (= `${FLOW_STACK_DIR}`):
 | `builds/` | Catalog builds emitted by the agent |
 | `disk-<base>/` | Disk-daemon socket and images of the data plane at `<base>` |
 | `test-tenant-<tenant>.env` | flowctl credentials from `local:test-tenant` |
+| `sandboxes/<handle>/` | Socket (`init.sock`) of the sandbox-init of each running sandbox container |
+| `sandbox-snapshots/` | `/work` snapshots of stopped sandboxes (`<sandbox id>.tar.gz`) |
 | `.supabase-started` | Sentinel that triggers `db reset` on next supabase start |
 
 Build artifacts are per-stack too: `~/cargo-target/<name>/` (Rust) and
@@ -385,10 +388,11 @@ it is idempotent and Linux-only. The systemd dedup timer is
 
 ## flowctl against a stack
 
-`local:control-plane` writes `~/.config/flowctl/<stack>.json` (write-if-absent,
-to preserve any login tokens) with this stack's `agent_url`, `pg_url`,
+`local:control-plane` merges this stack's `agent_url`, `pg_url`,
 `dashboard_url`, `config_encryption_url`, and the well-known local
-`pg_public_token`. Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
+`pg_public_token` into `~/.config/flowctl/<stack>.json`, preserving any login
+tokens there.
+Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
 inside the checkout targets this stack** — no `--profile` needed.
 
 You must `export SSL_CERT_FILE=~/flow-local/ca.crt` (per command) or you'll see
@@ -530,6 +534,26 @@ With a single stack on the host you can omit `[stack]`. It:
 
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
+
+## Sandboxes
+
+A stack's agent runs each sandbox as a Docker container of its image,
+`flow-sandbox:<stack>`, which includes the stack's flowctl and
+flow-connector-init. Build the image before creating sandboxes. Rebuild it to
+give sandboxes a new flowctl, or after `local/sandbox.Dockerfile` or
+`~/flow-local/ca.crt` changes. A sandbox observes a rebuild on its next start
+(after a manual or idle stop).
+
+```bash
+mise run local:sandbox-image
+```
+
+Commands in a sandbox run connectors, as `flowctl generate` and `preview` do,
+with rootless Podman. On a host with AppArmor, sandbox containers run under the
+profile `local/sandbox.apparmor`, which the task may ask for `sudo` to install.
+
+`crates/control-plane-api/src/sandboxes/docker.rs` documents how the
+containers behave.
 
 ## Standalone helpers
 

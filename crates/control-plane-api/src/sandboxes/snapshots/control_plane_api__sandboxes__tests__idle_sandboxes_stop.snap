@@ -1,0 +1,64 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": [errors, closed_errors], \"afterCheck\": after_check, \"calls\":\n    fake.calls(), \"records\": records(&pool, &dir).await,\n})"
+---
+{
+  "afterCheck": {
+    "sandboxes": {
+      "acmeCo/busy": {
+        "controller": {
+          "check_at": true
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "running"
+      },
+      "acmeCo/idle": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 2
+  },
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "start #2",
+    "prepare #2",
+    "terminate #1",
+    "terminate #2"
+  ],
+  "errors": [
+    [],
+    []
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/busy": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      },
+      "acmeCo/idle": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 2,
+    "tasks": 2
+  }
+}

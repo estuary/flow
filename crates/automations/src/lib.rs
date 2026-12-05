@@ -55,6 +55,10 @@ pub mod task_types {
     /// data-planes between them. Note this is the inverse of the hazard called
     /// out above, which is two *different* executors sharing one task type.
     pub const DATA_PLANE_CONTROLLER_DEV: TaskType = TaskType(13);
+    /// Per-sandbox controller that starts the sandbox's instance, snapshots
+    /// and terminates it once idle, and deletes the sandbox with its snapshot.
+    /// Its task id is the sandbox's id.
+    pub const SANDBOX_CONTROLLER: TaskType = TaskType(14);
 }
 
 /// Outcome of an `Executor::poll()` for a given task, which encloses

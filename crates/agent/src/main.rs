@@ -40,6 +40,8 @@ struct Args {
     #[debug(skip)]
     #[clap(long = "stripe-api-key", env = "STRIPE_API_KEY")]
     stripe_api_key: Option<String>,
+    #[command(flatten)]
+    sandboxes: control_plane_api::sandboxes::Config,
     /// Signing secret for verifying inbound Stripe webhook deliveries. When
     /// unset, the Stripe webhook endpoint fails closed. Intentionally has no
     /// default: production must set it explicitly, and never silently falls back
@@ -59,6 +61,7 @@ struct Args {
     allow_origin: Vec<String>,
     /// Maximum number of concurrent controller automations to run.
     /// The default value of 0 disables running controller automations.
+    /// Otherwise, --sandbox-provider and --sandbox-snapshots-root are required.
     #[clap(
         long = "controller-max-jobs",
         env = "CONTROLLER_MAX_JOBS",
@@ -138,10 +141,25 @@ struct Args {
     #[clap(long, env)]
     email_reply_to_address: Option<String>,
 
-    /// Base URL of the dashboard UI, which alert emails link to. Defaults to
-    /// production.
+    /// Base URL of the agent API, which sandboxes pass to flowctl.
+    #[clap(
+        long = "agent-url",
+        env = "FLOW_AGENT_URL",
+        default_value = flow_client_next::DEFAULT_AGENT_URL.as_str()
+    )]
+    agent_url: url::Url,
+    /// Base URL of the dashboard UI, which alert emails link to and sandboxes
+    /// pass to flowctl. Defaults to production.
     #[clap(long = "dashboard-url", env = "FLOW_DASHBOARD_URL")]
     dashboard_url: Option<url::Url>,
+    /// Base URL of the config-encryption service, which sandboxes pass to
+    /// flowctl.
+    #[clap(
+        long = "config-encryption-url",
+        env = "FLOW_CONFIG_ENCRYPTION_URL",
+        default_value = flow_client_next::DEFAULT_CONFIG_ENCRYPTION_URL.as_str()
+    )]
+    config_encryption_url: url::Url,
 
     // TRANSITIONAL(flow-url-names): legacy name of `dashboard_url`.
     #[clap(long = "dashboard-base-url", env = "DASHBOARD_BASE_URL", hide = true)]
@@ -386,6 +404,15 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         .or(args.legacy_dashboard_base_url)
         .unwrap_or_else(|| flow_client_next::DEFAULT_DASHBOARD_URL.clone());
 
+    let sandbox_idle_timeout = args.sandboxes.idle_timeout;
+    let (sandbox_providers, sandbox_snapshots) =
+        control_plane_api::sandboxes::Providers::from_config(
+            args.sandboxes,
+            &args.agent_url,
+            &dashboard_url,
+            &args.config_encryption_url,
+        )?;
+    let sandbox_providers = Arc::new(sandbox_providers);
     let mut api_app = App::new(
         agent::id_generator::with_random_shard(),
         billing_provider,
@@ -433,6 +460,22 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
                 tenant_controller_billing_provider,
                 tenant_controller_catalog_stats,
             ));
+
+        // Every agent which runs automations runs sandbox controllers.
+        anyhow::ensure!(
+            sandbox_providers.default_provider().is_some(),
+            "--controller-max-jobs requires --sandbox-provider"
+        );
+        let Some(sandbox_snapshots) = sandbox_snapshots else {
+            anyhow::bail!("--controller-max-jobs requires --sandbox-snapshots-root");
+        };
+        automations_server =
+            automations_server.register(control_plane_api::sandboxes::controller::Controller {
+                providers: sandbox_providers,
+                snapshots: Arc::new(sandbox_snapshots),
+                idle_timeout: sandbox_idle_timeout,
+                probe_window: control_plane_api::sandboxes::controller::PROBE_WINDOW,
+            });
 
         if args.serve_alert_notifications {
             let sender = if let Some(api_key) = &args.resend_api_key {

@@ -1,0 +1,93 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": errors, \"failed\": failed, \"calls\": fake.calls(), \"instances\":\n    fake.instances(), \"records\": records(&pool, &dir).await,\n})"
+---
+{
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "start #2",
+    "prepare #2",
+    "terminate #2",
+    "start #3",
+    "prepare #3",
+    "terminate #3",
+    "start #4",
+    "prepare #4",
+    "terminate #4",
+    "start #5",
+    "prepare #5",
+    "terminate #5"
+  ],
+  "errors": [],
+  "failed": {
+    "sandboxes": {
+      "acmeCo/large": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "failed"
+      },
+      "acmeCo/missing": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "failed"
+      },
+      "acmeCo/restarted": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "failed"
+      },
+      "acmeCo/unreachable": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "failed"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 4
+  },
+  "instances": [],
+  "records": {
+    "sandboxes": {
+      "acmeCo/missing": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "failed"
+      },
+      "acmeCo/restarted": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "failed"
+      },
+      "acmeCo/unreachable": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "failed"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 3
+  }
+}

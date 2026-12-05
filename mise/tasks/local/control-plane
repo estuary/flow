@@ -10,6 +10,13 @@ prepare_dirs
 
 NAME="${FLOW_STACK_NAME}"
 
+# This stack's endpoints. Sandbox commands get them from the agent (see its env
+# below), and the developer's flowctl profile from this script's end.
+AGENT_URL="http://localhost:${FLOW_PORT_AGENT}/"
+DASHBOARD_URL="${FLOW_DASHBOARD_ORIGIN}/"
+CONFIG_ENCRYPTION_URL="http://localhost:${FLOW_PORT_CONFIG_ENC}/"
+PG_PUBLIC_TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+
 # Agent env: this stack's API port, per-stack builds root and DB/bigtable ports,
 # plus the common build/runtime vars (CARGO_TARGET_DIR for the binary path,
 # FLOW_ROOT for the build step) and the two CORS origins the unit passes as
@@ -36,6 +43,11 @@ RUST_LOG=info
 SERVE_HANDLERS=true
 SSL_CERT_FILE=${FLOW_LOCAL}/ca.crt
 
+# This stack's endpoints, for alert email links and sandbox commands.
+FLOW_AGENT_URL=${AGENT_URL}
+FLOW_DASHBOARD_URL=${DASHBOARD_URL}
+FLOW_CONFIG_ENCRYPTION_URL=${CONFIG_ENCRYPTION_URL}
+
 # Decrypts data-plane HMAC keys. Its public half is the age recipient to which
 # local:data-plane encrypts them. No other service holds this key.
 SOPS_AGE_KEY=AGE-SECRET-KEY-1M3S7XA3T4URLM24XCEA3PCXZGEWN3UHML6ST4YG70AUD7FGUN4EQJRKR6X
@@ -51,6 +63,14 @@ RUNTIME_V2_NEW_MATERIALIZATIONS=true
 BIGTABLE_PROJECT=estuary-local
 BIGTABLE_INSTANCE=estuary-local
 BIGTABLE_EMULATOR_HOST=localhost:${FLOW_PORT_BIGTABLE}
+
+# Sandboxes are containers of this stack's image (mise run local:sandbox-image),
+# which includes its flowctl and flow-connector-init. Sandboxes take up a
+# rebuild as they next start. See crates/control-plane-api/src/sandboxes/docker.rs.
+SANDBOX_PROVIDER=docker
+DOCKER_SANDBOX_IMAGE=flow-sandbox:${NAME}
+DOCKER_SANDBOX_SOCKETS=${FLOW_STACK_DIR}/sandboxes
+SANDBOX_SNAPSHOTS_ROOT=file://${FLOW_STACK_DIR}/sandbox-snapshots/
 EOF
 } > "${FLOW_ENV_DIR}/agent-${NAME}.env"
 
@@ -84,7 +104,7 @@ SECRETS_KMS_KEY=age1x4kj9xj8n9w0zjtz04m7eq2ahaec3kg6hsvp02hj2s5t42adcacqzq3ep0
 SOPS_AGE_KEY=AGE-SECRET-KEY-15HVSX9LVZT2FHEUN0N3W7HZG5G5JJKK8ED4UZ3T88M7ZDDW6U50S5L063P
 
 # Control-plane API which authorizes each decryption.
-FLOW_AGENT_URL=http://localhost:${FLOW_PORT_AGENT}/
+FLOW_AGENT_URL=${AGENT_URL}
 EOF
 } > "${FLOW_ENV_DIR}/config-encryption-${NAME}.env"
 
@@ -95,43 +115,31 @@ link_unit flow-control-plane@.target
 systemctl --user daemon-reload
 systemctl --user start "flow-control-plane@${NAME}.target"
 
-# Generate this stack's flowctl profile. Every stack's profile needs explicit
-# URLs: flowctl no longer compiles in any local defaults (ports are per-stack and
-# dynamic). URLs are refreshed on every start because a checkout's index (and
-# thus its ports) can change across re-allocations after a slot is reclaimed; a prior
-# `flowctl --profile ${NAME} login` may have stored tokens we must preserve, so
-# when a profile already exists we merge new URLs into it rather than overwrite.
+# Generate this stack's flowctl profile for the developer. Every stack's profile
+# needs explicit URLs: flowctl no longer compiles in any local defaults (ports are
+# per-stack and dynamic). URLs are refreshed on every start because a checkout's
+# index (and thus its ports) can change across re-allocations after a slot is
+# reclaimed; a prior `flowctl --profile ${NAME} login` may have stored tokens we
+# must preserve, so when a profile already exists we merge new URLs into it
+# rather than overwrite.
 PROFILE_DIR="${HOME}/.config/flowctl"
 PROFILE_FILE="${PROFILE_DIR}/${NAME}.json"
-PG_PUBLIC_TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
 mkdir -p "${PROFILE_DIR}"
+STACK_PROFILE="$(jq -n \
+    --arg agent_url "${AGENT_URL}" \
+    --arg pg_url "http://localhost:${FLOW_PORT_SUPABASE_API}/rest/v1" \
+    --arg dashboard_url "${DASHBOARD_URL}" \
+    --arg config_encryption_url "${CONFIG_ENCRYPTION_URL}" \
+    --arg pg_public_token "${PG_PUBLIC_TOKEN}" \
+    '{$agent_url, $pg_url, $dashboard_url, $config_encryption_url, $pg_public_token}')"
 if [ -f "${PROFILE_FILE}" ]; then
     # Refresh URLs and the public token in place, preserving login tokens
     # (user_access_token / user_refresh_token) and any other fields.
-    jq \
-        --arg agent_url "http://localhost:${FLOW_PORT_AGENT}/" \
-        --arg pg_url "http://localhost:${FLOW_PORT_SUPABASE_API}/rest/v1" \
-        --arg dashboard_url "${FLOW_DASHBOARD_ORIGIN}/" \
-        --arg config_encryption_url "http://localhost:${FLOW_PORT_CONFIG_ENC}/" \
-        --arg pg_public_token "${PG_PUBLIC_TOKEN}" \
-        '.agent_url = $agent_url
-            | .pg_url = $pg_url
-            | .dashboard_url = $dashboard_url
-            | .config_encryption_url = $config_encryption_url
-            | .pg_public_token = $pg_public_token' \
-        "${PROFILE_FILE}" > "${PROFILE_FILE}.tmp"
+    jq -s '.[0] * .[1]' "${PROFILE_FILE}" - <<< "${STACK_PROFILE}" > "${PROFILE_FILE}.tmp"
     mv "${PROFILE_FILE}.tmp" "${PROFILE_FILE}"
     echo "Refreshed flowctl profile ${PROFILE_FILE} (use: flowctl --profile ${NAME})"
 else
-    cat > "${PROFILE_FILE}" <<EOF
-{
-  "agent_url": "http://localhost:${FLOW_PORT_AGENT}/",
-  "pg_url": "http://localhost:${FLOW_PORT_SUPABASE_API}/rest/v1",
-  "dashboard_url": "${FLOW_DASHBOARD_ORIGIN}/",
-  "config_encryption_url": "http://localhost:${FLOW_PORT_CONFIG_ENC}/",
-  "pg_public_token": "${PG_PUBLIC_TOKEN}"
-}
-EOF
+    echo "${STACK_PROFILE}" > "${PROFILE_FILE}"
     echo "Wrote flowctl profile ${PROFILE_FILE} (use: flowctl --profile ${NAME})"
 fi
 

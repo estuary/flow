@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                    update internal.sandboxes set\n                        status = 'stopped',\n                        provider = null,\n                        provider_state = null,\n                        snapshot_at = now(),\n                        updated_at = now()\n                    where id = $1\n                    ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "766bca23815405996499963bc4278900fd0bba4fced264e2d022acb5971e8651"
+}

@@ -1,0 +1,48 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": [terminate_errors, errors], \"afterTerminateFailure\":\n    after_terminate_failure, \"calls\": fake.calls(), \"records\":\n    records(&pool, &dir).await,\n})"
+---
+{
+  "afterTerminateFailure": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {
+          "snapshot": "stored"
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "stopping"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 1
+  },
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "terminate #1"
+  ],
+  "errors": [
+    [
+      "terminating sandbox instance: fake terminate failure"
+    ],
+    []
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 1
+  }
+}

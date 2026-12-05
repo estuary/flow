@@ -1,0 +1,120 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"returned\": created.status, \"steps\":\n    serde_json::Map::from_iter(steps.into_iter().map(|(step, records)|\n    (step.to_string(), records))), \"errors\": errors, \"calls\": fake.calls(),\n    \"instancesWhenStopped\": instances_stopped, \"instancesWhenRestarted\":\n    instances_restarted, \"instancesWhenDeleted\": fake.instances(),\n})"
+---
+{
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "start #2",
+    "prepare #2",
+    "terminate #2"
+  ],
+  "errors": [],
+  "instancesWhenDeleted": [],
+  "instancesWhenRestarted": [
+    "#2: ws/notes=\"first work\""
+  ],
+  "instancesWhenStopped": [],
+  "returned": "Starting",
+  "steps": {
+    "checked": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {
+            "check_at": true
+          },
+          "inbox": [],
+          "instance": true,
+          "provider": "fake",
+          "snapshotAt": false,
+          "status": "running"
+        }
+      },
+      "snapshots": 0,
+      "tasks": 1
+    },
+    "created": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {},
+          "inbox": [],
+          "instance": false,
+          "provider": null,
+          "snapshotAt": false,
+          "status": "starting"
+        }
+      },
+      "snapshots": 0,
+      "tasks": 1
+    },
+    "deleted": {
+      "sandboxes": {},
+      "snapshots": 0,
+      "tasks": 0
+    },
+    "ignoredWhileRunning": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {
+            "check_at": true
+          },
+          "inbox": [],
+          "instance": true,
+          "provider": "fake",
+          "snapshotAt": false,
+          "status": "running"
+        }
+      },
+      "snapshots": 0,
+      "tasks": 1
+    },
+    "restarted": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {
+            "check_at": true
+          },
+          "inbox": [],
+          "instance": true,
+          "provider": "fake",
+          "snapshotAt": true,
+          "status": "running"
+        }
+      },
+      "snapshots": 1,
+      "tasks": 1
+    },
+    "started": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {
+            "check_at": true
+          },
+          "inbox": [],
+          "instance": true,
+          "provider": "fake",
+          "snapshotAt": false,
+          "status": "running"
+        }
+      },
+      "snapshots": 0,
+      "tasks": 1
+    },
+    "stopped": {
+      "sandboxes": {
+        "acmeCo/sandbox": {
+          "controller": {},
+          "inbox": [],
+          "instance": false,
+          "provider": null,
+          "snapshotAt": true,
+          "status": "stopped"
+        }
+      },
+      "snapshots": 1,
+      "tasks": 1
+    }
+  }
+}

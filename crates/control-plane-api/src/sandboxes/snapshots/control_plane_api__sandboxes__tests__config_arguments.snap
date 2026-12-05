@@ -1,0 +1,11 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "[parse(&[]), parse(&[\"--sandbox-provider=docker\"]),\nparse(&[\"--docker-sandbox-image=flow-sandbox:a\"]),\nparse(&[\"--docker-sandbox-image=flow-sandbox:a\",\n\"--docker-sandbox-sockets=/run/sockets\", \"--sandbox-idle-timeout=10m\"]),\nparse(&[\"--sandbox-snapshots-root=gs://a-bucket/sandboxes/\",\n\"--sandbox-snapshot-max-mib=10\",]),]"
+---
+[
+  "default None, docker None, idle 300s, snapshots None max 1024MiB",
+  "default Some(\"docker\"), docker None, idle 300s, snapshots None max 1024MiB",
+  "default None, docker Some((Some(\"flow-sandbox:a\"), None)), idle 300s, snapshots None max 1024MiB",
+  "default None, docker Some((Some(\"flow-sandbox:a\"), Some(\"/run/sockets\"))), idle 600s, snapshots None max 1024MiB",
+  "default None, docker None, idle 300s, snapshots Some(\"gs://a-bucket/sandboxes/\") max 10MiB"
+]

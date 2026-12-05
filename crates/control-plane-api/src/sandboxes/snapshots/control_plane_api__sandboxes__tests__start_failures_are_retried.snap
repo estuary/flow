@@ -1,0 +1,70 @@
+---
+source: crates/control-plane-api/src/sandboxes/mod.rs
+expression: "serde_json::json!({\n    \"errors\": [start_errors, prepare_errors, errors], \"afterStartFailure\":\n    after_start_failure, \"afterPrepareFailure\": after_prepare_failure,\n    \"calls\": fake.calls(), \"records\": records(&pool, &dir).await,\n})"
+---
+{
+  "afterPrepareFailure": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {
+          "handle": true,
+          "intent": "stop"
+        },
+        "inbox": [],
+        "instance": true,
+        "provider": "fake",
+        "snapshotAt": false,
+        "status": "starting"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 1
+  },
+  "afterStartFailure": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {
+          "handle": true,
+          "intent": "stop"
+        },
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": false,
+        "status": "starting"
+      }
+    },
+    "snapshots": 0,
+    "tasks": 1
+  },
+  "calls": [
+    "start #1",
+    "start #1",
+    "prepare #1",
+    "prepare #1",
+    "terminate #1"
+  ],
+  "errors": [
+    [
+      "starting sandbox instance: fake start failure"
+    ],
+    [
+      "preparing sandbox instance: fake prepare failure"
+    ],
+    []
+  ],
+  "records": {
+    "sandboxes": {
+      "acmeCo/sandbox": {
+        "controller": {},
+        "inbox": [],
+        "instance": false,
+        "provider": null,
+        "snapshotAt": true,
+        "status": "stopped"
+      }
+    },
+    "snapshots": 1,
+    "tasks": 1
+  }
+}
