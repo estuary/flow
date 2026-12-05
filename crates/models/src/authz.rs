@@ -88,7 +88,6 @@ pub enum CapabilityBit {
     DecryptSecret,
     Delegate,
     Assume,
-    CreateSandbox,
     ManageAlerts,
     ManageLegal,
 }
@@ -164,7 +163,6 @@ pub enum CapabilityBundle {
     TeamAdmin,
     ManageServiceAccounts,
     ManageDataPlane,
-    CreateSandbox,
     Delegate,
     Assume,
     ViewBilling,
@@ -241,7 +239,6 @@ impl CapabilityBundle {
                     | Self::Billing.bits()
                     | Self::ManageDataPlane.bits()
                     | ManageLegal
-                    | CreateSandbox
             }
             Self::Billing => ViewBilling | EditBilling,
             Self::ManageServiceAccounts => {
@@ -259,7 +256,6 @@ impl CapabilityBundle {
             }
             Self::Delegate => Delegate.into(),
             Self::Assume => Assume.into(),
-            Self::CreateSandbox => CreateSandbox.into(),
             Self::ViewBilling => ViewBilling.into(),
             Self::EditBilling => EditBilling.into(),
             Self::EditSecret => EditSecret.into(),
