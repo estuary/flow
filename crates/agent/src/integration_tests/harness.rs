@@ -1891,10 +1891,12 @@ impl TestHarness {
             id_gen,
             None,
             None,
+            flow_client_next::DEFAULT_DASHBOARD_URL.clone(),
             &jwt_secret,
             self.pool.clone(),
             self.publisher.clone(),
             snapshot_watch.clone(),
+            Default::default(),
             None,
         ));
 

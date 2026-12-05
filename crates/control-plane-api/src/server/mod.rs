@@ -38,6 +38,7 @@ pub enum Rejection {
 /// App is the wired application state of the control-plane API.
 pub struct App {
     pub oauth: Option<Arc<public::oauth::Config>>,
+    pub dashboard_url: url::Url,
     pub id_generator: std::sync::Mutex<models::IdGenerator>,
     pub billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
     pub catalog_stats: Option<Arc<catalog_stats::Client>>,
@@ -46,6 +47,9 @@ pub struct App {
     pub pg_pool: sqlx::PgPool,
     pub publisher: crate::publications::Publisher,
     pub snapshot: Arc<dyn tokens::Watch<Snapshot>>,
+    /// Providers of sandbox instances. Without a default provider, sandboxes
+    /// can't be created. See `server::public::graphql::sandboxes`.
+    pub sandbox_providers: Arc<crate::sandboxes::Providers>,
     /// Signing secret for verifying inbound Stripe webhook deliveries. `None`
     /// when unconfigured, in which case the webhook endpoint fails closed rather
     /// than trusting any request. See `server::public::stripe_webhooks`.
@@ -57,14 +61,17 @@ impl App {
         id_generator: models::IdGenerator,
         billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
         catalog_stats: Option<Arc<catalog_stats::Client>>,
+        dashboard_url: url::Url,
         jwt_secret: &[u8],
         pg_pool: sqlx::PgPool,
         publisher: crate::publications::Publisher,
         snapshot: Arc<dyn tokens::Watch<Snapshot>>,
+        sandbox_providers: Arc<crate::sandboxes::Providers>,
         stripe_webhook_secret: Option<String>,
     ) -> Self {
         Self {
             oauth: None,
+            dashboard_url,
             id_generator: std::sync::Mutex::new(id_generator),
             billing_provider,
             catalog_stats,
@@ -73,6 +80,7 @@ impl App {
             pg_pool,
             publisher,
             snapshot,
+            sandbox_providers,
             stripe_webhook_secret,
         }
     }

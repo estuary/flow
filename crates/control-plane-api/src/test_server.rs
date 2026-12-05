@@ -81,6 +81,7 @@ pub struct Options {
     /// A BigTable catalog stats client, for tests against the emulator.
     pub catalog_stats: Option<Arc<catalog_stats::Client>>,
     pub alert_config_defaults: models::AlertConfig,
+    pub sandbox_providers: crate::sandboxes::Providers,
 }
 
 impl Default for Options {
@@ -89,6 +90,7 @@ impl Default for Options {
             billing_provider: Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
             catalog_stats: None,
             alert_config_defaults: models::AlertConfig::default(),
+            sandbox_providers: Default::default(),
         }
     }
 }
@@ -107,6 +109,7 @@ impl TestServer {
             billing_provider,
             catalog_stats,
             alert_config_defaults,
+            sandbox_providers,
         } = options;
 
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
@@ -126,10 +129,12 @@ impl TestServer {
             models::IdGenerator::new(0),
             billing_provider,
             catalog_stats,
+            flow_client_next::DEFAULT_DASHBOARD_URL.clone(),
             b"test-jwt-secret-for-integration-tests",
             pg_pool.clone(),
             publisher,
             snapshot,
+            Arc::new(sandbox_providers),
             Some(crate::server::public::stripe_webhooks::tests::DEV_WEBHOOK_SECRET.to_string()),
         ));
         let encoding_key = app.control_plane_jwt_encode_key.clone();

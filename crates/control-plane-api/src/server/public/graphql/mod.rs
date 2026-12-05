@@ -46,6 +46,7 @@ mod prefixes;
 mod publication_history;
 mod publications;
 mod refresh_tokens;
+mod sandboxes;
 mod scalars;
 mod secrets;
 mod service_accounts;
@@ -109,6 +110,7 @@ pub struct QueryRoot(
     secrets::SecretsQuery,
     drafts::DraftsQuery,
     catalog_stats::CatalogStatsQuery,
+    sandboxes::SandboxesQuery,
     discovers::DiscoversQuery,
     publications::PublicationsQuery,
 );
@@ -125,6 +127,7 @@ pub struct MutationRoot(
     invite_links::InviteLinksMutation,
     data_planes::DataPlanesMutation,
     refresh_tokens::RefreshTokensMutation,
+    sandboxes::SandboxesMutation,
     service_accounts::ServiceAccountsMutation,
     secrets::SecretsMutation,
     drafts::DraftsMutation,

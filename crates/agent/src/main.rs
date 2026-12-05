@@ -417,10 +417,12 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         agent::id_generator::with_random_shard(),
         billing_provider,
         Some(catalog_stats),
+        dashboard_url.clone(),
         jwt_secret.as_bytes(),
         pg_pool.clone(),
         publisher.clone(),
         snapshot_watch.clone(),
+        sandbox_providers.clone(),
         args.stripe_webhook_secret,
     );
     if let Some(config) = args.oauth_config {

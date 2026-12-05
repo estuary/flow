@@ -33,6 +33,11 @@ user's direct grants; role grants cannot authorize consent.
 and returns whether it has accepted a matching version. Supply exactly one of
 `version.eq` or `version.gte`; consent from a deleted tenant does not carry over
 when its name is reused.
+`createSandbox` requires EditSandbox and an accepted sandbox agreement for
+the current tenant containing `catalogName`, and refuses service accounts.
+`sandboxes` requires ViewSandbox on a prefix covering each returned name.
+`startSandbox`, `stopSandbox`, and `deleteSandbox` require EditSandbox on the
+sandbox's name.
 
 GraphQL terminal authorization failures carry an
 `authorization::AuthorizationDenied` source with the required capability bits.
@@ -85,9 +90,9 @@ first use of a `gs://` URL. A put is atomic. Build databases
   and, once it has stopped, a snapshot of its `/work`. An ephemeral instance
   hosts it while it's STARTING, RUNNING, or STOPPING. The instance's
   entrypoint is sandbox-init (`crates/sandbox-init`), a gRPC server.
-  `Providers` serves a running instance by the record's `provider` column, so
-  instances outlive a change of the default provider. The API never writes a
-  record's status: it sends `Message`s to the record's controller.
+  `Providers` (on `App`) serves a running instance by the record's `provider`
+  column, so instances outlive a change of the default provider. The API never
+  writes a record's status: it sends `Message`s to the record's controller.
   A record is created STARTING, and its controller starts it.
 - `sandboxes/controller.rs`: the `SANDBOX_CONTROLLER` automation, one task per
   record with the record's id. It's the sole writer of status, instance, and
@@ -104,6 +109,7 @@ first use of a `gs://` URL. A put is atomic. Build databases
   start, prepare, terminate, and the `Endpoint` of an instance's
   sandbox-init. It's implemented by `docker.rs` (local development, see
   `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
+- `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
 
 Tests which need Docker are ignored by default: `tests/sandbox_docker.rs`.
 

@@ -1,0 +1,175 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
+expression: outcomes
+---
+[
+  {
+    "firstPage": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/bobs",
+              "node": {
+                "catalogName": "acmeCo/bobs"
+              }
+            },
+            {
+              "cursor": "acmeCo/one",
+              "node": {
+                "catalogName": "acmeCo/one"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true,
+            "hasPreviousPage": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "secondPage": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/three",
+              "node": {
+                "catalogName": "acmeCo/three"
+              }
+            },
+            {
+              "cursor": "acmeCo/two",
+              "node": {
+                "catalogName": "acmeCo/two"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "hasPreviousPage": true
+          }
+        }
+      }
+    }
+  },
+  {
+    "startsWith": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/three",
+              "node": {
+                "catalogName": "acmeCo/three"
+              }
+            },
+            {
+              "cursor": "acmeCo/two",
+              "node": {
+                "catalogName": "acmeCo/two"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "hasPreviousPage": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "in": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/bobs",
+              "node": {
+                "catalogName": "acmeCo/bobs"
+              }
+            },
+            {
+              "cursor": "acmeCo/one",
+              "node": {
+                "catalogName": "acmeCo/one"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "hasPreviousPage": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "created": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/one",
+              "node": {
+                "catalogName": "acmeCo/one"
+              }
+            },
+            {
+              "cursor": "acmeCo/three",
+              "node": {
+                "catalogName": "acmeCo/three"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": true,
+            "hasPreviousPage": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "notCreated": {
+      "data": {
+        "sandboxes": {
+          "edges": [
+            {
+              "cursor": "acmeCo/bobs",
+              "node": {
+                "catalogName": "acmeCo/bobs"
+              }
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "hasPreviousPage": false
+          }
+        }
+      }
+    }
+  },
+  {
+    "startsWithAndIn": {
+      "data": null,
+      "errors": [
+        {
+          "locations": [
+            {
+              "column": 29,
+              "line": 2
+            }
+          ],
+          "message": "`filter.catalogName.startsWith` and `.in` are mutually exclusive; provide only one",
+          "path": [
+            "sandboxes"
+          ]
+        }
+      ]
+    }
+  }
+]

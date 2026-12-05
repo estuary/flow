@@ -2160,6 +2160,31 @@ type MutationRoot {
 	"""
 	revokeRefreshToken(id: Id!): Boolean!
 	"""
+	Returns the sandbox while it's STARTING. Poll its state until it's
+	RUNNING. The caller needs EditSandbox on `catalogName`.
+	"""
+	createSandbox(catalogName: Name!): Sandbox!
+	"""
+	Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
+	state until it's RUNNING. A FAILED sandbox can't start. The caller
+	needs EditSandbox on the sandbox's name.
+	"""
+	startSandbox(catalogName: Name!): Sandbox!
+	"""
+	Asks a RUNNING sandbox to stop, and returns it as it is now. Its
+	`/work` is saved, and commands which are running are cancelled. A
+	sandbox which is STARTING stops once it's running. The caller needs
+	EditSandbox on the sandbox's name.
+	"""
+	stopSandbox(catalogName: Name!): Sandbox!
+	"""
+	Asks the sandbox to be deleted, with its saved `/work`. A sandbox
+	which isn't STOPPED or FAILED is stopped first, which cancels commands
+	that are running. Its catalog name stays reserved until it's deleted.
+	The caller needs EditSandbox on the sandbox's name.
+	"""
+	deleteSandbox(catalogName: Name!): Boolean!
+	"""
 	Create a service account homed at the specified catalog name, seeded
 	with the given user_grants.
 	
@@ -2911,6 +2936,12 @@ type QueryRoot {
 	"""
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
 	"""
+	Sandboxes the caller may read, in catalog-name order. The caller needs
+	ViewSandbox on a prefix covering each returned name. Filter on
+	`created` for only the caller's own sandboxes.
+	"""
+	sandboxes(filter: SandboxesFilter, after: String, first: Int): SandboxConnection!
+	"""
 	Returns a discover visible to the caller, or null.
 	"""
 	discover(id: Id!): Discover
@@ -2998,6 +3029,89 @@ type RepublishRequested {
 	and complete.
 	"""
 	lastBuildId: Id!
+}
+
+"""
+A Linux environment that runs the user's shell commands. While it runs, an
+instance hosts it. What it keeps while it's stopped is its `/work`.
+"""
+type Sandbox {
+	"""
+	Unique catalog name of the sandbox.
+	"""
+	catalogName: Name!
+	"""
+	When the sandbox was created.
+	"""
+	createdAt: DateTime!
+	"""
+	Lifecycle state of the sandbox. It runs commands only while RUNNING.
+	"""
+	state: SandboxState!
+	"""
+	When `/work` was last saved, as the sandbox stopped. Null if it never
+	stopped.
+	"""
+	snapshotAt: DateTime
+}
+
+type SandboxConnection {
+	"""
+	Information to aid in pagination.
+	"""
+	pageInfo: PageInfo!
+	"""
+	A list of edges.
+	"""
+	edges: [SandboxEdge!]!
+}
+
+"""
+An edge in a connection.
+"""
+type SandboxEdge {
+	"""
+	The item at the end of the edge
+	"""
+	node: Sandbox!
+	"""
+	A cursor for use in pagination
+	"""
+	cursor: String!
+}
+
+enum SandboxState {
+	"""
+	An instance is starting, and the saved `/work` is restored onto it.
+	"""
+	STARTING
+	"""
+	The sandbox runs commands. It stops once it runs none for a while.
+	"""
+	RUNNING
+	"""
+	`/work` is being saved, and then the instance terminated.
+	"""
+	STOPPING
+	"""
+	The sandbox has no instance. Start it to run commands.
+	"""
+	STOPPED
+	"""
+	The sandbox lost its `/work`, and can't start again. Delete it.
+	"""
+	FAILED
+}
+
+input SandboxesFilter {
+	"""
+	Filter on the sandbox's catalog name.
+	"""
+	catalogName: PrefixFilter
+	"""
+	Filter on whether the caller created the sandbox.
+	"""
+	created: BoolFilter
 }
 
 """

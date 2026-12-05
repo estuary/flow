@@ -1,0 +1,234 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
+expression: "serde_json::json!({\n    \"outcomes\": outcomes, \"calls\": fake.calls(), \"snapshots\":\n    std::fs::read_dir(_snapshots_dir.path()).unwrap().count(),\n})"
+---
+{
+  "calls": [
+    "start #1",
+    "prepare #1",
+    "terminate #1",
+    "start #2",
+    "prepare #2",
+    "terminate #2"
+  ],
+  "outcomes": [
+    {
+      "create": {
+        "data": {
+          "createSandbox": {
+            "catalogName": "acmeCo/sandbox",
+            "state": "STARTING"
+          }
+        }
+      }
+    },
+    {
+      "createAgain": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "a sandbox named \"acmeCo/sandbox\" already exists",
+            "path": [
+              "createSandbox"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "list": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "catalogName": "acmeCo/sandbox",
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "start": {
+        "data": {
+          "startSandbox": {
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "stop": {
+        "data": {
+          "stopSandbox": {
+            "state": "RUNNING"
+          }
+        }
+      }
+    },
+    {
+      "stopped": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "hasSnapshot": true,
+                  "state": "STOPPED"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "start": {
+        "data": {
+          "startSandbox": {
+            "state": "STOPPED"
+          }
+        }
+      }
+    },
+    {
+      "restarted": {
+        "data": {
+          "sandboxes": {
+            "edges": [
+              {
+                "node": {
+                  "hasSnapshot": true,
+                  "state": "RUNNING"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "deleteRunning": {
+        "data": {
+          "deleteSandbox": true
+        }
+      }
+    },
+    {
+      "afterDelete": {
+        "data": {
+          "sandboxes": {
+            "edges": []
+          }
+        }
+      }
+    },
+    {
+      "deleteAgain": {
+        "data": null,
+        "errors": [
+          {
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "sandbox not found",
+            "path": [
+              "deleteSandbox"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "startWithoutGrant": {
+        "data": null,
+        "errors": [
+          {
+            "extensions": {
+              "code": "FORBIDDEN",
+              "requiredBundleOptions": [
+                "Editor",
+                "Admin"
+              ]
+            },
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'acmeCoOther/sandbox'. Retry with one of: Editor, Admin",
+            "path": [
+              "startSandbox"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stopWithoutGrant": {
+        "data": null,
+        "errors": [
+          {
+            "extensions": {
+              "code": "FORBIDDEN",
+              "requiredBundleOptions": [
+                "Editor",
+                "Admin"
+              ]
+            },
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'acmeCoOther/sandbox'. Retry with one of: Editor, Admin",
+            "path": [
+              "stopSandbox"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "deleteWithoutGrant": {
+        "data": null,
+        "errors": [
+          {
+            "extensions": {
+              "code": "FORBIDDEN",
+              "requiredBundleOptions": [
+                "Editor",
+                "Admin"
+              ]
+            },
+            "locations": [
+              {
+                "column": 12,
+                "line": 1
+              }
+            ],
+            "message": "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'acmeCoOther/sandbox'. Retry with one of: Editor, Admin",
+            "path": [
+              "deleteSandbox"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "snapshots": 0
+}
