@@ -118,7 +118,8 @@ laptop — the Next.js dev-server at `http://localhost:3000` — and reaches a s
 (local or remote) through `mise run vm:port-forward`. So there is one global
 `FLOW_DASHBOARD_ORIGIN=http://localhost:3000`. Every origin-sensitive consumer
 reads it: the CORS allow-origins on brokers/reactors/agent, Supabase `site_url`,
-the flowctl profile `dashboard_url`, and the reactor's `FLOW_DASHBOARD`.
+the flowctl profile `dashboard_url`, and the agent's and reactor's
+`FLOW_DASHBOARD_URL`.
 
 **Escape hatch — a second UI against a second stack.** To run another UI against a
 *second* stack concurrently, the convention is that it lives at that stack's
@@ -472,6 +473,17 @@ flowctl catalog list        # FLOWCTL_PROFILE is ambient
 flowctl picks up `FLOW_AUTH_TOKEN` (a refresh token), which takes precedence over
 loaded config.
 
+A tenant's sandboxes require its acceptance of the sandbox agreement. Neither
+the dashboard nor `legalAccept` records it until sandboxes launch, so
+`--sandbox-agreement` records it as the user. This also serves a tenant that a
+dashboard user created, as testing MCP requires: name that tenant and the
+user's email, and the task accepts the agreement and emits the user's
+credentials.
+
+```bash
+mise run local:test-tenant --tenant <tenant> --user <email> --sandbox-agreement
+```
+
 ## Driving a local runtime QA loop
 
 Keep the stack stateful while iterating. After changing reactor-side Go or Rust,
@@ -520,126 +532,27 @@ With a single stack on the host you can omit `[stack]`. It:
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
 
-## Sandbox containers
+## Sandboxes and MCP
 
-A stack's agent starts each sandbox as a container of `flow-sandbox:local`,
-through the Docker sandbox provider
-(`crates/control-plane-api/src/sandboxes/docker.rs`). Build the image from
-`local/sandbox.Dockerfile` before creating sandboxes, and rebuild it after
-that file changes:
+A stack's agent runs each sandbox as a Docker container of `flow-sandbox:local`.
+Build the image before creating sandboxes, and rebuild it after
+`local/sandbox.Dockerfile` changes. The tag is machine-global: the most recent
+build wins across checkouts.
 
 ```bash
 mise run local:sandbox-image
 ```
 
-The tag is machine-global: the most recent build wins across checkouts.
-`local:control-plane` configures the provider in the agent's env file
-(`DOCKER_SANDBOX_*`, `SANDBOX_PROVIDER`, `SANDBOX_SNAPSHOTS_ROOT`, and the
-`SANDBOX_*_URL` endpoints).
-Containers:
+A tenant's sandboxes also require its sandbox agreement: see `--sandbox-agreement`
+in "Provisioning tenant credentials".
+`crates/control-plane-api/src/sandboxes/docker.rs` documents how the
+containers behave. The README of `estuary/mcp` walks through serving claude.ai
+or ChatGPT from a stack, with `local:funnel`.
 
-- run `flowctl raw sandbox-init` (`crates/sandbox-init`) as PID 1, as the
-  image's unprivileged `sandbox` user, which also runs every command,
-- bind-mount the directory of this stack's debug `flowctl` at
-  `/opt/estuary/bin`, so new containers see each rebuild,
-- bind-mount the shared CA (`~/flow-local/ca.crt`) at `/opt/estuary/ca.crt`,
-- bind-mount `${FLOW_STACK_DIR}/sandboxes/<handle>/`, where sandbox-init
-  listens on `init.sock`,
-- have a size-limited tmpfs `/work` (`SANDBOX_SNAPSHOT_MAX_MIB`),
-- use the host network, so they reach the stack on its localhost ports,
-- are named `sbx-<random>`, a handle which the controller mints for each start.
-
-Clients run commands over gRPC on the socket, so they must run on the host.
-The `sandboxExecEndpoint` GraphQL query returns its `unix://` URL and a minted
-`FLOW_AUTH_TOKEN` for each command. The `estuary/mcp` server is such a client.
-
-A container lives only while its sandbox runs. The agent's sandbox controllers
-stop a sandbox which runs no command for five minutes (`SANDBOX_IDLE_TIMEOUT`).
-Stopping saves `/work` to `${FLOW_STACK_DIR}/sandbox-snapshots/` and removes
-the container. Starting it (`sandboxStart`) restores `/work` onto a new one.
-Containers aren't restarted, so a host reboot or Docker restart fails every
-RUNNING sandbox: its container can't be snapshotted, and its `/work` since its
-last stop is lost. Containers aren't tied to their stack, so
-`supabase db reset` leaves running ones behind.
-`docker ps --all --filter name=sbx-` lists those of every stack on the daemon.
-
-A command in a container reaches the stack with flowctl as it does on the host.
-Each container's environment has this stack's `FLOW_AGENT_URL`,
-`FLOW_DASHBOARD_URL`, and `FLOW_CONFIG_ENCRYPTION_URL`, which flowctl uses in
-place of its profile's. Each command also gets its `FLOW_AUTH_TOKEN`.
-Commands run with their workspace as `HOME`, so each workspace has its own
-flowctl profile, which holds state such as a selected draft. flowctl commands
-which call PostgREST (such as `auth roles list`) don't work in a sandbox.
-
-The image's entrypoint concatenates the system's CAs and
-`/opt/estuary/ca.crt` into a bundle, and names it in `SSL_CERT_FILE` and its
-kin. So flowctl's data-plane calls trust this stack's brokers and reactors,
-and the container needs no root.
-
-## MCP development loop
-
-A stack can serve claude.ai or ChatGPT through the MCP server of an
-`estuary/mcp` checkout, with sandboxes as local containers. Run each
-long-lived piece in its own terminal, such as a tmux window. In this checkout:
-
-```bash
-mise run local:funnel           # 1. foreground: public URLs for the MCP server and OAuth
-mise run local:sandbox-image    # 2. once per machine
-mise run local:stack            # 3. or local:control-plane, if the stack is already up
-```
-
-Then, in the `estuary/mcp` checkout, `mise run local:serve --flow <this
-checkout>` runs the MCP server on this stack's `FLOW_PORT_MCP`, and
-`mise run local:check --flow <this checkout>` reports what is missing, and the
-connector URL. That repository's README covers them.
-
-The user of the loop is a dashboard user, because OAuth consent needs a
-signed-in dashboard session. Sign up in the dashboard with a magic link (read
-it in Mailpit) and create a tenant there. The dashboard has no page for the
-sandbox agreement, which sandboxes of a tenant require, so accept it with:
-
-```bash
-mise run local:test-tenant --tenant <tenant> --user <email> --sandbox-agreement
-```
-
-For a tenant which exists, that task provisions nothing: it accepts the
-agreement and writes flowctl credentials for the user.
-
-`local:funnel` uses [Tailscale Funnel](https://tailscale.com/kb/1223/funnel),
-so the machine must be on a tailnet whose policy grants it Funnel. Cloudflare
-quick tunnels don't work here: their edge blocks claude.ai's requests. While
-the task runs:
-
-- `https://<machine>.<tailnet>.ts.net` is the MCP server.
-- The same origin is the OAuth issuer. Three of its paths go to the agent: the
-  ones an OAuth client needs. Nothing else of the agent's API is exposed.
-  The issuer shares the MCP server's origin because ChatGPT looks for issuer
-  metadata there, whatever issuer the MCP server names.
-
-It writes the URL to `${FLOW_STACK_DIR}/funnel.env`. Stopping the task turns
-Funnel off and removes the file. The URL is the same on every run, so a
-connector added once keeps working. The port is fixed, so one stack of a
-machine uses Funnel at a time.
-
-The machine's name is public once Funnel has been on: certificate transparency
-logs disclose it, and scanners probe it within seconds. A stack signs user
-tokens with a secret which is public by default (see "Secrets you might think
-are real but aren't"), and a forged token is enough to run commands in a
-sandbox. So `local:funnel` generates a random secret at
-`${FLOW_STACK_DIR}/jwt-secret` and refuses to run while the stack's agent or
-Supabase uses another. A stack reads the secret when it starts. The stack's anon key derives
-from the secret, and the dashboard needs it as `VITE_SUPABASE_ANON_KEY`:
-`local:control-plane` prints it. Delete the file to return to the default
-secret. Keep Funnel off when the loop isn't in use.
-
-`local:control-plane` serves OAuth (`crates/oauth-server`) as the Funnel
-issuer, and restarts a running agent whose configuration changed.
-Without Funnel, it serves OAuth as `OAUTH_ISSUER` of its shell, if set. The
-encryption key is generated once, at `${FLOW_STACK_DIR}/oauth-encryption-key`.
-
-OAuth consent happens in the dashboard (`/oauth/consent`), which runs on the
-developer's laptop against a forwarded stack: see "Forwarding a stack to your
-laptop".
+`local:funnel` makes this machine reachable from the internet. It refuses to
+run until the stack signs tokens with its own secret, and the restart that
+takes resets the stack's database. Run `local:funnel` before `local:stack` to
+avoid that.
 
 ## Standalone helpers
 

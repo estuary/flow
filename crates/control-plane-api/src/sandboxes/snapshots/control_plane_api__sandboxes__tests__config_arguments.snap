@@ -1,13 +1,12 @@
 ---
 source: crates/control-plane-api/src/sandboxes/mod.rs
-expression: "[parse(&[]), parse(&[\"--sandbox-provider=docker\"]),\nparse(&[\"--docker-sandbox-mount=/a:/b\"]),\nparse(&[\"--docker-sandbox-mount=/a:/b,/c:/d\",\n\"--docker-sandbox-sockets=/run/sockets\", \"--sandbox-idle-timeout=10m\"]),\nparse(&[\"--docker-sandbox-mount=/a\"]),\nparse(&[\"--sandbox-snapshots-root=gs://a-bucket/sandboxes/\",\n\"--sandbox-snapshot-max-mib=10\",]),\nparse(&[\"--sandbox-agent-url=http://localhost:1/\",\n\"--sandbox-dashboard-url=http://localhost:2/\",\n\"--sandbox-config-encryption-url=http://localhost:3/\",]),]"
+expression: "[parse(&[]), parse(&[\"--sandbox-provider=docker\"]),\nparse(&[\"--docker-sandbox-mount=/a:/b\"]),\nparse(&[\"--docker-sandbox-mount=/a:/b,/c:/d\",\n\"--docker-sandbox-sockets=/run/sockets\", \"--sandbox-idle-timeout=10m\"]),\nparse(&[\"--docker-sandbox-mount=/a\"]),\nparse(&[\"--sandbox-snapshots-root=gs://a-bucket/sandboxes/\",\n\"--sandbox-snapshot-max-mib=10\",]),]"
 ---
 [
-  "default None, docker None, idle 300s, snapshots None max 4096MiB, urls [None, None, None]",
-  "default Some(\"docker\"), docker None, idle 300s, snapshots None max 4096MiB, urls [None, None, None]",
-  "default None, docker Some((1, None)), idle 300s, snapshots None max 4096MiB, urls [None, None, None]",
-  "default None, docker Some((2, Some(\"/run/sockets\"))), idle 600s, snapshots None max 4096MiB, urls [None, None, None]",
+  "default None, docker None, idle 300s, snapshots None max 1024MiB",
+  "default Some(\"docker\"), docker None, idle 300s, snapshots None max 1024MiB",
+  "default None, docker Some((1, None)), idle 300s, snapshots None max 1024MiB",
+  "default None, docker Some((2, Some(\"/run/sockets\"))), idle 600s, snapshots None max 1024MiB",
   "invalid value for one of the arguments",
-  "default None, docker None, idle 300s, snapshots Some(\"gs://a-bucket/sandboxes/\") max 10MiB, urls [None, None, None]",
-  "default None, docker None, idle 300s, snapshots None max 4096MiB, urls [Some(\"http://localhost:1/\"), Some(\"http://localhost:2/\"), Some(\"http://localhost:3/\")]"
+  "default None, docker None, idle 300s, snapshots Some(\"gs://a-bucket/sandboxes/\") max 10MiB"
 ]

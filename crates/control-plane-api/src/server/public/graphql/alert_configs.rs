@@ -533,10 +533,13 @@ mod test {
             }),
         };
 
-        let server = test_server::TestServer::start_with_alert_defaults(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool.clone(), true).await,
-            defaults,
+            test_server::Options {
+                alert_config_defaults: defaults,
+                ..Default::default()
+            },
         )
         .await;
 
@@ -901,10 +904,13 @@ mod test {
             task_idle: None,
         };
 
-        let server = test_server::TestServer::start_with_alert_defaults(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool.clone(), true).await,
-            defaults,
+            test_server::Options {
+                alert_config_defaults: defaults,
+                ..Default::default()
+            },
         )
         .await;
 

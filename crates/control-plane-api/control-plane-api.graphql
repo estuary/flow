@@ -461,6 +461,7 @@ enum CapabilityBit {
 	Delegate
 	Assume
 	CreateSandbox
+	ApproveSandboxCredential
 	ManageAlerts
 	ManageLegal
 }
@@ -2160,16 +2161,14 @@ type MutationRoot {
 	"""
 	sandboxCreate(catalogName: Name!): Sandbox!
 	"""
-	Approves a credential for the commands of a sandbox workspace, which
-	replaces any approval of the same workspace and name.
+	Approves a credential for the commands of a sandbox, which replaces any
+	approval of the same name.
 	
-	The masks narrow the caller's own authority, as do those of
-	`POST /api/v1/auth/token`. `capabilityMask` names `CapabilityBundle`
-	values in any case. Each tenant the masks reach must have accepted a
-	sandbox agreement. Empty masks are allowed, and make a credential which
-	identifies the user without granting access.
+	The masks narrow the caller's own authority. Each tenant the masks reach
+	must have accepted a sandbox agreement. Empty masks are allowed, and
+	make a credential which identifies the user without granting access.
 	"""
-	sandboxCredentialApprove(catalogName: Name!, workspace: String!, name: String!, capabilityMask: [String!]!, prefixMask: [String!]!, durationMinutes: Int!): SandboxCredential!
+	sandboxCredentialApprove(catalogName: Name!, name: String!, capabilityMask: [CapabilityBundle!]!, prefixMask: [String!]!, durationMinutes: Int!): SandboxCredential!
 	"""
 	Asks a STOPPED sandbox to start, and returns it as it is now. Poll its
 	state until it's RUNNING. A FAILED sandbox can't start.
@@ -2933,15 +2932,15 @@ type QueryRoot {
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
 	sandbox(catalogName: Name!): Sandbox
 	"""
-	Returns how to run a command in workspace `workspace` of a sandbox
-	owned by the caller. Read it for each command.
+	Returns how to run a command in a sandbox owned by the caller. Read it
+	for each command.
 	
 	The command's `FLOW_AUTH_TOKEN` is minted from the caller's token.
 	It has the masks of the named `credential`, which the caller must have
-	approved for `workspace`. Without one, it identifies the caller and
+	approved for the sandbox. Without one, it identifies the caller and
 	grants nothing. Callers who may not mint restricted tokens are refused.
 	"""
-	sandboxExecEndpoint(catalogName: Name!, workspace: String!, credential: String): SandboxExecEndpoint!
+	sandboxExecEndpoint(catalogName: Name!, credential: String): SandboxExecEndpoint!
 	sandboxes: [Sandbox!]!
 	"""
 	Returns a discover visible to the caller, or null.
@@ -3038,8 +3037,17 @@ A Linux environment that runs the user's shell commands. While it runs, an
 instance hosts it. What it keeps while it's stopped is its `/work`.
 """
 type Sandbox {
+	"""
+	Unique catalog name of the sandbox.
+	"""
 	catalogName: Name!
+	"""
+	When the sandbox was created.
+	"""
 	createdAt: DateTime!
+	"""
+	Lifecycle state of the sandbox. It runs commands only while RUNNING.
+	"""
 	state: SandboxState!
 	"""
 	When `/work` was last saved, as the sandbox stopped. Null if it never
@@ -3047,24 +3055,26 @@ type Sandbox {
 	"""
 	snapshotAt: DateTime
 	"""
-	Unexpired credential approvals of the sandbox's workspaces.
+	Unexpired credential approvals of the sandbox.
 	"""
 	credentials: [SandboxCredential!]!
 }
 
 """
-A user's approval of a credential for the commands of a sandbox workspace.
-A command which names the credential receives, as `FLOW_AUTH_TOKEN`, a
-token minted from the caller's own authority and restricted to the
-approval's masks. Nothing secret is stored.
+A user's approval of a credential for the commands of a sandbox. Any
+command of the sandbox may name the credential, whatever its workspace. It
+receives, as `FLOW_AUTH_TOKEN`, a token minted from the caller's own
+authority and restricted to the approval's masks. Nothing secret is stored.
 """
 type SandboxCredential {
-	workspace: String!
+	"""
+	User-given name of the credential.
+	"""
 	name: String!
 	"""
-	Names of the capability bundles to which minted tokens are restricted.
+	Capability bundles to which minted tokens are restricted.
 	"""
-	capabilityMask: [String!]!
+	capabilityMask: [CapabilityBundle!]!
 	"""
 	Catalog prefixes to which minted tokens are restricted.
 	"""
@@ -3087,8 +3097,8 @@ type SandboxExecEndpoint {
 	state: SandboxState!
 	"""
 	URL of the gRPC endpoint. Its scheme selects the transport: `unix` for
-	a local socket, `http` for plaintext HTTP/2, or `https`. Over `unix`,
-	send an authority such as `localhost`, not the socket's path.
+	a local socket, or `https`. Over `unix`, send an authority such as
+	`localhost`, not the socket's path.
 	"""
 	url: String
 	"""

@@ -27,9 +27,12 @@ service Sandbox {
 
   // Snapshot fences new Exec calls and streams a gzipped tarball of /work.
   //
+  // The first response reports how idle the sandbox is, and carries no data.
+  //
   // With `if_idle_for_ms`, Snapshot first checks that no Exec is open and none
-  // has been for that long. If the check fails, Snapshot fails with ABORTED
-  // and leaves the sandbox unfenced. The check and the fence are one step.
+  // has been for that long. If the check fails, the first response is `busy`
+  // and is also the last, and the sandbox stays unfenced. The check and the
+  // fence are one step.
   //
   // A fenced sandbox remains fenced, and may be snapshot again.
   rpc Snapshot(SnapshotRequest) returns (stream SnapshotResponse);
@@ -88,8 +91,18 @@ message SnapshotRequest {
 }
 
 message SnapshotResponse {
-  // Next chunk of the gzipped tarball.
+  // Next chunk of the gzipped tarball, in each response after the first.
   bytes data = 1;
+
+  // Fields of the first response.
+  //
+  // Number of open Exec calls.
+  uint32 open_execs = 2;
+  // Milliseconds since the last Exec closed, or since Restore completed if
+  // none has. Zero while an Exec is open.
+  uint64 idle_for_ms = 3;
+  // The `if_idle_for_ms` check failed. No data follows.
+  bool busy = 4;
 }
 
 message RestoreRequest {

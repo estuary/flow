@@ -116,6 +116,7 @@ dependencies = [
  "derive_more",
  "discover",
  "doc",
+ "flow-client-next",
  "futures",
  "gazette",
  "humantime",

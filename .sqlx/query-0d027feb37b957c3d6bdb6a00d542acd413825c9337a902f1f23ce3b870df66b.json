@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            select\n                name,\n                capability_mask as \"capability_mask: Vec<models::authz::CapabilityBundle>\",\n                prefix_mask,\n                approved_by,\n                expires_at\n            from internal.sandbox_credentials\n            where sandbox_id = $1 and expires_at > now()\n            order by name\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "capability_mask: Vec<models::authz::CapabilityBundle>",
+        "type_info": {
+          "Custom": {
+            "name": "capability_bundle[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "capability_bundle",
+                  "kind": {
+                    "Enum": [
+                      "viewer",
+                      "writer",
+                      "editor",
+                      "admin",
+                      "billing",
+                      "team_admin",
+                      "delegate",
+                      "assume",
+                      "manage_data_plane",
+                      "manage_service_accounts",
+                      "create_sandbox",
+                      "view_billing",
+                      "edit_billing",
+                      "edit_secret",
+                      "view_data_plane_private_networking",
+                      "modify_data_plane_private_networking",
+                      "catalog_read"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "capability_mask"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prefix_mask",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "prefix_mask"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "approved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "approved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "internal.sandbox_credentials",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0d027feb37b957c3d6bdb6a00d542acd413825c9337a902f1f23ce3b870df66b"
+}

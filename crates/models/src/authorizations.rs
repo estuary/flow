@@ -823,7 +823,7 @@ mod test {
                     "role": "authenticated",
                     "capability_mask": ["CreateSandbox"]
                 }"#,
-                Some(CapabilityBit::CreateSandbox.into()),
+                Some(CapabilityBit::CreateSandbox | CapabilityBit::ApproveSandboxCredential),
             ),
             // Unrelated claims that we don't model are tolerated.
             (

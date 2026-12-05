@@ -23,11 +23,15 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct Sandbox {
+    /// Id of the record. It's also the id of the sandbox's controller task.
     pub id: models::Id,
+    /// User who created the sandbox. Only they may use it (`fetch_owned`).
     pub user_id: uuid::Uuid,
     /// Catalog name on which creation was authorized.
     pub catalog_name: String,
+    /// When the record was created.
     pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Lifecycle status. Only the sandbox's controller changes it.
     pub status: Status,
     /// [`Provider::kind`] of the provider which hosts the sandbox's instance.
     /// None while it has no instance.
@@ -75,14 +79,14 @@ pub enum Message {
 pub struct Config {
     /// Kind of the sandbox provider which hosts the instances of starting
     /// sandboxes, such as `docker`. That provider must also be configured.
-    /// Without this flag, sandboxes can't be created or started, but
-    /// configured providers still serve running instances.
+    /// Agents which run sandbox controllers require it. Without it, an agent's
+    /// API can't create sandboxes, but serves those of configured providers.
     #[arg(long = "sandbox-provider", env = "SANDBOX_PROVIDER")]
     pub default_provider: Option<String>,
     #[command(flatten)]
     pub docker: Option<docker::Docker>,
     /// A running sandbox which has had no open command for this long is
-    /// stopped. Its controller checks once a minute.
+    /// stopped.
     #[arg(
         long = "sandbox-idle-timeout",
         env = "SANDBOX_IDLE_TIMEOUT",
@@ -99,24 +103,9 @@ pub struct Config {
     #[arg(
         long = "sandbox-snapshot-max-mib",
         env = "SANDBOX_SNAPSHOT_MAX_MIB",
-        default_value = "4096"
+        default_value = "1024"
     )]
     pub snapshot_max_mib: u64,
-    /// Agent API URL of flowctl in sandboxes, set in each instance's
-    /// environment as FLOW_AGENT_URL. Without it, flowctl uses its default.
-    #[arg(long = "sandbox-agent-url", env = "SANDBOX_AGENT_URL")]
-    pub agent_url: Option<url::Url>,
-    /// Dashboard URL of flowctl in sandboxes, set in each instance's
-    /// environment as FLOW_DASHBOARD_URL.
-    #[arg(long = "sandbox-dashboard-url", env = "SANDBOX_DASHBOARD_URL")]
-    pub dashboard_url: Option<url::Url>,
-    /// Config encryption URL of flowctl in sandboxes, set in each instance's
-    /// environment as FLOW_CONFIG_ENCRYPTION_URL.
-    #[arg(
-        long = "sandbox-config-encryption-url",
-        env = "SANDBOX_CONFIG_ENCRYPTION_URL"
-    )]
-    pub config_encryption_url: Option<url::Url>,
 }
 
 /// The providers which serve sandboxes, keyed by [`Provider::kind`].
@@ -159,28 +148,29 @@ impl Providers {
     }
 
     /// Returns the configured providers, and the snapshot store if a root
-    /// is configured.
-    pub fn from_config(config: Config) -> anyhow::Result<(Self, Option<snapshots::Store>)> {
+    /// is configured. flowctl in sandboxes calls back to the control plane
+    /// at `agent_url`, `dashboard_url`, and `config_encryption_url`.
+    pub fn from_config(
+        config: Config,
+        agent_url: &url::Url,
+        dashboard_url: &url::Url,
+        config_encryption_url: &url::Url,
+    ) -> anyhow::Result<(Self, Option<snapshots::Store>)> {
         let Config {
             default_provider,
             docker,
             idle_timeout: _,
             snapshots_root,
             snapshot_max_mib,
-            agent_url,
-            dashboard_url,
-            config_encryption_url,
         } = config;
 
-        // The endpoints by which flowctl in sandboxes calls back to this
-        // control plane.
         let env: std::collections::BTreeMap<_, _> = [
             ("FLOW_AGENT_URL", agent_url),
             ("FLOW_DASHBOARD_URL", dashboard_url),
             ("FLOW_CONFIG_ENCRYPTION_URL", config_encryption_url),
         ]
         .into_iter()
-        .filter_map(|(name, url)| Some((name.to_string(), url?.to_string())))
+        .map(|(name, url)| (name.to_string(), url.to_string()))
         .collect();
 
         let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
@@ -201,10 +191,6 @@ impl Providers {
             .transpose()?;
 
         Ok((Self::new(providers, default_provider.as_deref())?, store))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.by_kind.is_empty()
     }
 
     /// The provider of starting sandboxes.
@@ -236,8 +222,8 @@ pub enum CreateError {
 }
 
 /// Inserts the record, which reserves `catalog_name`, and creates its
-/// controller task, which starts its first instance. Returns the sandbox while
-/// it's starting.
+/// controller task, which starts its first instance. Returns the sandbox
+/// while it's starting.
 pub async fn create(
     providers: &Providers,
     pool: &sqlx::PgPool,
@@ -278,7 +264,6 @@ pub async fn create(
         _ => CreateError::Other(anyhow::Error::new(err).context("creating sandbox record")),
     })?;
 
-    // A created task is suspended until it's woken.
     sqlx::query!(
         "select internal.create_task($1, $2, null)",
         sandbox.id as models::Id,
@@ -288,6 +273,7 @@ pub async fn create(
     .await
     .context("creating sandbox controller task")?;
 
+    // A created task is suspended until it's woken.
     sqlx::query!(
         "update internal.tasks set wake_at = now() where task_id = $1",
         sandbox.id as models::Id,
@@ -298,7 +284,7 @@ pub async fn create(
 
     txn.commit().await.context("committing sandbox creation")?;
 
-    tracing::info!(%sandbox.id, %user_id, "created sandbox");
+    tracing::info!(%sandbox.id, %user_id, %catalog_name, "created sandbox");
     Ok(sandbox)
 }
 
@@ -606,7 +592,7 @@ mod tests {
     }
 
     /// A failed start is retried under the same handle, so that the retry
-    /// replaces whatever the failed attempt left.
+    /// finds whatever the failed attempt started.
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn start_failures_are_retried(pool: sqlx::PgPool) {
         setup(&pool).await;
@@ -643,9 +629,10 @@ mod tests {
         }));
     }
 
-    /// An instance which fails to restore is replaced under the same handle.
+    /// An instance which fails to restore is terminated, and the sandbox is
+    /// stopped. Started again, it restores onto a new instance.
     #[sqlx::test(migrations = "../../supabase/migrations")]
-    async fn restore_failures_replace_the_instance(pool: sqlx::PgPool) {
+    async fn restore_failures_stop_the_sandbox(pool: sqlx::PgPool) {
         setup(&pool).await;
         let fake = Arc::new(Fake::new("fake"));
         let providers = providers(&[&fake], Some("fake"));
@@ -665,9 +652,9 @@ mod tests {
         errors.extend(run(&pool, &providers, &snapshots, DAY).await);
         let after_failure = records(&pool, &dir).await;
 
-        // Once it's repaired, the replacement instance restores it.
+        // Once it's repaired, a new start restores it onto a new instance.
         std::fs::write(&path, stored).unwrap();
-        fake::wake_controllers(&pool).await;
+        send(&pool, name, Message::Start).await;
         errors.extend(run(&pool, &providers, &snapshots, DAY).await);
 
         insta::assert_json_snapshot!(serde_json::json!({
@@ -750,16 +737,20 @@ mod tests {
         let started = command.message().await.unwrap().unwrap();
         assert_eq!(&started.stdout[..], b"started\n");
 
-        // Checks of both come due.
+        // `idle` has been idle for the timeout, and checks of both come due.
+        // A zero timeout would check `busy` again at once, and never finish.
+        const IDLE: std::time::Duration = std::time::Duration::from_millis(100);
+        tokio::time::sleep(IDLE).await;
         fake::wake_controllers(&pool).await;
-        let errors = run(&pool, &providers, &snapshots, std::time::Duration::ZERO).await;
+        let errors = run(&pool, &providers, &snapshots, IDLE).await;
         let after_check = records(&pool, &dir).await;
 
         // Once the command exits, `busy` is idle at a next check.
         drop(stdin);
         while command.message().await.unwrap().is_some() {}
+        tokio::time::sleep(IDLE).await;
         fake::wake_controllers(&pool).await;
-        let closed_errors = run(&pool, &providers, &snapshots, std::time::Duration::ZERO).await;
+        let closed_errors = run(&pool, &providers, &snapshots, IDLE).await;
 
         insta::assert_json_snapshot!(serde_json::json!({
             "errors": [errors, closed_errors],
@@ -803,28 +794,6 @@ mod tests {
             "errors": [terminate_errors, errors],
             "afterTerminateFailure": after_terminate_failure,
             "calls": fake.calls(),
-            "records": records(&pool, &dir).await,
-        }));
-    }
-
-    /// Controllers without a default provider leave a stopped sandbox stopped.
-    #[sqlx::test(migrations = "../../supabase/migrations")]
-    async fn stopped_sandboxes_need_a_default_provider(pool: sqlx::PgPool) {
-        setup(&pool).await;
-        let fake = Arc::new(Fake::new("fake"));
-        let (snapshots, dir) = fake::snapshots();
-
-        let with_default = providers(&[&fake], Some("fake"));
-        fake::create_running(&with_default, &snapshots, &pool, USER, "acmeCo/sandbox").await;
-        send(&pool, "acmeCo/sandbox", Message::Stop).await;
-        let mut errors = run(&pool, &with_default, &snapshots, DAY).await;
-
-        let without_default = providers(&[&fake], None);
-        send(&pool, "acmeCo/sandbox", Message::Start).await;
-        errors.extend(run(&pool, &without_default, &snapshots, DAY).await);
-
-        insta::assert_json_snapshot!(serde_json::json!({
-            "errors": errors,
             "records": records(&pool, &dir).await,
         }));
     }
@@ -938,8 +907,17 @@ mod tests {
 
         let cases: Vec<(&str, Sandbox, State, Vec<Message>)> = vec![
             (
-                "begin",
+                "startingStopIntended",
                 sandbox(Starting, false, true),
+                State {
+                    handle: handle(),
+                    ..Default::default()
+                },
+                vec![Message::Stop],
+            ),
+            (
+                "startingWithoutHandle",
+                sandbox(Starting, false, false),
                 State::default(),
                 vec![Message::Stop],
             ),
@@ -1039,6 +1017,7 @@ mod tests {
                 "startingStopWithdrawn",
                 sandbox(Starting, false, false),
                 State {
+                    handle: handle(),
                     intent: Some(Message::Stop),
                     ..Default::default()
                 },
@@ -1057,7 +1036,10 @@ mod tests {
             (
                 "startingDeleteIntended",
                 sandbox(Starting, false, false),
-                State::default(),
+                State {
+                    handle: handle(),
+                    ..Default::default()
+                },
                 vec![Message::Stop, Message::Delete, Message::Start],
             ),
             (
@@ -1103,12 +1085,6 @@ mod tests {
                 vec![],
             ),
             (
-                "stoppedCannotStart",
-                sandbox(Stopped, false, true),
-                State::default(),
-                vec![Message::Start],
-            ),
-            (
                 "stoppedDeleted",
                 sandbox(Stopped, false, true),
                 State::default(),
@@ -1141,8 +1117,7 @@ mod tests {
                     .into_iter()
                     .map(|message| (models::Id::zero(), Some(message)))
                     .collect();
-                let can_start = name != "stoppedCannotStart";
-                let step = next_step(&sandbox, &mut state, &mut inbox, now, can_start);
+                let step = next_step(&sandbox, &mut state, &mut inbox, now);
                 assert!(inbox.is_empty());
                 format!(
                     "{name}: {:?} => {step:?}, intent {:?}",
@@ -1170,7 +1145,7 @@ mod tests {
                 .try_get_matches_from(args);
             match matches.and_then(|m| <Args as clap::FromArgMatches>::from_arg_matches(&m)) {
                 Ok(Args { sandboxes }) => format!(
-                    "default {:?}, docker {:?}, idle {:?}, snapshots {:?} max {}MiB, urls {:?}",
+                    "default {:?}, docker {:?}, idle {:?}, snapshots {:?} max {}MiB",
                     sandboxes.default_provider,
                     sandboxes
                         .docker
@@ -1178,12 +1153,6 @@ mod tests {
                     sandboxes.idle_timeout,
                     sandboxes.snapshots_root.map(|root| root.to_string()),
                     sandboxes.snapshot_max_mib,
-                    [
-                        sandboxes.agent_url,
-                        sandboxes.dashboard_url,
-                        sandboxes.config_encryption_url,
-                    ]
-                    .map(|url| url.map(|url| url.to_string())),
                 ),
                 Err(err) => err.kind().to_string(),
             }
@@ -1202,11 +1171,6 @@ mod tests {
             parse(&[
                 "--sandbox-snapshots-root=gs://a-bucket/sandboxes/",
                 "--sandbox-snapshot-max-mib=10",
-            ]),
-            parse(&[
-                "--sandbox-agent-url=http://localhost:1/",
-                "--sandbox-dashboard-url=http://localhost:2/",
-                "--sandbox-config-encryption-url=http://localhost:3/",
             ]),
         ]);
     }

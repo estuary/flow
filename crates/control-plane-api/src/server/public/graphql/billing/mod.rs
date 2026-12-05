@@ -150,12 +150,13 @@ pub(crate) mod test_util {
         tenant: &str,
         provider: Arc<dyn billing::BillingProvider>,
     ) -> (test_server::TestServer, String) {
-        let server = test_server::TestServer::start_with_config(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool.clone(), true).await,
-            Some(provider),
-            None,
-            models::AlertConfig::default(),
+            test_server::Options {
+                billing_provider: Some(provider),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(user_id, Some(&format!("{tenant}@example.test")));
@@ -208,12 +209,13 @@ mod tests {
         let user_id = provision_test_tenant(&pool, &tenant).await;
         let provider: Arc<dyn billing::BillingProvider> =
             Arc::new(StripeBillingProvider::new(stripe_key));
-        let server = test_server::TestServer::start_with_config(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool.clone(), true).await,
-            Some(provider.clone()),
-            None,
-            models::AlertConfig::default(),
+            test_server::Options {
+                billing_provider: Some(provider.clone()),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(user_id, Some(&format!("{tenant}@example.test")));

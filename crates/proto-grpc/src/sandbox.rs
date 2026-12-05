@@ -129,9 +129,12 @@ pub mod sandbox_client {
         }
         /// Snapshot fences new Exec calls and streams a gzipped tarball of /work.
         ///
+        /// The first response reports how idle the sandbox is, and carries no data.
+        ///
         /// With `if_idle_for_ms`, Snapshot first checks that no Exec is open and none
-        /// has been for that long. If the check fails, Snapshot fails with ABORTED
-        /// and leaves the sandbox unfenced. The check and the fence are one step.
+        /// has been for that long. If the check fails, the first response is `busy`
+        /// and is also the last, and the sandbox stays unfenced. The check and the
+        /// fence are one step.
         ///
         /// A fenced sandbox remains fenced, and may be snapshot again.
         pub async fn snapshot(
@@ -217,9 +220,12 @@ pub mod sandbox_server {
             + 'static;
         /// Snapshot fences new Exec calls and streams a gzipped tarball of /work.
         ///
+        /// The first response reports how idle the sandbox is, and carries no data.
+        ///
         /// With `if_idle_for_ms`, Snapshot first checks that no Exec is open and none
-        /// has been for that long. If the check fails, Snapshot fails with ABORTED
-        /// and leaves the sandbox unfenced. The check and the fence are one step.
+        /// has been for that long. If the check fails, the first response is `busy`
+        /// and is also the last, and the sandbox stays unfenced. The check and the
+        /// fence are one step.
         ///
         /// A fenced sandbox remains fenced, and may be snapshot again.
         async fn snapshot(

@@ -6,14 +6,12 @@ expression: "serde_json::json!({\n    \"errors\": errors, \"afterFailure\": afte
   "afterFailure": {
     "sandboxes": {
       "acmeCo/sandbox": {
-        "controller": {
-          "handle": true
-        },
+        "controller": {},
         "inbox": [],
         "instance": false,
         "provider": null,
         "snapshotAt": true,
-        "status": "starting"
+        "status": "stopped"
       }
     },
     "snapshots": 1,
@@ -25,12 +23,13 @@ expression: "serde_json::json!({\n    \"errors\": errors, \"afterFailure\": afte
     "terminate #1",
     "start #2",
     "prepare #2",
-    "start #2",
-    "prepare #2"
+    "terminate #2",
+    "start #3",
+    "prepare #3"
   ],
   "errors": [],
   "instances": [
-    "#2: ws/notes=\"kept\""
+    "#3: ws/notes=\"kept\""
   ],
   "records": {
     "sandboxes": {

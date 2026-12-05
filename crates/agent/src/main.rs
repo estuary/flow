@@ -61,6 +61,7 @@ struct Args {
     allow_origin: Vec<String>,
     /// Maximum number of concurrent controller automations to run.
     /// The default value of 0 disables running controller automations.
+    /// Otherwise, --sandbox-provider and --sandbox-snapshots-root are required.
     #[clap(
         long = "controller-max-jobs",
         env = "CONTROLLER_MAX_JOBS",
@@ -140,9 +141,29 @@ struct Args {
     #[clap(long, env)]
     email_reply_to_address: Option<String>,
 
-    /// The URL of the dashboard UI, which is used when rendering links
-    #[clap(long, env, default_value = "https://dashboard.estuary.dev/")]
-    dashboard_base_url: String,
+    /// Base URL of the agent API, which sandboxes pass to flowctl.
+    #[clap(
+        long = "agent-url",
+        env = "FLOW_AGENT_URL",
+        default_value = flow_client_next::DEFAULT_AGENT_URL.as_str()
+    )]
+    agent_url: url::Url,
+    /// Base URL of the dashboard UI, which alert emails link to and sandboxes
+    /// pass to flowctl. Defaults to production.
+    #[clap(long = "dashboard-url", env = "FLOW_DASHBOARD_URL")]
+    dashboard_url: Option<url::Url>,
+    /// Base URL of the config-encryption service, which sandboxes pass to
+    /// flowctl.
+    #[clap(
+        long = "config-encryption-url",
+        env = "FLOW_CONFIG_ENCRYPTION_URL",
+        default_value = flow_client_next::DEFAULT_CONFIG_ENCRYPTION_URL.as_str()
+    )]
+    config_encryption_url: url::Url,
+
+    // TRANSITIONAL(flow-url-names): legacy name of `dashboard_url`.
+    #[clap(long = "dashboard-base-url", env = "DASHBOARD_BASE_URL", hide = true)]
+    legacy_dashboard_base_url: Option<url::Url>,
 
     /// When `true`, any *newly-created* capture without an explicit
     /// `enable-runtime-v2` shard flag is published onto runtime v2. Existing
@@ -374,9 +395,23 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     let tenant_controller_billing_provider = billing_provider.clone();
     let tenant_controller_catalog_stats = catalog_stats.clone();
 
+    // TRANSITIONAL(flow-url-names): DASHBOARD_BASE_URL is accepted until
+    // deployments use FLOW_DASHBOARD_URL.
+    if args.legacy_dashboard_base_url.is_some() {
+        tracing::warn!("DASHBOARD_BASE_URL is deprecated: use FLOW_DASHBOARD_URL");
+    }
+    let dashboard_url = (args.dashboard_url)
+        .or(args.legacy_dashboard_base_url)
+        .unwrap_or_else(|| flow_client_next::DEFAULT_DASHBOARD_URL.clone());
+
     let sandbox_idle_timeout = args.sandboxes.idle_timeout;
     let (sandbox_providers, sandbox_snapshots) =
-        control_plane_api::sandboxes::Providers::from_config(args.sandboxes)?;
+        control_plane_api::sandboxes::Providers::from_config(
+            args.sandboxes,
+            &args.agent_url,
+            &dashboard_url,
+            &args.config_encryption_url,
+        )?;
     let sandbox_providers = Arc::new(sandbox_providers);
     let mut api_app = App::new(
         agent::id_generator::with_random_shard(),
@@ -399,14 +434,6 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         &args.allow_origin,
         alert_config_defaults,
     )?;
-    // Bind only now that the database is connected and we're able to serve.
-    // Cloud Run's TCP startup probe gates traffic on this port being open:
-    // binding earlier routes requests to an instance that cannot yet serve them.
-    let api_listener = tokio::net::TcpListener::bind(format!("[::]:{}", args.api_port))
-        .await
-        .context("failed to bind server port")?;
-    let api_server = axum::serve(api_listener, api_router).with_graceful_shutdown(shutdown.clone());
-    let api_server = async move { anyhow::Result::Ok(api_server.await?) };
 
     let automations_fut = if args.max_automations > 0 {
         let connector_tags_executor =
@@ -435,28 +462,21 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
                 tenant_controller_catalog_stats,
             ));
 
-        // Sandbox controllers run only on agents which have a provider and a
-        // snapshot store. An agent without them never dequeues one.
-        match (sandbox_providers.is_empty(), sandbox_snapshots) {
-            (false, Some(snapshots)) => {
-                automations_server = automations_server.register(
-                    control_plane_api::sandboxes::controller::Controller {
-                        providers: sandbox_providers,
-                        snapshots: Arc::new(snapshots),
-                        idle_timeout: sandbox_idle_timeout,
-                        probe_window: control_plane_api::sandboxes::controller::PROBE_WINDOW,
-                    },
-                );
-            }
-            (false, None) => {
-                anyhow::bail!(
-                    "a sandbox provider is configured, which requires --sandbox-snapshots-root"
-                )
-            }
-            (true, _) => {
-                tracing::info!("no sandbox provider is configured, so sandboxes don't run")
-            }
-        }
+        // Every agent which runs automations runs sandbox controllers.
+        anyhow::ensure!(
+            sandbox_providers.default_provider().is_some(),
+            "--controller-max-jobs requires --sandbox-provider"
+        );
+        let Some(sandbox_snapshots) = sandbox_snapshots else {
+            anyhow::bail!("--controller-max-jobs requires --sandbox-snapshots-root");
+        };
+        automations_server =
+            automations_server.register(control_plane_api::sandboxes::controller::Controller {
+                providers: sandbox_providers,
+                snapshots: Arc::new(sandbox_snapshots),
+                idle_timeout: sandbox_idle_timeout,
+                probe_window: control_plane_api::sandboxes::controller::PROBE_WINDOW,
+            });
 
         if args.serve_alert_notifications {
             let sender = if let Some(api_key) = &args.resend_api_key {
@@ -482,7 +502,7 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
                 agent::alerts::Sender::Disabled
             };
             let alert_notifications =
-                agent::alerts::AlertNotifications::new(&args.dashboard_base_url, sender)?;
+                agent::alerts::AlertNotifications::new(dashboard_url.as_str(), sender)?;
             automations_server = automations_server.register(alert_notifications);
         }
 
@@ -499,6 +519,15 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     } else {
         futures::future::ready(Ok(())).boxed()
     };
+
+    // Bind only now that the database is connected and we're able to serve.
+    // Cloud Run's TCP startup probe gates traffic on this port being open:
+    // binding earlier routes requests to an instance that cannot yet serve them.
+    let api_listener = tokio::net::TcpListener::bind(format!("[::]:{}", args.api_port))
+        .await
+        .context("failed to bind server port")?;
+    let api_server = axum::serve(api_listener, api_router).with_graceful_shutdown(shutdown.clone());
+    let api_server = async move { anyhow::Result::Ok(api_server.await?) };
 
     std::mem::drop(logs_tx);
 

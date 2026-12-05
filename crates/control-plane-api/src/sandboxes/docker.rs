@@ -1,11 +1,21 @@
 //! A [`Provider`] of local Docker containers, for development against a local
-//! stack. It drives the `docker` CLI. Containers use the host's network, so
-//! commands reach the stack's services on localhost.
+//! stack. It drives the Docker CLI named by `DOCKER_CLI`, or else `docker`, as
+//! connector containers do. Containers use the host's network, so commands
+//! reach the stack's services on localhost.
 //!
 //! Containers run [`IMAGE`], built from `local/sandbox.Dockerfile`, as its
 //! user. The image doesn't include flowctl: mounts must provide it at
 //! [`FLOWCTL_PATH`]. Each container's sandbox-init listens on a Unix socket in
 //! its own directory of the host, which is bind-mounted into the container.
+//! So clients of sandboxes must run on the host.
+//!
+//! A container is named by its instance's handle (`sbx-...`), and its `/work`
+//! is a tmpfs no larger than a snapshot may be. Containers have no restart
+//! policy. A host reboot or Docker restart ends them, and their sandboxes fail
+//! with the loss of `/work` since their last snapshot. Nothing removes the
+//! containers of deleted records, as after `supabase db reset`.
+//! `docker ps --all --filter name=sbx-` lists the containers of every stack on
+//! the daemon.
 
 use super::provider::{Endpoint, Provider, State};
 use anyhow::Context;
@@ -108,7 +118,26 @@ impl Provider for Docker {
             socket: dir.join(SOCKET_NAME),
         };
         let state = serde_json::to_value(state).expect("serializes");
-        self.terminate(&state).await?;
+
+        // A retry finds the container which an earlier call ran. One which
+        // isn't running holds nothing yet, so it's removed and run again.
+        let output = docker_output(docker_cli().args([
+            "ps",
+            "--all",
+            "--filter",
+            &format!("name=^{handle}$"),
+            "--format",
+            "{{.State}}",
+        ]))
+        .await?;
+        if !output.status.success() {
+            return Err(cli_error("docker ps", &output));
+        }
+        match String::from_utf8_lossy(&output.stdout).trim() {
+            "running" => return Ok(state),
+            "" => {}
+            _ => self.terminate(&state).await?,
+        }
 
         // The container's user creates its socket in the directory.
         std::fs::create_dir_all(&dir)
@@ -117,7 +146,7 @@ impl Provider for Docker {
             })
             .with_context(|| format!("creating sandbox socket directory {}", dir.display()))?;
 
-        let mut cmd = async_process::Command::new("docker");
+        let mut cmd = docker_cli();
         cmd.args(["run", "--detach", "--pull", "never"])
             .args(["--network", "host", "--name", handle])
             .arg(format!("--tmpfs=/work:size={},mode=0777", self.work_bytes))
@@ -165,12 +194,8 @@ impl Provider for Docker {
                 Err(err) => err,
             };
             if tokio::time::Instant::now() >= deadline {
-                let logs = docker_output(async_process::Command::new("docker").args([
-                    "logs",
-                    "--tail=20",
-                    &container,
-                ]))
-                .await?;
+                let logs =
+                    docker_output(docker_cli().args(["logs", "--tail=20", &container])).await?;
 
                 anyhow::bail!(
                     "sandbox-init of container {container} isn't listening at {} ({err}). \
@@ -186,10 +211,7 @@ impl Provider for Docker {
 
     async fn terminate(&self, state: &State) -> anyhow::Result<()> {
         let Container { container, socket } = parse(state)?;
-        let output = docker_output(
-            async_process::Command::new("docker").args(["rm", "--force", &container]),
-        )
-        .await?;
+        let output = docker_output(docker_cli().args(["rm", "--force", &container])).await?;
 
         // `rm --force` succeeds for a missing container.
         if !output.status.success() {
@@ -226,6 +248,12 @@ impl Provider for Docker {
 fn parse(state: &State) -> anyhow::Result<Container> {
     serde_json::from_value(state.clone())
         .with_context(|| format!("invalid docker sandbox state {state}"))
+}
+
+fn docker_cli() -> async_process::Command {
+    async_process::Command::new(
+        std::env::var("DOCKER_CLI").unwrap_or_else(|_| "docker".to_string()),
+    )
 }
 
 async fn docker_output(cmd: &mut async_process::Command) -> anyhow::Result<std::process::Output> {

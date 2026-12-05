@@ -1,6 +1,5 @@
 ---
 source: crates/control-plane-api/src/sandboxes/mod.rs
-assertion_line: 571
 expression: "serde_json::json!({\n    \"returned\": created.status, \"steps\":\n    serde_json::Map::from_iter(steps.into_iter().map(|(step, records)|\n    (step.to_string(), records))), \"errors\": errors, \"calls\": fake.calls(),\n    \"instancesWhenStopped\": instances_stopped, \"instancesWhenRestarted\":\n    instances_restarted, \"instancesWhenDeleted\": fake.instances(),\n})"
 ---
 {

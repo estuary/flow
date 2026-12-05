@@ -10,23 +10,24 @@
 ///
 /// A sandbox's controller task (see `controller.rs`) makes every call. It
 /// retries a failed call after the task's heartbeat times out, including a call
-/// that was cut short when its process died. So `prepare` and `terminate` must
-/// be idempotent, and `start` must replace whatever an earlier attempt left
-/// under the same handle.
+/// that was cut short when its process died. So every call must be idempotent.
+///
+/// `start` may be called repeatedly with a handle until a first call to
+/// `prepare` with `start`'s returned State. After that, the controller promises
+/// to terminate the instance before it starts another, under a new handle.
 #[async_trait::async_trait]
 pub trait Provider: Send + Sync {
     /// Persisted on each sandbox record, selecting the provider that serves it.
     fn kind(&self) -> &'static str;
 
-    /// Starts a fresh instance, doing as little as it can. `handle` is chosen
-    /// by the controller, which persists it first, and it's unique to the
-    /// sandbox's start: it names the instance, so that a retry replaces any
-    /// instance an earlier attempt created. Returns the instance's identity,
-    /// to persist.
+    /// Ensures that the instance identified by `handle` is running, doing as
+    /// little as it can, and returns its provider identity to persist. The
+    /// controller chooses and persists `handle` first: it's an idempotency key
+    /// and a retry finds an instance which an earlier call started.
     async fn start(&self, handle: &str) -> anyhow::Result<State>;
 
-    /// Waits for a started instance to come up, until its sandbox-init can be
-    /// dialed.
+    /// Brings a started instance to readiness, performing whatever the
+    /// provider requires, after which its sandbox-init can be dialed.
     async fn prepare(&self, state: &State) -> anyhow::Result<()>;
 
     /// Terminates the instance. An instance which no longer exists is not an
@@ -43,8 +44,8 @@ pub type State = serde_json::Value;
 /// How to dial an instance's sandbox-init.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Endpoint {
-    /// URL of sandbox-init, whose scheme selects the transport:
-    /// `unix` for a local socket, `http` for plaintext HTTP/2, or `https`.
+    /// URL of sandbox-init, whose scheme selects the transport: `unix` for a
+    /// local socket, or `https`.
     pub url: String,
     /// gRPC metadata which callers attach to each call, such as an
     /// `authorization`. It's opaque to callers.
@@ -81,8 +82,7 @@ impl Endpoint {
             proto_grpc::sandbox::sandbox_client::SandboxClient::with_interceptor(
                 channel,
                 proto_grpc::Metadata(metadata),
-            )
-            .max_decoding_message_size(usize::MAX),
+            ),
         )
     }
 }

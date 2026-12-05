@@ -1,6 +1,5 @@
 ---
 source: crates/control-plane-api/src/server/public/graphql/sandboxes.rs
-assertion_line: 809
 expression: "serde_json::json!({\n    \"outcomes\": outcomes, \"calls\": fake.calls(), \"snapshots\":\n    std::fs::read_dir(_snapshots_dir.path()).unwrap().count(),\n})"
 ---
 {

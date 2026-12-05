@@ -94,6 +94,7 @@ async fn send_chunks(mut stdout: async_process::ChildOutput, tx: &Sender) -> boo
         if tx
             .send(Ok(proto::SnapshotResponse {
                 data: chunk.freeze(),
+                ..Default::default()
             }))
             .await
             .is_err()

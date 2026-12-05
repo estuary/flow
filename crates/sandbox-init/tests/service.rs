@@ -66,7 +66,11 @@ impl Server {
             .map_err(status_str)
     }
 
-    async fn snapshot(&mut self, if_idle_for_ms: Option<u64>) -> Result<Vec<bytes::Bytes>, String> {
+    /// Returns whether the snapshot was `busy`, and its chunks.
+    async fn snapshot(
+        &mut self,
+        if_idle_for_ms: Option<u64>,
+    ) -> Result<(bool, Vec<bytes::Bytes>), String> {
         let mut responses = self
             .client
             .snapshot(proto::SnapshotRequest { if_idle_for_ms })
@@ -74,11 +78,18 @@ impl Server {
             .map_err(status_str)?
             .into_inner();
 
+        let first = responses
+            .message()
+            .await
+            .map_err(status_str)?
+            .expect("a Snapshot sends a first response");
+        assert!(first.data.is_empty());
+
         let mut chunks = Vec::new();
         while let Some(response) = responses.message().await.map_err(status_str)? {
             chunks.push(response.data);
         }
-        Ok(chunks)
+        Ok((first.busy, chunks))
     }
 
     // Run a command with `stdin` and a half-close, and collect its outcome.
@@ -372,9 +383,12 @@ async fn test_snapshot_and_restore() {
     let busy = first.snapshot(Some(3_600_000)).await;
     let still_runs = first.exec(start("ws", "echo still runs"), &[]).await;
 
-    let chunks = first.snapshot(Some(0)).await.unwrap();
+    let (_, chunks) = first.snapshot(Some(0)).await.unwrap();
     let fenced = first.exec(start("ws", "true"), &[]).await;
-    let again = first.snapshot(None).await.map(|chunks| !chunks.is_empty());
+    let again = first
+        .snapshot(None)
+        .await
+        .map(|(_, chunks)| !chunks.is_empty());
 
     // Restore in small chunks, to exercise their reassembly.
     let mut second = Server::start(|_| {}).await;
@@ -401,8 +415,11 @@ async fn test_snapshot_and_restore() {
         (busy, still_runs.stdout, fenced.error, again, restored, listing),
         @r#"
     (
-        Err(
-            "Aborted: sandbox is busy: it has been idle for only 0s",
+        Ok(
+            (
+                true,
+                [],
+            ),
         ),
         "still runs\n",
         Some(

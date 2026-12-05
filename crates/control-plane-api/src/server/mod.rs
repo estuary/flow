@@ -46,7 +46,7 @@ pub struct App {
     pub pg_pool: sqlx::PgPool,
     pub publisher: crate::publications::Publisher,
     pub snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-    /// Providers of sandbox machines. Without a default provider, sandboxes
+    /// Providers of sandbox instances. Without a default provider, sandboxes
     /// can't be created. See `server::public::graphql::sandboxes`.
     pub sandbox_providers: Arc<crate::sandboxes::Providers>,
     /// Signing secret for verifying inbound Stripe webhook deliveries. `None`

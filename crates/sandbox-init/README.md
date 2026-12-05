@@ -33,10 +33,11 @@ FAILED_PRECONDITION until a Restore arms it. So a restarted instance, whose
 - Restore succeeds once per process. A second is refused with ALREADY_EXISTS.
   A failed Restore leaves the instance Broken, which refuses everything.
   A Restore without data arms an empty `/work`.
-- Snapshot with `if_idle_for_ms` is an atomic idle check. It's refused with
-  ABORTED when a command is open, or the instance has been idle for less than
-  that. Otherwise, as with any Snapshot, it fences the instance before it
-  streams the tarball. A fenced
+- Snapshot's first response reports the open commands, and how long the
+  instance has been idle. With `if_idle_for_ms`, Snapshot is an atomic idle
+  check. The first response is `busy` and also the last when a command is
+  open, or the instance has been idle for less than that. Otherwise, as with
+  any Snapshot, it fences the instance before it streams the tarball. A fenced
   instance refuses Exec with UNAVAILABLE, so no command changes `/work` once
   it's been taken. Clients retry an UNAVAILABLE, and find the sandbox stopping.
 

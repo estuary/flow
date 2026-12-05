@@ -75,93 +75,43 @@ pub struct TestServer {
     _shutdown_tx: tokio::sync::oneshot::Sender<()>,
 }
 
+/// Dependencies of a TestServer's App which tests may replace.
+pub struct Options {
+    pub billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
+    /// A BigTable catalog stats client, for tests against the emulator.
+    pub catalog_stats: Option<Arc<catalog_stats::Client>>,
+    pub alert_config_defaults: models::AlertConfig,
+    pub sandbox_providers: crate::sandboxes::Providers,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            billing_provider: Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
+            catalog_stats: None,
+            alert_config_defaults: models::AlertConfig::default(),
+            sandbox_providers: Default::default(),
+        }
+    }
+}
+
 impl TestServer {
     pub async fn start(pg_pool: sqlx::PgPool, snapshot: Arc<dyn tokens::Watch<Snapshot>>) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            None,
-            models::AlertConfig::default(),
-        )
-        .await
+        Self::start_with(pg_pool, snapshot, Options::default()).await
     }
 
-    pub async fn start_with_alert_defaults(
+    pub async fn start_with(
         pg_pool: sqlx::PgPool,
         snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        alert_config_defaults: models::AlertConfig,
+        options: Options,
     ) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            None,
-            alert_config_defaults,
-        )
-        .await
-    }
-
-    /// Starts a server wired to a BigTable catalog stats client, for the tests
-    /// that exercise the `catalogStats` query against the emulator.
-    pub async fn start_with_catalog_stats(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        catalog_stats: Arc<catalog_stats::Client>,
-    ) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            Some(catalog_stats),
-            models::AlertConfig::default(),
-        )
-        .await
-    }
-
-    /// Starts a server whose sandboxes are served by `sandbox_providers`.
-    pub async fn start_with_sandbox_providers(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        sandbox_providers: crate::sandboxes::Providers,
-    ) -> Self {
-        Self::start_app(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            None,
-            models::AlertConfig::default(),
-            Arc::new(sandbox_providers),
-        )
-        .await
-    }
-
-    pub async fn start_with_config(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
-        catalog_stats: Option<Arc<catalog_stats::Client>>,
-        alert_config_defaults: models::AlertConfig,
-    ) -> Self {
-        Self::start_app(
-            pg_pool,
-            snapshot,
+        let Options {
             billing_provider,
             catalog_stats,
             alert_config_defaults,
-            Default::default(),
-        )
-        .await
-    }
+            sandbox_providers,
+        } = options;
 
-    async fn start_app(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
-        catalog_stats: Option<Arc<catalog_stats::Client>>,
-        alert_config_defaults: models::AlertConfig,
-        sandbox_providers: Arc<crate::sandboxes::Providers>,
-    ) -> Self {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
         // TODO(johnny): Aggregate into a sink?
         let (logs_tx, _logs_rx) = tokio::sync::mpsc::channel(1);
@@ -183,7 +133,7 @@ impl TestServer {
             pg_pool.clone(),
             publisher,
             snapshot,
-            sandbox_providers,
+            Arc::new(sandbox_providers),
             Some(crate::server::public::stripe_webhooks::tests::DEV_WEBHOOK_SECRET.to_string()),
         ));
         let encoding_key = app.control_plane_jwt_encode_key.clone();

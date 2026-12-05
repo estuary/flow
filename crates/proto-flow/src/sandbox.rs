@@ -70,9 +70,21 @@ pub struct SnapshotRequest {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SnapshotResponse {
-    /// Next chunk of the gzipped tarball.
+    /// Next chunk of the gzipped tarball, in each response after the first.
     #[prost(bytes = "bytes", tag = "1")]
     pub data: ::prost::bytes::Bytes,
+    /// Fields of the first response.
+    ///
+    /// Number of open Exec calls.
+    #[prost(uint32, tag = "2")]
+    pub open_execs: u32,
+    /// Milliseconds since the last Exec closed, or since Restore completed if
+    /// none has. Zero while an Exec is open.
+    #[prost(uint64, tag = "3")]
+    pub idle_for_ms: u64,
+    /// The `if_idle_for_ms` check failed. No data follows.
+    #[prost(bool, tag = "4")]
+    pub busy: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RestoreRequest {

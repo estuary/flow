@@ -62,25 +62,6 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
       }
     },
     {
-      "invalidWorkspace": {
-        "data": null,
-        "errors": [
-          {
-            "locations": [
-              {
-                "column": 21,
-                "line": 2
-              }
-            ],
-            "message": "invalid workspace \"../ws\": must match ^[a-z0-9][a-z0-9_-]{0,62}$",
-            "path": [
-              "sandboxExecEndpoint"
-            ]
-          }
-        ]
-      }
-    },
-    {
       "starting": {
         "data": {
           "sandboxExecEndpoint": {
@@ -143,26 +124,7 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
                 "line": 2
               }
             ],
-            "message": "credential \"nope\" is not approved for workspace \"ws\" of this sandbox",
-            "path": [
-              "sandboxExecEndpoint"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "otherWorkspace": {
-        "data": null,
-        "errors": [
-          {
-            "locations": [
-              {
-                "column": 21,
-                "line": 2
-              }
-            ],
-            "message": "credential \"good\" is not approved for workspace \"other\" of this sandbox",
+            "message": "credential \"nope\" is not approved for this sandbox",
             "path": [
               "sandboxExecEndpoint"
             ]
@@ -181,7 +143,7 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
                 "line": 2
               }
             ],
-            "message": "credential \"expired\" of workspace \"ws\" expired at 2020-01-01T00:00:00Z; approve it again",
+            "message": "credential \"expired\" expired at 2020-01-01T00:00:00Z; approve it again",
             "path": [
               "sandboxExecEndpoint"
             ]
@@ -200,7 +162,7 @@ expression: "serde_json::json!({ \"refusals\": outcomes, \"running\": running, }
                 "line": 2
               }
             ],
-            "message": "credential \"bobs\" of workspace \"ws\" was approved by another user",
+            "message": "credential \"bobs\" was approved by another user",
             "path": [
               "sandboxExecEndpoint"
             ]

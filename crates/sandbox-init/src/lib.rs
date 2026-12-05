@@ -196,30 +196,33 @@ impl State {
         }
     }
 
+    /// Returns the first response of a Snapshot. Unless it's `busy`, the
+    /// sandbox is now fenced.
     fn begin_snapshot(
         &mut self,
         if_idle_for: Option<std::time::Duration>,
         now: std::time::Instant,
-    ) -> Result<(), tonic::Status> {
+    ) -> Result<proto::SnapshotResponse, tonic::Status> {
         () = self.check_armed()?;
 
-        if let Some(if_idle_for) = if_idle_for {
-            if self.open != 0 {
-                return Err(tonic::Status::aborted(format!(
-                    "sandbox is busy: {} commands are running",
-                    self.open
-                )));
-            }
-            let idle = now.saturating_duration_since(self.idle_since);
-            if idle < if_idle_for {
-                return Err(tonic::Status::aborted(format!(
-                    "sandbox is busy: it has been idle for only {}s",
-                    idle.as_secs()
-                )));
-            }
+        let idle_for = if self.open == 0 {
+            now.saturating_duration_since(self.idle_since)
+        } else {
+            std::time::Duration::ZERO
+        };
+        let busy = match if_idle_for {
+            Some(if_idle_for) => self.open != 0 || idle_for < if_idle_for,
+            None => false,
+        };
+        if !busy {
+            self.phase = Phase::Fenced;
         }
-        self.phase = Phase::Fenced;
-        Ok(())
+        Ok(proto::SnapshotResponse {
+            data: bytes::Bytes::new(),
+            open_execs: self.open as u32,
+            idle_for_ms: idle_for.as_millis() as u64,
+            busy,
+        })
     }
 
     fn begin_restore(&mut self) -> Result<(), tonic::Status> {
@@ -265,11 +268,12 @@ impl Drop for RestoreGuard {
 }
 
 type ResponseStream<T> = tokio_stream::wrappers::ReceiverStream<Result<T, tonic::Status>>;
+type BoxStream<T> = futures::stream::BoxStream<'static, Result<T, tonic::Status>>;
 
 #[tonic::async_trait]
 impl proto_grpc::sandbox::sandbox_server::Sandbox for Service {
     type ExecStream = ResponseStream<proto::ExecResponse>;
-    type SnapshotStream = ResponseStream<proto::SnapshotResponse>;
+    type SnapshotStream = BoxStream<proto::SnapshotResponse>;
 
     async fn exec(
         &self,
@@ -318,14 +322,21 @@ impl proto_grpc::sandbox::sandbox_server::Sandbox for Service {
         let proto::SnapshotRequest { if_idle_for_ms } = request.into_inner();
         let if_idle_for = if_idle_for_ms.map(std::time::Duration::from_millis);
 
-        () = self
+        let first = self
             .state
             .lock()
             .unwrap()
             .begin_snapshot(if_idle_for, std::time::Instant::now())?;
+        let busy = first.busy;
+        let first = futures::stream::once(std::future::ready(Ok(first)));
 
+        if busy {
+            return Ok(tonic::Response::new(futures::StreamExt::boxed(first)));
+        }
         let rx = archive::snapshot(&self.config)?;
-        Ok(tonic::Response::new(ResponseStream::new(rx)))
+        Ok(tonic::Response::new(futures::StreamExt::boxed(
+            futures::StreamExt::chain(first, ResponseStream::new(rx)),
+        )))
     }
 
     async fn restore(
@@ -347,7 +358,7 @@ impl proto_grpc::sandbox::sandbox_server::Sandbox for Service {
 
 #[cfg(test)]
 mod test {
-    use super::{Phase, State};
+    use super::{Phase, State, proto};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -359,7 +370,7 @@ mod test {
             idle_since: t0,
         };
         let mut log = Vec::new();
-        let mut step = |state: &mut State, name: &str, result: Result<(), tonic::Status>| {
+        let mut step = |state: &mut State, name: &str, result: Result<String, tonic::Status>| {
             log.push(format!(
                 "{name}: {:?} -> {:?} (open {})",
                 result.map_err(|s| (s.code(), s.message().to_string())),
@@ -367,30 +378,49 @@ mod test {
                 state.open,
             ));
         };
+        // Renders the first response of a Snapshot.
+        let first = |r: Result<proto::SnapshotResponse, tonic::Status>| {
+            r.map(
+                |proto::SnapshotResponse {
+                     data,
+                     open_execs,
+                     idle_for_ms,
+                     busy,
+                 }| {
+                    assert!(data.is_empty());
+                    format!("open_execs {open_execs}, idle_for_ms {idle_for_ms}, busy {busy}")
+                },
+            )
+        };
+        let unit = |r: Result<(), tonic::Status>| r.map(|()| String::new());
 
-        let r = state.begin_exec();
+        let r = unit(state.begin_exec());
         step(&mut state, "exec while unarmed", r);
-        let r = state.begin_snapshot(None, t0);
+        let r = first(state.begin_snapshot(None, t0));
         step(&mut state, "snapshot while unarmed", r);
-        let r = state.begin_restore();
+        let r = unit(state.begin_restore());
         step(&mut state, "restore", r);
-        let r = state.begin_restore();
+        let r = unit(state.begin_restore());
         step(&mut state, "restore again", r);
-        let r = state.begin_exec();
+        let r = unit(state.begin_exec());
         step(&mut state, "exec while restoring", r);
         state.end_restore(true, t0);
-        let r = state.begin_exec();
+        let r = unit(state.begin_exec());
         step(&mut state, "exec", r);
-        let r = state.begin_snapshot(Some(Duration::ZERO), t0);
+        let r = first(state.begin_snapshot(Some(Duration::ZERO), t0));
         step(&mut state, "snapshot if idle, while open", r);
         state.end_exec(t0 + Duration::from_secs(10));
-        let r = state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(30));
+        let r = first(
+            state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(30)),
+        );
         step(&mut state, "snapshot if idle, too soon", r);
-        let r = state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(70));
+        let r = first(
+            state.begin_snapshot(Some(Duration::from_secs(60)), t0 + Duration::from_secs(70)),
+        );
         step(&mut state, "snapshot if idle", r);
-        let r = state.begin_exec();
+        let r = unit(state.begin_exec());
         step(&mut state, "exec while fenced", r);
-        let r = state.begin_snapshot(None, t0);
+        let r = first(state.begin_snapshot(None, t0 + Duration::from_secs(80)));
         step(&mut state, "snapshot again", r);
 
         let mut broken = State {
@@ -400,24 +430,24 @@ mod test {
         };
         _ = broken.begin_restore();
         broken.end_restore(false, t0);
-        let r = broken.begin_exec();
+        let r = unit(broken.begin_exec());
         step(&mut broken, "exec after failed restore", r);
-        let r = broken.begin_restore();
+        let r = unit(broken.begin_restore());
         step(&mut broken, "restore after failed restore", r);
 
         insta::assert_debug_snapshot!(log, @r#"
         [
             "exec while unarmed: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Unarmed (open 0)",
             "snapshot while unarmed: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Unarmed (open 0)",
-            "restore: Ok(()) -> Restoring (open 0)",
+            "restore: Ok(\"\") -> Restoring (open 0)",
             "restore again: Err((AlreadyExists, \"Restore was already called on this sandbox-init\")) -> Restoring (open 0)",
             "exec while restoring: Err((FailedPrecondition, \"sandbox-init is not armed: Restore has not completed\")) -> Restoring (open 0)",
-            "exec: Ok(()) -> Armed (open 1)",
-            "snapshot if idle, while open: Err((Aborted, \"sandbox is busy: 1 commands are running\")) -> Armed (open 1)",
-            "snapshot if idle, too soon: Err((Aborted, \"sandbox is busy: it has been idle for only 20s\")) -> Armed (open 0)",
-            "snapshot if idle: Ok(()) -> Fenced (open 0)",
+            "exec: Ok(\"\") -> Armed (open 1)",
+            "snapshot if idle, while open: Ok(\"open_execs 1, idle_for_ms 0, busy true\") -> Armed (open 1)",
+            "snapshot if idle, too soon: Ok(\"open_execs 0, idle_for_ms 20000, busy true\") -> Armed (open 0)",
+            "snapshot if idle: Ok(\"open_execs 0, idle_for_ms 60000, busy false\") -> Fenced (open 0)",
             "exec while fenced: Err((Unavailable, \"sandbox is stopping\")) -> Fenced (open 0)",
-            "snapshot again: Ok(()) -> Fenced (open 0)",
+            "snapshot again: Ok(\"open_execs 0, idle_for_ms 70000, busy false\") -> Fenced (open 0)",
             "exec after failed restore: Err((FailedPrecondition, \"sandbox-init is not armed: Restore failed\")) -> Broken (open 0)",
             "restore after failed restore: Err((AlreadyExists, \"Restore was already called on this sandbox-init\")) -> Broken (open 0)",
         ]

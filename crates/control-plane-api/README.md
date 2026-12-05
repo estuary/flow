@@ -28,7 +28,9 @@ and returns whether it has accepted a matching version. Supply exactly one of
 `version.eq` or `version.gte`; consent from a deleted tenant does not carry over
 when its name is reused.
 `sandboxCreate` requires CreateSandbox and an accepted sandbox agreement for
-the current tenant containing `catalogName`.
+the current tenant containing `catalogName`, and refuses service accounts.
+`sandboxCredentialApprove` requires ApproveSandboxCredential on the sandbox's
+name, and an accepted sandbox agreement of each tenant its prefix mask reaches.
 
 GraphQL terminal authorization failures carry an
 `authorization::AuthorizationDenied` source with the required capability bits.
@@ -84,14 +86,15 @@ first use of a `gs://` URL. A put is atomic. Build databases
   `Providers` (on `App`) serves a running instance by the record's `provider`
   column, so instances outlive a change of the default provider. The API never
   writes a record's status: it sends `Message`s to the record's controller.
+  A record is created STARTING, and its controller starts it.
 - `sandboxes/controller.rs`: the `SANDBOX_CONTROLLER` automation, one task per
   record with the record's id. It's the sole writer of status, instance, and
   `snapshot_at`. `next_step` is its pure state machine. It starts and prepares
   an instance and restores the snapshot through sandbox-init, stops a sandbox
   idle past `--sandbox-idle-timeout` (or told to), and snapshots `/work`
   before it terminates the instance. A sandbox whose `/work` is lost, or whose
-  instance stays unreachable, is FAILED. The agent runs the controller only
-  when a provider and a snapshot store are configured.
+  instance stays unreachable, is FAILED. An agent which runs automations
+  requires a default provider (`--sandbox-provider`) and a snapshot store.
 - `sandboxes/snapshots.rs`: snapshots as `<id>.tar.gz` under
   `--sandbox-snapshots-root`, a `gs://` or `file://` URL of `object_store.rs`.
   A put of a body over `--sandbox-snapshot-max-mib` stores nothing.
@@ -99,8 +102,9 @@ first use of a `gs://` URL. A put is atomic. Build databases
   start, prepare, terminate, and the `Endpoint` of an instance's
   sandbox-init. It's implemented by `docker.rs` (local development, see
   `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
-- `sandboxes/credentials.rs`: approvals of capability and prefix masks for one
-  workspace of a sandbox. Nothing secret is stored.
+- `sandboxes/credentials.rs`: approvals of capability and prefix masks for the
+  commands of a sandbox. A workspace isn't a security boundary, so an approval
+  covers every workspace. Nothing secret is stored.
 - `server/public/graphql/sandboxes.rs`: the sandbox queries and mutations.
   `sandboxExecEndpoint` returns a RUNNING sandbox's endpoint, and mints the
   command's `FLOW_AUTH_TOKEN` from the caller's claims and an approval's

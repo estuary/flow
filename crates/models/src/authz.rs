@@ -89,6 +89,11 @@ pub enum CapabilityBit {
     Delegate,
     Assume,
     CreateSandbox,
+    // `ApproveSandboxCredential` permits approving a credential for the
+    // commands of a sandbox. An approval mints nothing: each use mints a token
+    // from the user's own authority, narrowed by the approval's masks. A
+    // restricted token which carries this bit may approve.
+    ApproveSandboxCredential,
     ManageAlerts,
     ManageLegal,
 }
@@ -241,7 +246,7 @@ impl CapabilityBundle {
                     | Self::Billing.bits()
                     | Self::ManageDataPlane.bits()
                     | ManageLegal
-                    | CreateSandbox
+                    | Self::CreateSandbox.bits()
             }
             Self::Billing => ViewBilling | EditBilling,
             Self::ManageServiceAccounts => {
@@ -259,7 +264,7 @@ impl CapabilityBundle {
             }
             Self::Delegate => Delegate.into(),
             Self::Assume => Assume.into(),
-            Self::CreateSandbox => CreateSandbox.into(),
+            Self::CreateSandbox => CreateSandbox | ApproveSandboxCredential,
             Self::ViewBilling => ViewBilling.into(),
             Self::EditBilling => EditBilling.into(),
             Self::EditSecret => EditSecret.into(),

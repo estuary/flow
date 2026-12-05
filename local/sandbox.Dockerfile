@@ -13,7 +13,7 @@ FROM ubuntu:24.04
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        bash ca-certificates curl git gzip jq less procps tar \
+        bash ca-certificates curl git gzip jq less procps tar sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image's `ubuntu` user is removed so `sandbox` takes uid 1000.

@@ -96,6 +96,7 @@ pub async fn handle_post_token(
         } => {
             use axum::extract::FromRequestParts;
             let env = crate::Envelope::from_request_parts(&mut parts, &app).await?;
+
             let capability_mask = capability_mask
                 .map(|names| {
                     names
@@ -105,13 +106,13 @@ pub async fn handle_post_token(
                 })
                 .transpose()
                 .map_err(tonic::Status::invalid_argument)?;
-            let now = tokens::now();
+
             let response = mint_restricted_token(
                 env.claims()?,
                 capability_mask,
                 prefix_mask,
-                now,
-                now + RESTRICTED_TOKEN_DURATION,
+                env.started,
+                env.started + RESTRICTED_TOKEN_DURATION,
                 &app,
             )
             .await?;
@@ -174,31 +175,6 @@ pub(crate) async fn generate_access_token(
 pub(crate) const RESTRICTED_TOKEN_DURATION: std::time::Duration =
     std::time::Duration::from_secs(3600);
 
-/// Refuses a caller who may not mint restricted tokens.
-pub(crate) async fn verify_may_mint(
-    claims: &crate::ControlClaims,
-    pg_pool: &sqlx::PgPool,
-) -> Result<(), crate::ApiError> {
-    if claims.is_restricted() {
-        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
-            "Restricted tokens cannot mint new tokens",
-        )));
-    }
-    // Only user sessions mint. Machine bearers (e.g. scoped CI roles) also
-    // carry `aud: authenticated`, but they don't act for a user with grants.
-    if claims.role != "authenticated" {
-        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
-            "Restricted tokens can only be minted from a user session",
-        )));
-    }
-    if crate::server::is_service_account(pg_pool, claims.sub).await? {
-        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
-            "Service account tokens cannot be used to mint restricted tokens",
-        )));
-    }
-    Ok(())
-}
-
 /// Mint a restricted access token for the authenticated caller, issued at
 /// `issued_at` (usually now) and expiring at `expires_at`.
 ///
@@ -212,7 +188,23 @@ pub(crate) async fn mint_restricted_token(
     expires_at: tokens::DateTime,
     app: &crate::App,
 ) -> Result<TokenResponse, crate::ApiError> {
-    verify_may_mint(claims, &app.pg_pool).await?;
+    if claims.is_restricted() {
+        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
+            "Restricted tokens cannot mint new tokens",
+        )));
+    }
+    // Only user sessions mint. Machine bearers (e.g. scoped CI roles) also
+    // carry `aud: authenticated`, but they don't act for a user with grants.
+    if claims.role != "authenticated" {
+        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
+            "Restricted tokens can only be minted from a user session",
+        )));
+    }
+    if crate::server::is_service_account(&app.pg_pool, claims.sub).await? {
+        return Err(crate::ApiError::Status(tonic::Status::permission_denied(
+            "Service account tokens cannot be used to mint restricted tokens",
+        )));
+    }
 
     if capability_mask.is_none() && prefix_mask.is_none() {
         return Err(crate::ApiError::Status(tonic::Status::invalid_argument(

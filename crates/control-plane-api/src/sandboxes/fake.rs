@@ -179,11 +179,9 @@ impl Provider for Fake {
         if inner.fail_start {
             anyhow::bail!("fake start failure");
         }
-        // Replace any instance which an earlier attempt started.
-        if let Some(mut instance) = inner.instances.remove(handle)
-            && let Some(shutdown) = instance.shutdown.take()
-        {
-            _ = shutdown.send(());
+        let state = serde_json::json!({"fake": self.kind, "handle": handle});
+        if inner.instances.contains_key(handle) {
+            return Ok(state);
         }
 
         let attempt = inner.calls.len();
@@ -200,7 +198,7 @@ impl Provider for Fake {
                 shutdown: Some(shutdown),
             },
         );
-        Ok(serde_json::json!({"fake": self.kind, "handle": handle}))
+        Ok(state)
     }
 
     async fn prepare(&self, state: &State) -> anyhow::Result<()> {

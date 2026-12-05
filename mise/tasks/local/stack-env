@@ -174,8 +174,8 @@ _se_rocksdb_lib="${ROCKSDB_LIB_DIR:-${HOME}/rocksdb-${ROCKSDB_VERSION:-9.10.0}/l
 # vm:port-forward`; nothing in a stack ever binds or serves this. It is a single
 # value so every origin-sensitive consumer agrees on what the browser actually
 # sends as its Origin: CORS allow-origins on brokers/reactors/agent, Supabase
-# site_url, the flowctl dashboard_url, and the reactor's FLOW_DASHBOARD. Like
-# cockpit :9090, it is machine-global, not stack-scoped.
+# site_url, the flowctl dashboard_url, and FLOW_DASHBOARD_URL of the agent and
+# reactor. Like cockpit :9090, it is machine-global, not stack-scoped.
 _se_dashboard_origin="http://localhost:3000"
 
 # The secret which signs this stack's user tokens. It defaults to the Supabase

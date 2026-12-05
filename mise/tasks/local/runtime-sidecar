@@ -28,7 +28,7 @@ fi
 
 # Runtime sidecar environment for ${DATA_PLANE}
 ADMIN_PORT=${ADMIN_PORT}
-AGENT_ENDPOINT=http://agent.flow.localhost:${FLOW_PORT_AGENT}
+FLOW_AGENT_URL=http://agent.flow.localhost:${FLOW_PORT_AGENT}
 CERTIFICATE_FILE=${FLOW_LOCAL}/server.crt
 CERTIFICATE_KEY_FILE=${FLOW_LOCAL}/server.key
 DATA_PLANE_AUTH_KEYS=${HMAC_KEY}

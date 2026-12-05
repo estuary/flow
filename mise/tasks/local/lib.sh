@@ -92,6 +92,12 @@ sign_jwt() {
         | openssl dgst -sha256 -hmac "${FLOW_JWT_SECRET}" -binary | ${b64url} | tr -d '=')"
 }
 
+# Print this stack's anon key. Its claims are those of the Supabase CLI's
+# well-known key (LOCAL_PG_PUBLIC_TOKEN), which it equals under the default secret.
+anon_key() {
+    sign_jwt '{"iss":"supabase-demo","role":"anon","exp":1983812996}'
+}
+
 # Print the compact stack "card": the one-screen summary of this stack's
 # identity and go-to commands. Shared by local:stack (printed on completion) and
 # local:stack-info (which prints it as the short form beneath its full detail).
