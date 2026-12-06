@@ -191,7 +191,8 @@ mod tests {
             ],
             "capabilityBits": [
               "CatalogRead",
-              "JournalRead"
+              "JournalRead",
+              "ViewSandbox"
             ],
             "userCapability": "none"
           }

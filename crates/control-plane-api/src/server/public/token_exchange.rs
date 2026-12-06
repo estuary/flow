@@ -481,7 +481,7 @@ mod test {
         insta::assert_json_snapshot!(refusals, @r#"
         [
           {
-            "message": "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+            "message": "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
             "request": {
               "capability_mask": [
                 "Viewer",
@@ -491,7 +491,7 @@ mod test {
             "status": 400
           },
           {
-            "message": "Unknown capability bundle \"team_admin\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+            "message": "Unknown capability bundle \"team_admin\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
             "request": {
               "capability_mask": [
                 "team_admin"
@@ -1017,11 +1017,11 @@ mod test {
             ],
             "graphql": [
               401,
-              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
             ],
             "mint": [
               401,
-              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+              "authorization bearer has an invalid mask: Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
             ],
             "prefix_mask": null
           },

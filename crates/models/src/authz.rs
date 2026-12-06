@@ -88,7 +88,12 @@ pub enum CapabilityBit {
     DecryptSecret,
     Delegate,
     Assume,
-    CreateSandbox,
+    // `ViewSandbox` permits listing the sandboxes under a prefix, and reading
+    // their state.
+    ViewSandbox,
+    // `EditSandbox` permits creating, starting, stopping, and deleting the
+    // sandboxes under a prefix.
+    EditSandbox,
     ManageAlerts,
     ManageLegal,
 }
@@ -164,6 +169,12 @@ pub enum CapabilityBundle {
     TeamAdmin,
     ManageServiceAccounts,
     ManageDataPlane,
+    #[cfg_attr(
+        feature = "async-graphql",
+        graphql(
+            deprecation = "Retired: it conveys no capability bits. `Editor` manages sandboxes."
+        )
+    )]
     CreateSandbox,
     Delegate,
     Assume,
@@ -185,7 +196,7 @@ impl CapabilityBundle {
             // so viewing the plane's private-networking configuration comes
             // with it. Mutating that configuration stays in the separately
             // granted `ManageDataPlane` bundle.
-            Self::Viewer => CatalogRead | JournalRead | ViewDataPlanePrivateNetworking,
+            Self::Viewer => Self::CatalogRead.bits() | JournalRead | ViewDataPlanePrivateNetworking,
             Self::Writer => Self::Viewer.bits() | JournalAppend,
             // `Editor` is the bundle for users who exercise authority
             // over a catalog namespace, not just observe it:
@@ -223,14 +234,17 @@ impl CapabilityBundle {
             //   publish a task at a prefix can point a connector at any
             //   sibling secret and exfiltrate its plaintext — so withholding
             //   decrypt from an editor buys nothing and only adds friction.
+            // - `EditSandbox`: sandboxes are part of the namespace an editor
+            //   manages.
             Self::Editor => {
-                CatalogRead
+                Self::CatalogRead.bits()
                     | JournalRead
                     | SpecEdit
                     | Delegate
                     | ViewSecret
                     | EditSecret
                     | DecryptSecret
+                    | EditSandbox
             }
             Self::Admin => {
                 Self::Editor.bits()
@@ -241,7 +255,6 @@ impl CapabilityBundle {
                     | Self::Billing.bits()
                     | Self::ManageDataPlane.bits()
                     | ManageLegal
-                    | CreateSandbox
             }
             Self::Billing => ViewBilling | EditBilling,
             Self::ManageServiceAccounts => {
@@ -259,13 +272,14 @@ impl CapabilityBundle {
             }
             Self::Delegate => Delegate.into(),
             Self::Assume => Assume.into(),
-            Self::CreateSandbox => CreateSandbox.into(),
+            // Retired: see `public_bundles`.
+            Self::CreateSandbox => CapabilityBits::empty(),
             Self::ViewBilling => ViewBilling.into(),
             Self::EditBilling => EditBilling.into(),
             Self::EditSecret => EditSecret.into(),
             Self::ViewDataPlanePrivateNetworking => ViewDataPlanePrivateNetworking.into(),
             Self::ModifyDataPlanePrivateNetworking => ModifyDataPlanePrivateNetworking.into(),
-            Self::CatalogRead => CatalogRead.into(),
+            Self::CatalogRead => CatalogRead | ViewSandbox,
         }
     }
 }
@@ -273,10 +287,16 @@ impl CapabilityBundle {
 /// Returns the bundles which may be advertised: listed in messages and
 /// schemas, or reported as held.
 // TODO: return only public bundles (see `CapabilityBundle`).
+//
+// `CreateSandbox` is retired, an exception to a bundle's stable promise that
+// was allowed because no grant named it. `Editor` holds the sandbox bits
+// instead. It conveys no bits, and an empty bundle is covered by any set of
+// bits, so advertising it would report it held at every prefix.
 pub fn public_bundles() -> impl Iterator<Item = CapabilityBundle> {
     <CapabilityBundle as strum::VariantArray>::VARIANTS
         .iter()
         .copied()
+        .filter(|bundle| *bundle != CapabilityBundle::CreateSandbox)
 }
 
 /// Parses the name of any `CapabilityBundle`.
@@ -448,7 +468,10 @@ mod tests {
     fn bundles_covering() {
         let cases = [
             ("empty", super::CapabilityBits::empty()),
-            ("partial", super::CapabilityBit::CatalogRead.into()),
+            (
+                "partial",
+                super::CapabilityBit::CatalogRead | super::CapabilityBit::ViewSandbox,
+            ),
             ("single_bit", super::CapabilityBit::ViewBilling.into()),
             ("exact", super::CapabilityBundle::Viewer.bits()),
             (

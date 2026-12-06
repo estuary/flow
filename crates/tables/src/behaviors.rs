@@ -1851,7 +1851,7 @@ mod test {
                 ("bobCo/shared/", CapabilityBundle::Editor.bits()),
                 // Viewer bits clamped by the delegating Editor edge, which
                 // lacks ViewDataPlanePrivateNetworking.
-                ("carolCo/upstream/", CatalogRead | JournalRead),
+                ("carolCo/upstream/", CatalogRead | JournalRead | ViewSandbox),
                 ("daveCo/", CapabilityBundle::Admin.bits()),
                 ("supportCo/", EnumSet::from(Assume)),
             ],

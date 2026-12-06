@@ -460,7 +460,8 @@ enum CapabilityBit {
 	DecryptSecret
 	Delegate
 	Assume
-	CreateSandbox
+	ViewSandbox
+	EditSandbox
 	ManageAlerts
 	ManageLegal
 }
@@ -479,7 +480,7 @@ enum CapabilityBundle {
 	TeamAdmin
 	ManageServiceAccounts
 	ManageDataPlane
-	CreateSandbox
+	CreateSandbox @deprecated(reason: "Retired: it conveys no capability bits. `Editor` manages sandboxes.")
 	Delegate
 	Assume
 	ViewBilling
