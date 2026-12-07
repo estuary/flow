@@ -71,11 +71,14 @@ pub struct Envelope {
     pub retry_after: tokens::DateTime,
     /// The Snapshot Refresh to use throughout request processing.
     pub refresh: Arc<tokens::Refresh<crate::Snapshot>>,
+    /// When the server received the request, by its own clock.
+    pub received: tokens::DateTime,
     /// If provided, the `started` query parameter attached to the request.
     /// This establishes the logical start time of the request operation and is
     /// used to resolve causal ordering with respect to `refresh`.
     ///
-    /// If absent, it's set to the current time.
+    /// If absent, it's `received`. Clients supply it, so it's bounded by
+    /// `bound_started`: assign it only through `set_started`.
     pub started: tokens::DateTime,
     /// Was `started` provided on the request?
     pub started_set: bool,
@@ -88,6 +91,11 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// Sets the logical start of the request, as `bound_started` bounds it.
+    pub fn set_started(&mut self, started: tokens::DateTime) {
+        self.started = bound_started(started, self.received);
+    }
+
     /// Returns verified ControlClaims or an unauthenticated error.
     pub fn claims(&self) -> tonic::Result<&crate::ControlClaims> {
         Ok(self.maybe_claims.result()?.0)
@@ -194,6 +202,29 @@ impl Envelope {
     }
 }
 
+/// How far `Envelope::started` may precede `Envelope::received`. It spans a
+/// client's retries while it awaits an authoritative Snapshot. Retries that
+/// outlast it, as under a long cordon, see `started` advance with `received`.
+pub const MAX_STARTED_AGE: chrono::TimeDelta = crate::Snapshot::MAX_REFRESH_INTERVAL;
+
+/// Clamps a client-supplied `started` to within `MAX_STARTED_AGE` before
+/// `received`.
+///
+/// Clamping, rather than rejecting, keeps a client with a skewed clock or a
+/// long retry loop working. A later `started` is the conservative direction
+/// for each use:
+/// - A Snapshot must be newer to be authoritative (`Snapshot::taken_after`).
+/// - A cordoned authorization is more often held for retry, rather than
+///   issued until its cordon (`Envelope::authorization_outcome`).
+/// - An expiry check runs as of a later time.
+///
+/// The upper bound keeps a caller from choosing a future time, such as the
+/// anchor of a token's expiry. The lower bound keeps an expiry check from
+/// running as of a long-past time.
+pub fn bound_started(started: tokens::DateTime, received: tokens::DateTime) -> tokens::DateTime {
+    started.clamp(received - MAX_STARTED_AGE, received)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Rejection {
     #[error(transparent)]
@@ -222,6 +253,8 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
         state: &Arc<crate::App>,
     ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
         async move {
+            let received = tokens::now();
+
             // Extract the original request URI.
             // This may not equal `parts.uri` if an outer service unwrapped
             // prefixes of the path, so we use the OriginalUri extractor.
@@ -295,8 +328,9 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                 maybe_claims,
                 retry_after: retry_after.unwrap_or(tokens::DateTime::UNIX_EPOCH),
                 refresh: state.snapshot.token(),
+                received,
                 started_set: started.is_some(),
-                started: started.unwrap_or_else(|| tokens::now()),
+                started: bound_started(started.unwrap_or(received), received),
                 pg_pool: state.pg_pool.clone(),
                 original_uri,
                 locale,
@@ -308,3 +342,37 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
 // Empty impl allows aide to generate OpenAPI specs for handlers using this extractor.
 // The extractor is an internal detail and doesn't appear in the API documentation.
 impl aide::operation::OperationInput for Envelope {}
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn bound_started_clamps_to_the_window_before_received() {
+        let received: tokens::DateTime = "2026-12-07T12:00:00Z".parse().unwrap();
+
+        let cases = [
+            "2026-12-07T12:00:00Z", // At receipt.
+            "2026-12-07T11:57:30Z", // Within the window.
+            "2026-12-07T11:55:00Z", // At the window's start.
+            "2026-12-07T11:54:59Z", // Just before it.
+            "2026-12-07T12:00:01Z", // A skewed client clock.
+            "2100-01-01T00:00:00Z", // Far future.
+            "1960-01-01T00:00:00Z", // Before the Unix epoch.
+        ]
+        .map(|started| {
+            let bound = super::bound_started(started.parse().unwrap(), received);
+            format!("{started} => {}", bound.to_rfc3339())
+        });
+
+        insta::assert_debug_snapshot!(cases, @r#"
+        [
+            "2026-12-07T12:00:00Z => 2026-12-07T12:00:00+00:00",
+            "2026-12-07T11:57:30Z => 2026-12-07T11:57:30+00:00",
+            "2026-12-07T11:55:00Z => 2026-12-07T11:55:00+00:00",
+            "2026-12-07T11:54:59Z => 2026-12-07T11:55:00+00:00",
+            "2026-12-07T12:00:01Z => 2026-12-07T12:00:00+00:00",
+            "2100-01-01T00:00:00Z => 2026-12-07T12:00:00+00:00",
+            "1960-01-01T00:00:00Z => 2026-12-07T11:55:00+00:00",
+        ]
+        "#);
+    }
+}

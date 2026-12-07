@@ -1800,6 +1800,7 @@ impl TestHarness {
         let verified = tokens::jwt::verify(token.as_bytes(), 0, &app.control_plane_jwt_decode_keys)
             .expect("failed to verify test JWT");
 
+        let now = tokens::now();
         let envelope = control_plane_api::Envelope {
             maybe_claims: control_plane_api::MaybeControlClaims::with_verified(verified)
                 .expect("test claims have no masks"),
@@ -1807,7 +1808,8 @@ impl TestHarness {
             pg_pool: self.pool.clone(),
             refresh: app.snapshot.token(),
             retry_after: tokens::DateTime::UNIX_EPOCH,
-            started: tokens::now(),
+            received: now,
+            started: now,
             started_set: false,
             locale: control_plane_api::Locale::EnUS,
         };

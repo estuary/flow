@@ -15,8 +15,9 @@ pub async fn authorize_user_prefix(
     // Legacy: if `started_unix` is set, then use as the logical request start
     // rounded up to the next second (as it was round down when encoded).
     if started_unix != 0 {
-        env.started =
-            tokens::DateTime::from_timestamp_secs(1 + started_unix as i64).unwrap_or_default();
+        env.set_started(
+            tokens::DateTime::from_timestamp_secs(1 + started_unix as i64).unwrap_or_default(),
+        );
     }
 
     let policy_result = evaluate_authorization(
