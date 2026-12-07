@@ -1,7 +1,7 @@
 use super::App;
 use crate::{
     CollectionUnavailable, DekafError, SessionAuthentication, from_downstream_topic_name,
-    to_downstream_topic_name,
+    log_appender, task_manager, to_downstream_topic_name,
 };
 use anyhow::Context;
 use axum::extract::Request;
@@ -131,17 +131,24 @@ async fn get_subject_latest(
 
 // Fetch the schema with the given ID.
 // Schemas are content-addressed and immutable, so an ID uniquely identifies a Avro schema.
-#[tracing::instrument(skip(auth))]
+#[tracing::instrument(skip(app, auth))]
 async fn get_schema_by_id(
+    axum::extract::State(app): axum::extract::State<Arc<App>>,
     axum::extract::Extension(mut auth): axum::extract::Extension<SessionAuthentication>,
     axum::extract::Path(id): axum::extract::Path<u32>,
 ) -> Response {
     wrap(async move {
         let client = &auth.flow_client().await?.pg_client();
 
+        let SessionAuthentication::Task(task_auth) = &auth else {
+            unreachable!("flow_client() fails for a redirected session");
+        };
+        let task_state = task_auth.task_state_listener.get().await?;
+
         #[derive(serde::Deserialize)]
         struct Row {
             avro_schema: serde_json::Value,
+            catalog_name: String,
         }
 
         let now = time::OffsetDateTime::now_utc();
@@ -153,7 +160,7 @@ async fn get_schema_by_id(
             .from("registered_avro_schemas")
             .eq("registry_id", format!("{id}"))
             .update(serde_json::json!({"updated_at": now}).to_string())
-            .select("avro_schema")
+            .select("avro_schema,catalog_name")
             .execute()
             .await
             .and_then(|r| r.error_for_status())
@@ -162,15 +169,77 @@ async fn get_schema_by_id(
         let bytes = response.bytes().await?;
         let mut rows: Vec<Row> = serde_json::from_slice(&bytes)?;
 
-        let Some(Row { avro_schema }) = rows.pop() else {
+        let Some(Row {
+            avro_schema,
+            catalog_name,
+        }) = rows.pop()
+        else {
             anyhow::bail!("could not find schema with registry id {id}");
         };
+
+        let spec = match task_state.as_ref() {
+            task_manager::TaskState::Authorized { spec, .. }
+            | task_manager::TaskState::Redirect { spec, .. } => spec,
+        };
+
+        // Not yet enforced: first we measure what refusing would break.
+        if let Err(err) = check_task_binds(&app, &task_auth.task_name, spec, &catalog_name).await {
+            tracing::warn!(
+                { log_appender::EXCLUDE_FROM_TASK_LOGGING } = true,
+                ?err,
+                task_name = task_auth.task_name,
+                registry_id = id,
+                catalog_name,
+                "schema lookup would be refused"
+            );
+        }
 
         Ok(serde_json::json!({
             "schema": avro_schema.to_string(),
         }))
     })
     .await
+}
+
+// Succeeds if the task binds collection `catalog_name`.
+// `spec` may predate the task's latest publication, so a miss re-fetches it.
+async fn check_task_binds(
+    app: &App,
+    task_name: &str,
+    spec: &proto_flow::flow::MaterializationSpec,
+    catalog_name: &str,
+) -> anyhow::Result<()> {
+    let binds = |spec: &proto_flow::flow::MaterializationSpec| {
+        spec.resolved_bindings().any(|(_binding, resolved)| {
+            resolved.is_some_and(|(collection, _identity)| collection.name == catalog_name)
+        })
+    };
+    if binds(spec) {
+        return Ok(());
+    }
+
+    let (task_manager::DekafTaskAuth::Auth { spec, .. }
+    | task_manager::DekafTaskAuth::Redirect { spec, .. }) = tokio::time::timeout(
+        app.task_manager.timeout,
+        task_manager::fetch_dekaf_task_auth(
+            &app.client_base,
+            task_name,
+            &app.data_plane_fqdn,
+            &app.data_plane_signer,
+        ),
+    )
+    .await
+    .context("timed out fetching the task spec")??;
+
+    anyhow::ensure!(binds(&spec), "task doesn't bind the schema's collection");
+
+    tracing::info!(
+        { log_appender::EXCLUDE_FROM_TASK_LOGGING } = true,
+        task_name,
+        catalog_name,
+        "schema lookup allowed after fetching the task spec"
+    );
+    Ok(())
 }
 
 async fn wrap<F, T>(fut: F) -> Response
