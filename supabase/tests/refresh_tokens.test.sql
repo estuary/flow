@@ -81,6 +81,25 @@ begin
 end;
 $$ language plpgsql;
 
+create function tests.test_single_use_secret_cannot_be_redeemed_twice()
+returns setof text as $$
+declare
+  rt_response jsonb;
+  mint text;
+begin
+  delete from refresh_tokens;
+
+  perform set_authenticated_context('11111111-1111-1111-1111-111111111111');
+  select create_refresh_token(false, '1 day', 'test') into rt_response;
+  mint := format('select generate_access_token(%L, %L)',
+    rt_response->>'id', rt_response->>'secret');
+
+  return query select lives_ok(mint, 'a single-use secret can be redeemed once');
+  return query select throws_like(mint, 'invalid secret provided',
+    'a single-use secret cannot be redeemed twice');
+end;
+$$ language plpgsql;
+
 create function tests.test_generate_access_token_errors()
 returns setof text as $$
 declare

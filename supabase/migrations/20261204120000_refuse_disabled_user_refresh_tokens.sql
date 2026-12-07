@@ -17,8 +17,12 @@ declare
   access_token text;
 begin
 
+  -- Lock the row so two exchanges of the same token can't run at once.
+  -- The second waits for the first to finish, then sees the new hash.
+  -- This way a single-use secret works only once.
   select * into rt from refresh_tokens where
-    refresh_tokens.id = refresh_token_id;
+    refresh_tokens.id = refresh_token_id
+  for update;
 
   if not found then
     raise 'could not find refresh_token with the given `refresh_token_id`';
