@@ -92,6 +92,27 @@ fn token(server: &test_server::TestServer, user: uuid::Uuid) -> String {
     server.make_access_token(user, Some(email))
 }
 
+/// Like `token`, restricted to the `bundles` capability mask and `prefixes`.
+fn restricted_token(
+    server: &test_server::TestServer,
+    user: uuid::Uuid,
+    bundles: Option<&[&str]>,
+    prefixes: Option<&[&str]>,
+) -> String {
+    let email = match user {
+        ALICE => "alice@example.com",
+        BOB => "bob@example.test",
+        _ => panic!("no fixture seeds user {user}"),
+    };
+    let strings = |items: &[&str]| items.iter().map(|item| item.to_string()).collect();
+    server.make_restricted_access_token(
+        user,
+        Some(email),
+        bundles.map(strings),
+        prefixes.map(strings),
+    )
+}
+
 async fn insert_draft(
     pool: &sqlx::PgPool,
     id: models::Id,
@@ -539,6 +560,37 @@ async fn create_draft_needs_no_catalog_edit_grant(pool: sqlx::PgPool) {
             .await
             .unwrap();
     assert_eq!(stored, (BOB, "created through GraphQL".to_owned()));
+
+    // A restricted token must convey SpecEdit to create a draft, and
+    // CatalogRead to look one up, though neither is checked against grants.
+    let create = serde_json::json!({ "query": CREATE_DRAFT_MUTATION });
+    let lookup = serde_json::json!({
+        "query": DRAFT_QUERY,
+        "variables": { "id": created_id.to_string() }
+    });
+    let list = serde_json::json!({ "query": DRAFTS_QUERY });
+
+    let viewer = restricted_token(&server, BOB, Some(&["Viewer"]), Some(&["otherCo/"]));
+    let denied: serde_json::Value = server.graphql(&create, Some(&viewer)).await;
+    insta::assert_json_snapshot!("create_draft_as_restricted_viewer", denied);
+    let found: serde_json::Value = server.graphql(&lookup, Some(&viewer)).await;
+    assert_eq!(found["data"]["draft"]["detail"], "created through GraphQL");
+
+    let editor = restricted_token(&server, BOB, Some(&["Editor"]), Some(&["otherCo/"]));
+    let created: serde_json::Value = server.graphql(&create, Some(&editor)).await;
+    assert!(
+        created["data"]["createDraft"]["id"].is_string(),
+        "{created}"
+    );
+
+    let empty = restricted_token(&server, BOB, Some(&[]), None);
+    for query in [&lookup, &list] {
+        let denied: serde_json::Value = server.graphql(query, Some(&empty)).await;
+        assert_eq!(
+            error_message(&denied),
+            "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin"
+        );
+    }
 }
 
 #[sqlx::test(
@@ -548,7 +600,7 @@ async fn create_draft_needs_no_catalog_edit_grant(pool: sqlx::PgPool) {
         scripts("data_planes", "alice", "drafts")
     )
 )]
-async fn delete_draft_needs_only_ownership(pool: sqlx::PgPool) {
+async fn delete_draft_needs_ownership_and_covering_masks(pool: sqlx::PgPool) {
     let _guard = test_server::init();
 
     let bob_id = id(0x20);
@@ -578,7 +630,75 @@ async fn delete_draft_needs_only_ownership(pool: sqlx::PgPool) {
     );
     insta::assert_json_snapshot!("delete_foreign_draft", foreign);
 
-    // Discarding a draft is authorized by ownership alone, regardless of its
+    // A restricted token must convey SpecEdit, and its prefix mask must cover
+    // every staged name, though grants aren't consulted.
+    let restricted: serde_json::Value = server
+        .graphql(
+            &delete(bob_id),
+            Some(&restricted_token(
+                &server,
+                BOB,
+                Some(&["Editor"]),
+                Some(&["bobCo/"]),
+            )),
+        )
+        .await;
+    insta::assert_json_snapshot!("delete_draft_outside_prefix_mask", restricted);
+
+    // A mask doesn't reveal another user's draft: it's not found.
+    let foreign_masked: serde_json::Value = server
+        .graphql(
+            &delete(bob_id),
+            Some(&restricted_token(
+                &server,
+                ALICE,
+                Some(&["Editor"]),
+                Some(&["aliceCo/"]),
+            )),
+        )
+        .await;
+    assert_eq!(foreign_masked, missing);
+    let restricted: serde_json::Value = server
+        .graphql(
+            &delete(bob_id),
+            Some(&restricted_token(&server, BOB, Some(&["Viewer"]), None)),
+        )
+        .await;
+    assert_eq!(
+        error_message(&restricted),
+        "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation. Retry with one of: Editor, Admin"
+    );
+
+    // Refusals leave the draft and its specifications.
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM draft_specs WHERE draft_id = $1")
+        .bind(bob_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 2);
+
+    // A restricted token whose mask covers every staged name discards it.
+    let masked_id = id(0x21);
+    insert_draft(&pool, masked_id, BOB, "masked", created_at).await;
+    insert_spec(&pool, id(0x104), masked_id, "bobCo/view-only").await;
+    let masked_deleted: serde_json::Value = server
+        .graphql(
+            &delete(masked_id),
+            Some(&restricted_token(
+                &server,
+                BOB,
+                Some(&["Editor"]),
+                Some(&["bobCo/"]),
+            )),
+        )
+        .await;
+    assert_eq!(
+        masked_deleted["data"]["deleteDraft"],
+        masked_id.to_string(),
+        "{masked_deleted}"
+    );
+
+    // An unrestricted token's owner may discard a draft regardless of its
     // staged catalog names.
     let bob_deleted: serde_json::Value = server
         .graphql(&delete(bob_id), Some(&token(&server, BOB)))
@@ -1073,6 +1193,195 @@ async fn owner_can_stage_and_unstage_outside_grants(pool: sqlx::PgPool) {
         .await
         .unwrap();
     assert_eq!(remaining, 0);
+}
+
+#[sqlx::test(
+    migrations = "../../supabase/migrations",
+    fixtures(
+        path = "../../../../fixtures",
+        scripts("data_planes", "alice", "drafts")
+    )
+)]
+async fn restricted_tokens_are_limited_by_masks_alone(pool: sqlx::PgPool) {
+    let _guard = test_server::init();
+
+    let draft_id = id(0x90);
+    insert_draft(
+        &pool,
+        draft_id,
+        BOB,
+        "agent edits",
+        ts("2024-03-01T00:00:00Z"),
+    )
+    .await;
+
+    let server = start(&pool).await;
+    // Bob may only read bobCo/, and has no grants to aliceCo/ or otherCo/.
+    let masked = restricted_token(
+        &server,
+        BOB,
+        Some(&["Editor"]),
+        Some(&["aliceCo/data/", "otherCo/"]),
+    );
+    let stage = |names: &[&str]| {
+        let specs: Vec<_> = names
+            .iter()
+            .map(|name| serde_json::json!({ "catalogName": name, "catalogType": "collection", "model": {} }))
+            .collect();
+        serde_json::json!({
+            "query": STAGE_SPECS_MUTATION,
+            "variables": { "draftId": draft_id.to_string(), "specs": specs }
+        })
+    };
+    let unstage = |names: &[&str]| {
+        serde_json::json!({
+            "query": UNSTAGE_SPECS_MUTATION,
+            "variables": { "draftId": draft_id.to_string(), "catalogNames": names }
+        })
+    };
+    let read_specs = serde_json::json!({
+        "query": DRAFT_SPECS_QUERY,
+        "variables": { "id": draft_id.to_string() }
+    });
+    let read_errors = serde_json::json!({
+        "query": DRAFT_ERRORS_QUERY,
+        "variables": { "id": draft_id.to_string() }
+    });
+
+    // Names under its prefix mask may be staged without grants, and are
+    // checked when publishing.
+    let staged: serde_json::Value = server
+        .graphql(&stage(&["otherCo/new", "aliceCo/data/foo"]), Some(&masked))
+        .await;
+    assert_eq!(
+        staged["data"]["stageDraftSpecs"],
+        serde_json::json!(["aliceCo/data/foo", "otherCo/new"]),
+        "{staged}"
+    );
+    let denied: serde_json::Value = server.graphql(&stage(&["bobCo/new"]), Some(&masked)).await;
+    assert_eq!(
+        error_message(&denied),
+        "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'bobCo/new'. Retry with one of: Editor, Admin"
+    );
+
+    // Staged specifications may be read, but live-spec metadata requires
+    // CatalogRead through the owner's grants as well as the masks.
+    let read: serde_json::Value = server.graphql(&read_specs, Some(&masked)).await;
+    let nodes = read["data"]["draft"]["specs"]["edges"].as_array().unwrap();
+    assert_eq!(nodes.len(), 2, "{read}");
+    assert_eq!(nodes[0]["node"]["catalogName"], "aliceCo/data/foo");
+    assert_eq!(nodes[0]["node"]["model"], serde_json::json!({}));
+    assert_eq!(nodes[0]["node"]["lastPubId"], serde_json::Value::Null);
+    assert_eq!(nodes[0]["node"]["isUnchanged"], false);
+
+    // Errors may be read while every name the draft holds, and every name
+    // they're scoped to, is masked.
+    sqlx::query(
+        r#"
+        INSERT INTO draft_errors (draft_id, scope, detail) VALUES
+          ($1, 'flow://collection/otherCo/new', 'masked diagnostic'),
+          ($1, 'file:///tmp/catalog.yaml', 'global diagnostic')
+        "#,
+    )
+    .bind(draft_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let errors: serde_json::Value = server.graphql(&read_errors, Some(&masked)).await;
+    assert_eq!(
+        errors["data"]["draft"]["errors"].as_array().map(Vec::len),
+        Some(2),
+        "{errors}"
+    );
+
+    // An error scoped to a name outside the masks, as of a live specification
+    // which the build drew in, is refused, naming it.
+    sqlx::query(
+        "INSERT INTO draft_errors (draft_id, scope, detail) VALUES ($1, 'flow://materialization/bobCo/reads-new', 'outside diagnostic')",
+    )
+    .bind(draft_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let denied: serde_json::Value = server.graphql(&read_errors, Some(&masked)).await;
+    assert_eq!(
+        error_message(&denied),
+        "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'bobCo/reads-new'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin"
+    );
+    sqlx::query("DELETE FROM draft_errors WHERE draft_id = $1 AND scope LIKE '%bobCo/%'")
+        .bind(draft_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Once the draft holds a name outside the masks, as when its owner staged
+    // one directly, the token may no longer use the draft. Each use is
+    // refused, naming it, even of a page or names which the masks cover.
+    insert_spec(&pool, id(0x901), draft_id, "bobCo/outside").await;
+    let outside_read = "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'bobCo/outside'. Retry with one of: CatalogRead, Viewer, Writer, Editor, Admin";
+    let first_page: serde_json::Value = server
+        .graphql(
+            &serde_json::json!({
+                "query": DRAFT_SPECS_QUERY,
+                "variables": { "id": draft_id.to_string(), "first": 1 }
+            }),
+            Some(&masked),
+        )
+        .await;
+    assert_eq!(error_message(&first_page), outside_read);
+    let denied: serde_json::Value = server.graphql(&read_errors, Some(&masked)).await;
+    assert_eq!(error_message(&denied), outside_read);
+    let denied: serde_json::Value = server
+        .graphql(&unstage(&["otherCo/new"]), Some(&masked))
+        .await;
+    assert_eq!(
+        error_message(&denied),
+        "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'bobCo/outside'. Retry with one of: Editor, Admin"
+    );
+
+    // Its owner's unrestricted token still reads all of it.
+    let read: serde_json::Value = server
+        .graphql(&read_specs, Some(&token(&server, BOB)))
+        .await;
+    assert_eq!(read["data"]["draft"]["numSpecs"], 3, "{read}");
+
+    // Where the owner's grants also reach a name, live-spec metadata is read.
+    let alice_draft_id = id(0x91);
+    insert_draft(
+        &pool,
+        alice_draft_id,
+        ALICE,
+        "agent edits",
+        ts("2024-03-01T00:00:00Z"),
+    )
+    .await;
+    let alice_masked =
+        restricted_token(&server, ALICE, Some(&["Editor"]), Some(&["aliceCo/data/"]));
+    let staged: serde_json::Value = server
+        .graphql(
+            &serde_json::json!({
+                "query": STAGE_SPECS_MUTATION,
+                "variables": {
+                    "draftId": alice_draft_id.to_string(),
+                    "specs": [{ "catalogName": "aliceCo/data/foo", "catalogType": "collection", "model": {} }]
+                }
+            }),
+            Some(&alice_masked),
+        )
+        .await;
+    assert!(staged["data"]["stageDraftSpecs"].is_array(), "{staged}");
+    let read: serde_json::Value = server
+        .graphql(
+            &serde_json::json!({
+                "query": DRAFT_SPECS_QUERY,
+                "variables": { "id": alice_draft_id.to_string() }
+            }),
+            Some(&alice_masked),
+        )
+        .await;
+    let node = &read["data"]["draft"]["specs"]["edges"][0]["node"];
+    assert!(node["lastPubId"].is_string(), "{read}");
+    assert_eq!(node["isUnchanged"], true);
 }
 
 #[sqlx::test(

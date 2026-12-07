@@ -27,7 +27,7 @@ mod alert_types;
 mod alerts;
 mod authorization;
 mod authorized_prefixes;
-use authorization::verify_authorization;
+use authorization::{verify_authorization, verify_masks};
 pub(crate) mod billing;
 mod catalog_stats;
 mod data_planes;

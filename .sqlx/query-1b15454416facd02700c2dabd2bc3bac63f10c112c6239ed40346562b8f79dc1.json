@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            EXISTS (\n                SELECT 1 FROM drafts WHERE id = $1 AND user_id = $2\n            ) AS \"owned!\",\n            (\n                SELECT ds.catalog_name::text\n                FROM draft_specs ds\n                WHERE ds.draft_id = $1\n                  AND $3::text[] IS NOT NULL\n                  AND NOT ds.catalog_name::text ^@ ANY($3)\n                ORDER BY ds.catalog_name\n                LIMIT 1\n            ) AS \"blocked?\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owned!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "blocked?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "1b15454416facd02700c2dabd2bc3bac63f10c112c6239ed40346562b8f79dc1"
+}
