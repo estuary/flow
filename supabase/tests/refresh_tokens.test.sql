@@ -151,47 +151,73 @@ begin
 end;
 $$ language plpgsql;
 
--- A banned or deleted user's refresh tokens must not mint access tokens. Each
--- token is created after its user is disabled, so the trigger has nothing to
--- delete and these assertions exercise generate_access_token's own check.
+-- generate_access_token must refuse a disabled user's refresh token. Banning
+-- a user normally deletes their tokens (on_user_disabled), so each ban here
+-- skips triggers to leave the token in place.
 create function tests.test_generate_access_token_refuses_disabled_users()
 returns setof text as $$
 declare
   alice_id uuid := '11111111-1111-1111-1111-111111111111';
   rt_response jsonb;
+  mint text;
 begin
   delete from refresh_tokens;
 
+  perform set_authenticated_context(alice_id);
+  select create_refresh_token(true, '365 days', 'test') into rt_response;
+  mint := 'select generate_access_token(''' || (rt_response->>'id') || ''', '''
+    || (rt_response->>'secret') || ''')';
+
   set role postgres;
+  set local session_replication_role = replica;
   update auth.users set banned_until = now() + interval '1 day' where id = alice_id;
-  perform set_authenticated_context(alice_id);
-  select create_refresh_token(true, '365 days', 'banned') into rt_response;
+  set local session_replication_role = origin;
+  return query select throws_like(mint, 'invalid secret provided',
+    'a banned user cannot mint an access token');
 
-  prepare banned_mint as select generate_access_token($1, $2);
-  return query select throws_like(
-    'EXECUTE banned_mint(''' || (rt_response->>'id') || ''', ''' || (rt_response->>'secret') || ''')',
-    'invalid secret provided',
-    'a banned user cannot mint an access token'
-  );
-
-  set role postgres;
   update auth.users set banned_until = now() - interval '1 second' where id = alice_id;
-  perform set_authenticated_context(alice_id);
-  return query select ok(
-    generate_access_token((rt_response->>'id')::flowid, rt_response->>'secret')::jsonb ? 'access_token',
-    'a user whose ban has lapsed can mint again'
+  return query select lives_ok(mint, 'a user whose ban has lapsed can mint again');
+
+  set local session_replication_role = replica;
+  update auth.users set deleted_at = now() where id = alice_id;
+  set local session_replication_role = origin;
+  return query select throws_like(mint, 'invalid secret provided',
+    'a deleted user cannot mint an access token');
+end;
+$$ language plpgsql;
+
+create function tests.test_disabled_user_cannot_create_refresh_token()
+returns setof text as $$
+declare
+  bob_id uuid := '22222222-2222-2222-2222-222222222222';
+  carol_id uuid := '33333333-3333-3333-3333-333333333333';
+  dave_id uuid := '44444444-4444-4444-4444-444444444444';
+begin
+  -- Bob is banned, Carol's ban has lapsed, and Dave is deleted.
+  set role postgres;
+  update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
+  update auth.users set banned_until = now() - interval '1 second' where id = carol_id;
+  update auth.users set deleted_at = now() where id = dave_id;
+
+  perform set_authenticated_context(bob_id);
+  return query select throws_like(
+    $i$ select create_refresh_token(true, '365 days', 'banned') $i$,
+    'cannot create a refresh token for a banned or deleted user',
+    'a banned user cannot create a refresh token'
   );
 
-  set role postgres;
-  update auth.users set deleted_at = now() where id = alice_id;
-  perform set_authenticated_context(alice_id);
-  select create_refresh_token(true, '365 days', 'deleted') into rt_response;
-  return query select throws_like(
-    'EXECUTE banned_mint(''' || (rt_response->>'id') || ''', ''' || (rt_response->>'secret') || ''')',
-    'invalid secret provided',
-    'a deleted user cannot mint an access token'
+  perform set_authenticated_context(carol_id);
+  return query select lives_ok(
+    $i$ select create_refresh_token(true, '365 days', 'lapsed') $i$,
+    'a user whose ban has lapsed can create a refresh token'
   );
-  deallocate banned_mint;
+
+  perform set_authenticated_context(dave_id);
+  return query select throws_like(
+    $i$ select create_refresh_token(true, '365 days', 'deleted') $i$,
+    'cannot create a refresh token for a banned or deleted user',
+    'a deleted user cannot create a refresh token'
+  );
 end;
 $$ language plpgsql;
 
