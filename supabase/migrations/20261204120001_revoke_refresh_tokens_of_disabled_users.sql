@@ -1,26 +1,32 @@
--- A banned or deleted user holds no refresh tokens. Banning or deleting a user
--- deletes their tokens, and no new token can be created for or by them.
+-- A banned or deleted user holds no usable refresh tokens. Banning or deleting
+-- a user revokes their tokens, and no new token can be created for or by them.
 -- generate_access_token refuses a disabled user's tokens only while the ban
--- lasts. Holding none keeps the user without tokens after an unban or a lapsed
--- `banned_until`.
+-- lasts. Revocation lasts, so the tokens stay unusable after an unban or a
+-- lapsed `banned_until`.
 --
 -- The tokens a user created for another account (`created_by`, as for a
--- service-account key) are deleted too. The other account isn't banned, so
+-- service-account key) are revoked too. The other account isn't banned, so
 -- nothing else would stop the disabled user from using a key they created.
 
 begin;
 
+-- Tokens are revoked as revokeApiKey and revokeRefreshToken do. A zero
+-- `valid_for` fails generate_access_token's expiry check, and the row stays
+-- for audit, with `updated_at` and `uses` unchanged.
+--
 -- GoTrue may list every column when it saves a user, so `update of` alone
--- would fire on unrelated saves. The WHEN clause limits the delete to banned
--- or deleted users.
-create function internal.delete_refresh_tokens_of_disabled_user()
+-- would fire on unrelated saves. The WHEN clause limits the revocation to
+-- banned or deleted users.
+create function internal.revoke_refresh_tokens_of_disabled_user()
 returns trigger
 language plpgsql
 security definer
 set search_path to ''
 as $$
 begin
-  delete from public.refresh_tokens where user_id = new.id or created_by = new.id;
+  update public.refresh_tokens set valid_for = interval '0'
+    where (user_id = new.id or created_by = new.id)
+      and valid_for <> interval '0';
   return null;
 end;
 $$;
@@ -29,7 +35,7 @@ create trigger on_user_disabled
   after update of banned_until, deleted_at on auth.users
   for each row
   when (new.banned_until > now() or new.deleted_at is not null)
-  execute function internal.delete_refresh_tokens_of_disabled_user();
+  execute function internal.revoke_refresh_tokens_of_disabled_user();
 
 -- A disabled user may still hold an unexpired access token, and every creation
 -- path (the create_refresh_token RPC, GraphQL, OAuth, service-account keys)

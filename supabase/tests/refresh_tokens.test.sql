@@ -174,8 +174,8 @@ end;
 $$ language plpgsql;
 
 -- generate_access_token must refuse a disabled user's refresh token. Banning
--- a user normally deletes their tokens (on_user_disabled), so each ban here
--- skips triggers to leave the token in place.
+-- a user normally revokes their tokens (on_user_disabled), so each ban here
+-- skips triggers to leave the token valid.
 create function tests.test_generate_access_token_refuses_disabled_users()
 returns setof text as $$
 declare
@@ -219,8 +219,7 @@ begin
   delete from refresh_tokens;
 
   -- Alice stands in for an active service account, and Bob authored its key.
-  -- Skipping triggers keeps the key across Bob's ban, as when it's inserted
-  -- concurrently with the ban.
+  -- Skipping triggers keeps the key valid across Bob's ban.
   set role postgres;
   set local session_replication_role = replica;
   insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash)
@@ -296,44 +295,55 @@ begin
 end;
 $$ language plpgsql;
 
-create function tests.test_disabling_user_deletes_refresh_tokens()
+create function tests.test_disabling_user_revokes_refresh_tokens()
 returns setof text as $$
 declare
   alice_id uuid := '11111111-1111-1111-1111-111111111111';
   bob_id uuid := '22222222-2222-2222-2222-222222222222';
   carol_id uuid := '33333333-3333-3333-3333-333333333333';
+  bob_response jsonb;
+  bob_mint text;
 begin
   delete from refresh_tokens;
 
   perform set_authenticated_context(alice_id);
   perform create_refresh_token(true, '1 day', 'alice');
   perform set_authenticated_context(bob_id);
-  perform create_refresh_token(true, '1 day', 'bob');
+  select create_refresh_token(true, '1 day', 'bob') into bob_response;
   perform set_authenticated_context(carol_id);
   perform create_refresh_token(true, '1 day', 'carol');
+  bob_mint := format('select generate_access_token(%L, %L)',
+    bob_response->>'id', bob_response->>'secret');
 
   set role postgres;
   update auth.users set email = email where id = alice_id;
   update auth.users set banned_until = now() - interval '1 day' where id = alice_id;
   return query select results_eq(
-    $i$ select count(*)::int from refresh_tokens where user_id = '11111111-1111-1111-1111-111111111111' $i$,
-    $i$ values (1) $i$,
-    'an unrelated update or a past banned_until keeps refresh tokens'
+    $i$ select detail, valid_for = interval '0' from refresh_tokens order by detail $i$,
+    $i$ values ('alice', false), ('bob', false), ('carol', false) $i$,
+    'an unrelated update or a past banned_until keeps refresh tokens valid'
   );
 
   update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
   update auth.users set deleted_at = now() where id = carol_id;
   return query select results_eq(
-    $i$ select detail from refresh_tokens order by detail $i$,
-    $i$ values ('alice') $i$,
-    'banning or deleting a user deletes only their refresh tokens'
+    $i$ select detail, valid_for = interval '0' from refresh_tokens order by detail $i$,
+    $i$ values ('alice', false), ('bob', true), ('carol', true) $i$,
+    'banning or deleting a user revokes only their refresh tokens, and keeps the rows'
   );
+
+  -- A zero valid_for fails the expiry check once now() passes updated_at.
+  -- In this single transaction it never does, so backdate the token.
+  update refresh_tokens set updated_at = now() - interval '1 minute' where detail = 'bob';
+  update auth.users set banned_until = null where id = bob_id;
+  return query select throws_like(bob_mint, 'refresh_token has expired.',
+    'a revoked token stays unusable after the ban is lifted');
 end;
 $$ language plpgsql;
 
 -- A service-account key is owned by the service account and records its
--- author in `created_by`. Disabling the author deletes the key.
-create function tests.test_disabling_user_deletes_service_account_keys_they_created()
+-- author in `created_by`. Disabling the author revokes the key.
+create function tests.test_disabling_user_revokes_service_account_keys_they_created()
 returns setof text as $$
 declare
   alice_id uuid := '11111111-1111-1111-1111-111111111111';
@@ -344,24 +354,26 @@ begin
 
   -- Alice stands in for the service account. She also holds her own token.
   set role postgres;
-  insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash, detail) values
-    (alice_id, null, true, '1 day', 'x', 'alice'),
-    (alice_id, bob_id, true, '1 day', 'x', 'key-by-bob'),
-    (alice_id, carol_id, true, '1 day', 'x', 'key-by-carol');
+  -- The keys were last used a day ago, which revocation must preserve.
+  insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash, detail, uses, updated_at) values
+    (alice_id, null, true, '1 day', 'x', 'alice', 0, now()),
+    (alice_id, bob_id, true, '7 days', 'x', 'key-by-bob', 3, now() - interval '1 day'),
+    (alice_id, carol_id, true, '7 days', 'x', 'key-by-carol', 3, now() - interval '1 day');
 
   update auth.users set banned_until = now() - interval '1 day' where id = bob_id;
   return query select results_eq(
-    $i$ select detail from refresh_tokens order by detail $i$,
-    $i$ values ('alice'), ('key-by-bob'), ('key-by-carol') $i$,
-    'a past banned_until keeps the keys a user created'
+    $i$ select detail, valid_for = interval '0' from refresh_tokens order by detail $i$,
+    $i$ values ('alice', false), ('key-by-bob', false), ('key-by-carol', false) $i$,
+    'a past banned_until keeps the keys a user created valid'
   );
 
   update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
   update auth.users set deleted_at = now() where id = carol_id;
   return query select results_eq(
-    $i$ select detail from refresh_tokens order by detail $i$,
-    $i$ values ('alice') $i$,
-    'banning or deleting a user deletes the keys they created'
+    $i$ select detail, valid_for = interval '0', uses, updated_at = now() - interval '1 day'
+        from refresh_tokens order by detail $i$,
+    $i$ values ('alice', false, 0, false), ('key-by-bob', true, 3, true), ('key-by-carol', true, 3, true) $i$,
+    'banning or deleting a user revokes the keys they created, keeping their usage'
   );
 end;
 $$ language plpgsql;
