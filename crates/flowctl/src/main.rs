@@ -23,7 +23,9 @@ fn main() -> Result<(), anyhow::Error> {
         .with_default_directive(LevelFilter::WARN.into()) // Otherwise it's ERROR.
         .from_env_lossy();
 
-    let fmt_layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
+    let fmt_layer = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
 
     tracing_subscriber::registry()
         .with(fmt_layer.with_filter(service_kit::trace::layer_filter(

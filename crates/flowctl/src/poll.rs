@@ -37,7 +37,8 @@ pub async fn stream_logs(
             stream,
         } in logs
         {
-            println!("{logged_at} {stream}> {log_line}");
+            // Logs carry color codes, which anstream strips if needed.
+            anstream::println!("{logged_at} {stream}> {log_line}");
         }
     }
 }

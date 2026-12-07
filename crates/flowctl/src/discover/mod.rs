@@ -112,7 +112,7 @@ async fn do_discover(ctx: &mut crate::CliContext, args: &Discover) -> anyhow::Re
         let status = poll::poll_job(
             |after| poll_discover(ctx, discover_id, after),
             std::time::Duration::from_secs(1),
-            |line| println!("{line}"),
+            |line| anstream::println!("{line}"),
         )
         .await?;
 

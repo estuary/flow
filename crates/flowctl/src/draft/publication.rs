@@ -45,7 +45,7 @@ pub async fn publish(
     let (status, errors) = poll::poll_job(
         |after| poll_publication(ctx, id, after),
         std::time::Duration::from_secs(1),
-        |line| println!("{line}"),
+        |line| anstream::println!("{line}"),
     )
     .await?;
 

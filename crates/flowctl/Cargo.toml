@@ -45,6 +45,7 @@ tables = { path = "../tables", features = ["persist"] }
 tokens = { path = "../tokens" }
 validation = { path = "../validation" }
 
+anstream = { workspace = true }
 anyhow = { workspace = true }
 axum = { workspace = true }
 bytes = { workspace = true }
