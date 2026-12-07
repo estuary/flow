@@ -103,8 +103,8 @@ pub fn container(command: &str, container: &Container) -> Vec<String> {
         format!("--cpus={cpus}"),
         format!("--mount=type=volume,source={name},destination=/rootfs,readonly"),
         format!("--mount=type=bind,source={mount},target={mount},readonly"),
-        format!("--mount=type=bind,source={state}/sock,target=/sock"),
-        format!("--mount=type=bind,source={state}/scratch,target=/scratch-backing"),
+        format!("--mount=type=bind,source={state}/sock,target=/sock,relabel=private"),
+        format!("--mount=type=bind,source={state}/scratch,target=/scratch-backing,relabel=private"),
     ]);
     if let Some(PersistentDisk { host_dir }) = persistent_disk {
         args.push(format!(
