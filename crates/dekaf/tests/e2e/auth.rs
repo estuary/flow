@@ -81,3 +81,110 @@ async fn test_auth_failures_are_indistinguishable() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+const TWO_TASKS_FIXTURE: &str = include_str!("fixtures/two_tasks.flow.yaml");
+
+/// Two collections with identical schemas get different schema IDs,
+/// and each task can fetch its own.
+#[tokio::test]
+async fn test_schema_ids_are_issued_per_collection() -> anyhow::Result<()> {
+    super::init_tracing();
+
+    let env = DekafTestEnv::setup("schema_ids", TWO_TASKS_FIXTURE).await?;
+    let info = env.connection_info().await?;
+    let http = reqwest::Client::new();
+
+    // Dekaf can't serve a collection's schemas before its first document.
+    env.inject_documents("data_a", vec![serde_json::json!({"id": "1", "value": "a"})])
+        .await?;
+    env.inject_documents("data_b", vec![serde_json::json!({"id": "1", "value": "b"})])
+        .await?;
+
+    let task_a = format!("{}/dekaf_a", env.namespace);
+    let task_b = format!("{}/dekaf_b", env.namespace);
+    let login_a = (task_a.as_str(), "test-token-a");
+    let login_b = (task_b.as_str(), "test-token-b");
+
+    let (key_id_a, key_a) = latest_schema(&http, &info.registry, login_a, "topic_a-key").await?;
+    let (value_id_a, value_a) =
+        latest_schema(&http, &info.registry, login_a, "topic_a-value").await?;
+    let (key_id_b, key_b) = latest_schema(&http, &info.registry, login_b, "topic_b-key").await?;
+    let (value_id_b, value_b) =
+        latest_schema(&http, &info.registry, login_b, "topic_b-value").await?;
+
+    assert_eq!(key_a, key_b, "identical collections have identical schemas");
+    assert_eq!(
+        value_a, value_b,
+        "identical collections have identical schemas"
+    );
+    assert_ne!(key_id_a, key_id_b, "each collection has its own key ID");
+    assert_ne!(
+        value_id_a, value_id_b,
+        "each collection has its own value ID"
+    );
+
+    for (login, id, schema) in [
+        (login_a, key_id_a, &key_a),
+        (login_a, value_id_a, &value_a),
+        (login_b, key_id_b, &key_b),
+        (login_b, value_id_b, &value_b),
+    ] {
+        let (status, body) =
+            registry_get(&http, &info.registry, login, &format!("/schemas/ids/{id}")).await?;
+        assert!(status.is_success(), "fetching schema {id}: {status} {body}");
+
+        let body: SchemaBody = serde_json::from_str(&body)?;
+        let fetched: serde_json::Value = serde_json::from_str(&body.schema)?;
+        assert_eq!(&fetched, schema, "schema {id} is the one it was issued for");
+    }
+
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct SchemaBody {
+    // Missing from `/schemas/ids/{id}` responses.
+    #[serde(default)]
+    id: u32,
+    schema: String,
+}
+
+async fn registry_get(
+    http: &reqwest::Client,
+    registry: &str,
+    (task, token): (&str, &str),
+    path: &str,
+) -> anyhow::Result<(reqwest::StatusCode, String)> {
+    let response = http
+        .get(format!("{registry}{path}"))
+        .basic_auth(task, Some(token))
+        .send()
+        .await?;
+
+    Ok((response.status(), response.text().await?))
+}
+
+/// Retries, because Dekaf takes a few seconds to notice a new document.
+async fn latest_schema(
+    http: &reqwest::Client,
+    registry: &str,
+    login: (&str, &str),
+    subject: &str,
+) -> anyhow::Result<(u32, serde_json::Value)> {
+    let path = format!("/subjects/{subject}/versions/latest");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+
+    loop {
+        let (status, body) = registry_get(http, registry, login, &path).await?;
+
+        if status.is_success() {
+            let body: SchemaBody = serde_json::from_str(&body)?;
+            return Ok((body.id, serde_json::from_str(&body.schema)?));
+        }
+        anyhow::ensure!(
+            std::time::Instant::now() < deadline,
+            "{subject} is still unresolved: {status} {body}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
