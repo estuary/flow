@@ -1,6 +1,6 @@
 use anyhow::Context;
 use futures::StreamExt;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 // SnapshotData encapsulates all data required to construct a Snapshot.
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -15,6 +15,10 @@ pub struct SnapshotData {
     pub role_grants: Vec<RoleGrantRow>,
     // Platform user grants, as stored.
     pub user_grants: Vec<UserGrantRow>,
+    // Users who are currently banned.
+    pub banned_users: Vec<BannedUser>,
+    // Users who are deleted.
+    pub deleted_users: Vec<uuid::Uuid>,
     pub storage_mapping_data_planes: BTreeMap<models::Prefix, Result<Vec<String>, String>>,
     // Platform tasks.
     pub tasks: Vec<SnapshotTask>,
@@ -53,6 +57,13 @@ fn grant_capability_bits(
         .fold(legacy_tier.bits(), |bits, bundle| bits | bundle.bits())
 }
 
+// BannedUser is a user whose tokens must be refused until `banned_until`.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct BannedUser {
+    pub user_id: uuid::Uuid,
+    pub banned_until: tokens::DateTime,
+}
+
 // Snapshot is a point-in-time view of control-plane state
 // that influences authorization decisions.
 pub struct Snapshot {
@@ -74,6 +85,10 @@ pub struct Snapshot {
     pub role_grants: tables::RoleGrants,
     // Platform user grants.
     pub user_grants: tables::UserGrants,
+    // Banned users, and the time each ban ends.
+    banned_users: HashMap<uuid::Uuid, tokens::DateTime>,
+    // Deleted users.
+    deleted_users: HashSet<uuid::Uuid>,
     // Invalid data plane lists stay with their mapping so they don't block refresh.
     storage_mapping_data_planes: BTreeMap<models::Prefix, Result<Vec<String>, String>>,
     // Platform tasks, indexed on `shard_template_id`.
@@ -252,6 +267,17 @@ impl Snapshot {
         )
     }
 
+    /// Returns whether `user_id` is banned or deleted as of `now`.
+    pub fn is_user_disabled(&self, user_id: uuid::Uuid, now: tokens::DateTime) -> bool {
+        let is_deleted = self.deleted_users.contains(&user_id);
+        let is_banned = self
+            .banned_users
+            .get(&user_id)
+            .is_some_and(|until| *until > now);
+
+        is_deleted || is_banned
+    }
+
     /// Requests an early background refresh of this Snapshot by cancelling
     /// its `revoke` token. Call this upon denying an authorization: the
     /// needed grant may have been created after this Snapshot was taken,
@@ -272,6 +298,8 @@ impl Snapshot {
             migrations: Vec::new(),
             role_grants: tables::RoleGrants::default(),
             user_grants: tables::UserGrants::default(),
+            banned_users: HashMap::new(),
+            deleted_users: HashSet::new(),
             storage_mapping_data_planes: BTreeMap::new(),
             tasks: Vec::new(),
             tasks_idx_name: Vec::new(),
@@ -287,6 +315,8 @@ impl Snapshot {
             mut migrations,
             role_grants,
             user_grants,
+            banned_users,
+            deleted_users,
             storage_mapping_data_planes,
             mut tasks,
         } = data;
@@ -303,6 +333,12 @@ impl Snapshot {
                 object_role: row.object_role,
                 capability_bits: grant_capability_bits(row.legacy_tier, &row.bundles),
             }));
+
+        let banned_users = banned_users
+            .into_iter()
+            .map(|user| (user.user_id, user.banned_until))
+            .collect();
+        let deleted_users = deleted_users.into_iter().collect();
 
         migrations.sort_by(|l, r| l.catalog_name_or_prefix.cmp(&r.catalog_name_or_prefix));
 
@@ -352,6 +388,8 @@ impl Snapshot {
             migrations,
             role_grants,
             user_grants,
+            banned_users,
+            deleted_users,
             storage_mapping_data_planes,
             tasks,
             tasks_idx_name,
@@ -736,6 +774,33 @@ pub async fn try_fetch(
     .await
     .context("failed to fetch user_grants")?;
 
+    // chrono can't represent a `banned_until` of 'infinity', and one bad row
+    // would fail the whole fetch, so clamp to a far-future time.
+    let banned_users = sqlx::query_as!(
+        BannedUser,
+        r#"
+        SELECT
+            u.id AS "user_id: uuid::Uuid",
+            LEAST(u.banned_until, '9999-12-31'::timestamptz) AS "banned_until!"
+        FROM auth.users u
+        WHERE u.banned_until > now()
+        "#,
+    )
+    .fetch_all(pg_pool)
+    .await
+    .context("failed to fetch banned users")?;
+
+    let deleted_users = sqlx::query_scalar!(
+        r#"
+        SELECT u.id AS "user_id: uuid::Uuid"
+        FROM auth.users u
+        WHERE u.deleted_at IS NOT NULL
+        "#,
+    )
+    .fetch_all(pg_pool)
+    .await
+    .context("failed to fetch deleted users")?;
+
     let storage_mapping_data_planes = sqlx::query!(
         r#"
         SELECT catalog_prefix AS "catalog_prefix: models::Prefix",
@@ -780,6 +845,8 @@ pub async fn try_fetch(
         migrations = migrations.len(),
         role_grants = role_grants.len(),
         user_grants = user_grants.len(),
+        banned_users = banned_users.len(),
+        deleted_users = deleted_users.len(),
         storage_mappings = storage_mapping_data_planes.len(),
         tasks = tasks.len(),
         "fetched authorization snapshot",
@@ -871,6 +938,8 @@ pub async fn try_fetch(
         migrations,
         role_grants,
         user_grants,
+        banned_users,
+        deleted_users,
         storage_mapping_data_planes,
         tasks,
     })
