@@ -37,9 +37,8 @@ begin
   end if;
 
   -- A service-account key is owned by the service account and records its
-  -- author in `created_by`. Disabling the author deletes the key, but a key
-  -- inserted concurrently with the ban can survive that delete. Checking the
-  -- author here refuses such a key anyway.
+  -- author in `created_by`. Disabling the author deletes the key. This check
+  -- refuses the key anyway, should it escape that delete.
   if exists (
     select 1 from auth.users u
     where u.id in (rt.user_id, rt.created_by)

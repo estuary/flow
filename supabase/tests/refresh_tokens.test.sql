@@ -81,6 +81,9 @@ begin
 end;
 $$ language plpgsql;
 
+-- This redeems the secret twice in sequence. pgTAP runs in one session, so it
+-- can't cover two concurrent redemptions, which the row lock in
+-- generate_access_token prevents.
 create function tests.test_single_use_secret_cannot_be_redeemed_twice()
 returns setof text as $$
 declare

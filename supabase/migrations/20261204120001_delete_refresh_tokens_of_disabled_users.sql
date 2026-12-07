@@ -43,6 +43,14 @@ security definer
 set search_path to ''
 as $$
 begin
+  -- Lock the owner's and author's rows until this insert commits
+  -- so a concurrent ban waits for the insert to commit. This prevents
+  -- a race between the token insert and the ban check, which happens in
+  -- separate transactions.
+  perform 1 from auth.users u
+    where u.id in (new.user_id, new.created_by)
+    for share;
+
   if exists (
     select 1 from auth.users u
     where u.id in (new.user_id, new.created_by)
