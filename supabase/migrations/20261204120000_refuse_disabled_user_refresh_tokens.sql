@@ -32,13 +32,17 @@ begin
     raise 'invalid secret provided';
   end if;
 
+  -- A zero valid_for marks a revoked token.
+  if rt.valid_for = interval '0' then
+    raise 'refresh_token has been revoked';
+  end if;
+
   if (rt.updated_at + rt.valid_for) < now() then
     raise 'refresh_token has expired.';
   end if;
 
-  -- A service-account key is owned by the service account and records its
-  -- author in `created_by`. Disabling the author deletes the key. This check
-  -- refuses the key anyway, should it escape that delete.
+  -- Backstop for a disabled user's token that escaped or undid revocation
+  -- (on_user_disabled). Checks the author too, for service-account keys.
   if exists (
     select 1 from auth.users u
     where u.id in (rt.user_id, rt.created_by)

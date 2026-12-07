@@ -139,6 +139,14 @@ begin
   prepare expired as select generate_access_token($1, $2);
   return query select throws_like('EXECUTE expired(''' || rt.id || ''', ''' || (rt_response->>'secret') || ''')', 'refresh_token has expired.');
 
+  -- Revoked, as revokeApiKey and revokeRefreshToken do. The token was last
+  -- updated at now(), so the expiry check alone would let it through.
+  set role postgres;
+  update refresh_tokens set updated_at = now(), valid_for = interval '0';
+
+  perform set_authenticated_context('11111111-1111-1111-1111-111111111111');
+  return query select throws_like('EXECUTE expired(''' || rt.id || ''', ''' || (rt_response->>'secret') || ''')', 'refresh_token has been revoked');
+
 end;
 $$ language plpgsql;
 
@@ -332,11 +340,8 @@ begin
     'banning or deleting a user revokes only their refresh tokens, and keeps the rows'
   );
 
-  -- A zero valid_for fails the expiry check once now() passes updated_at.
-  -- In this single transaction it never does, so backdate the token.
-  update refresh_tokens set updated_at = now() - interval '1 minute' where detail = 'bob';
   update auth.users set banned_until = null where id = bob_id;
-  return query select throws_like(bob_mint, 'refresh_token has expired.',
+  return query select throws_like(bob_mint, 'refresh_token has been revoked',
     'a revoked token stays unusable after the ban is lifted');
 end;
 $$ language plpgsql;
