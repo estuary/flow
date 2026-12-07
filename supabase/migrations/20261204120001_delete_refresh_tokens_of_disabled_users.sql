@@ -1,8 +1,12 @@
 -- A banned or deleted user holds no refresh tokens. Banning or deleting a user
--- deletes their tokens, and no new token can be created for them.
+-- deletes their tokens, and no new token can be created for or by them.
 -- generate_access_token refuses a disabled user's tokens only while the ban
 -- lasts. Holding none keeps the user without tokens after an unban or a lapsed
 -- `banned_until`.
+--
+-- The tokens a user created for another account (`created_by`, as for a
+-- service-account key) are deleted too. The other account isn't banned, so
+-- nothing else would stop the disabled user from using a key they created.
 
 begin;
 
@@ -16,7 +20,7 @@ security definer
 set search_path to ''
 as $$
 begin
-  delete from public.refresh_tokens where user_id = new.id;
+  delete from public.refresh_tokens where user_id = new.id or created_by = new.id;
   return null;
 end;
 $$;
@@ -30,7 +34,8 @@ create trigger on_user_disabled
 -- A disabled user may still hold an unexpired access token, and every creation
 -- path (the create_refresh_token RPC, GraphQL, OAuth, service-account keys)
 -- inserts into public.refresh_tokens. Without this guard, a token created
--- during a ban would survive it.
+-- during a ban would survive it. A service-account key is owned by the service
+-- account and records its author in `created_by`, so both are checked.
 create function internal.refuse_refresh_token_of_disabled_user()
 returns trigger
 language plpgsql
@@ -40,10 +45,10 @@ as $$
 begin
   if exists (
     select 1 from auth.users u
-    where u.id = new.user_id
+    where u.id in (new.user_id, new.created_by)
       and (u.deleted_at is not null or u.banned_until > now())
   ) then
-    raise 'cannot create a refresh token for a banned or deleted user';
+    raise 'cannot create a refresh token for or by a banned or deleted user';
   end if;
   return new;
 end;

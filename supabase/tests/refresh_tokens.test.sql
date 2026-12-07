@@ -186,9 +186,47 @@ begin
 end;
 $$ language plpgsql;
 
+create function tests.test_generate_access_token_refuses_keys_of_disabled_authors()
+returns setof text as $$
+declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
+  bob_id uuid := '22222222-2222-2222-2222-222222222222';
+  key_id flowid;
+  mint text;
+begin
+  delete from refresh_tokens;
+
+  -- Alice stands in for an active service account, and Bob authored its key.
+  -- Skipping triggers keeps the key across Bob's ban, as when it's inserted
+  -- concurrently with the ban.
+  set role postgres;
+  set local session_replication_role = replica;
+  insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash)
+    values (alice_id, bob_id, true, '1 day', crypt('secret', gen_salt('bf')))
+    returning id into key_id;
+  update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
+  set local session_replication_role = origin;
+
+  mint := format('select generate_access_token(%L, %L)', key_id, 'secret');
+  return query select throws_like(mint, 'invalid secret provided',
+    'a key authored by a banned user cannot mint an access token');
+
+  update auth.users set banned_until = now() - interval '1 second' where id = bob_id;
+  return query select lives_ok(mint,
+    'a key whose author''s ban has lapsed can mint again');
+
+  set local session_replication_role = replica;
+  update auth.users set deleted_at = now() where id = bob_id;
+  set local session_replication_role = origin;
+  return query select throws_like(mint, 'invalid secret provided',
+    'a key authored by a deleted user cannot mint an access token');
+end;
+$$ language plpgsql;
+
 create function tests.test_disabled_user_cannot_create_refresh_token()
 returns setof text as $$
 declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
   bob_id uuid := '22222222-2222-2222-2222-222222222222';
   carol_id uuid := '33333333-3333-3333-3333-333333333333';
   dave_id uuid := '44444444-4444-4444-4444-444444444444';
@@ -202,7 +240,7 @@ begin
   perform set_authenticated_context(bob_id);
   return query select throws_like(
     $i$ select create_refresh_token(true, '365 days', 'banned') $i$,
-    'cannot create a refresh token for a banned or deleted user',
+    'cannot create a refresh token for or by a banned or deleted user',
     'a banned user cannot create a refresh token'
   );
 
@@ -215,8 +253,23 @@ begin
   perform set_authenticated_context(dave_id);
   return query select throws_like(
     $i$ select create_refresh_token(true, '365 days', 'deleted') $i$,
-    'cannot create a refresh token for a banned or deleted user',
+    'cannot create a refresh token for or by a banned or deleted user',
     'a deleted user cannot create a refresh token'
+  );
+
+  -- A service-account key is owned by the service account and authored by an
+  -- admin (`created_by`). Alice stands in for an active service account.
+  set role postgres;
+  return query select throws_like(
+    format($i$ insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash)
+      values (%L, %L, true, '1 day', 'x') $i$, alice_id, bob_id),
+    'cannot create a refresh token for or by a banned or deleted user',
+    'a banned user cannot create a refresh token for another account'
+  );
+  return query select lives_ok(
+    format($i$ insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash)
+      values (%L, %L, true, '1 day', 'x') $i$, alice_id, carol_id),
+    'a user whose ban has lapsed can create a refresh token for another account'
   );
 end;
 $$ language plpgsql;
@@ -252,6 +305,41 @@ begin
     $i$ select detail from refresh_tokens order by detail $i$,
     $i$ values ('alice') $i$,
     'banning or deleting a user deletes only their refresh tokens'
+  );
+end;
+$$ language plpgsql;
+
+-- A service-account key is owned by the service account and records its
+-- author in `created_by`. Disabling the author deletes the key.
+create function tests.test_disabling_user_deletes_service_account_keys_they_created()
+returns setof text as $$
+declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
+  bob_id uuid := '22222222-2222-2222-2222-222222222222';
+  carol_id uuid := '33333333-3333-3333-3333-333333333333';
+begin
+  delete from refresh_tokens;
+
+  -- Alice stands in for the service account. She also holds her own token.
+  set role postgres;
+  insert into refresh_tokens (user_id, created_by, multi_use, valid_for, hash, detail) values
+    (alice_id, null, true, '1 day', 'x', 'alice'),
+    (alice_id, bob_id, true, '1 day', 'x', 'key-by-bob'),
+    (alice_id, carol_id, true, '1 day', 'x', 'key-by-carol');
+
+  update auth.users set banned_until = now() - interval '1 day' where id = bob_id;
+  return query select results_eq(
+    $i$ select detail from refresh_tokens order by detail $i$,
+    $i$ values ('alice'), ('key-by-bob'), ('key-by-carol') $i$,
+    'a past banned_until keeps the keys a user created'
+  );
+
+  update auth.users set banned_until = now() + interval '1 day' where id = bob_id;
+  update auth.users set deleted_at = now() where id = carol_id;
+  return query select results_eq(
+    $i$ select detail from refresh_tokens order by detail $i$,
+    $i$ values ('alice') $i$,
+    'banning or deleting a user deletes the keys they created'
   );
 end;
 $$ language plpgsql;

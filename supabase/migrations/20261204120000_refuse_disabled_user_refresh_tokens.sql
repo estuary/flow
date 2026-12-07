@@ -5,9 +5,9 @@
 
 begin;
 
--- generate_access_token refuses a token whose user is banned or deleted. It
--- raises the same message as a bad secret, so the response doesn't reveal
--- account status.
+-- generate_access_token refuses a token whose owner or author is banned or
+-- deleted. It raises the same message as a bad secret, so the response doesn't
+-- reveal account status.
 create or replace function public.generate_access_token(refresh_token_id public.flowid, secret text) returns json
     language plpgsql security definer
     as $$
@@ -32,14 +32,14 @@ begin
     raise 'refresh_token has expired.';
   end if;
 
-  -- Check that the user is not banned or deleted, since those users 
-  -- must not be able to use refresh tokens to get new access tokens.
-  -- Keep the error message generic so it doesn't reveal account status.
-  if not exists (
+  -- A service-account key is owned by the service account and records its
+  -- author in `created_by`. Disabling the author deletes the key, but a key
+  -- inserted concurrently with the ban can survive that delete. Checking the
+  -- author here refuses such a key anyway.
+  if exists (
     select 1 from auth.users u
-    where u.id = rt.user_id
-      and u.deleted_at is null
-      and (u.banned_until is null or u.banned_until <= now())
+    where u.id in (rt.user_id, rt.created_by)
+      and (u.deleted_at is not null or u.banned_until > now())
   ) then
     raise 'invalid secret provided';
   end if;
