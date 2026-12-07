@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            WITH blocked AS (\n                SELECT ds.catalog_name::text AS catalog_name\n                FROM draft_specs ds\n                JOIN drafts d ON d.id = ds.draft_id\n                WHERE ds.draft_id = $1 AND d.user_id = $2\n                  AND $3::text[] IS NOT NULL\n                  AND NOT ds.catalog_name::text ^@ ANY($3)\n                ORDER BY ds.catalog_name\n                LIMIT 1\n            ), deleted AS (\n                DELETE FROM drafts\n                WHERE id = $1 AND user_id = $2\n                  AND NOT EXISTS (SELECT 1 FROM blocked)\n                RETURNING id\n            )\n            SELECT\n                (SELECT id FROM deleted) AS \"deleted?: models::Id\",\n                (SELECT catalog_name FROM blocked) AS \"blocked?\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "deleted?: models::Id",
+        "type_info": "Macaddr8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "blocked?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Macaddr8",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "fffbb0e3b8156b24870a10f4251b94ca3c6af6fb4ac2bc00ddc24a8a4545f84a"
+}

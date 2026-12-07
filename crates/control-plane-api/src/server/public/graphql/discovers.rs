@@ -22,9 +22,7 @@ impl Discover {
         &self,
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<Vec<models::draft_error::Error>> {
-        let env = ctx.data::<crate::Envelope>()?;
-        let user_id = env.subject()?.user_id;
-        super::drafts::errors_for_draft(self.draft_id, user_id, &env.pg_pool).await
+        super::drafts::errors_for_draft(ctx.data::<crate::Envelope>()?, self.draft_id).await
     }
 
     /// Discovery logs in timestamp order. Pagination is best effort, and logs

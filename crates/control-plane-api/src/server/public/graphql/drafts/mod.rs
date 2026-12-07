@@ -3,8 +3,8 @@ use async_graphql::{Context, MaybeUndefined, types::connection};
 const DEFAULT_PAGE_SIZE: usize = 100;
 
 /// A draft change-set of Flow catalog specifications.
-/// Only its owner can access it; catalog edit permissions are checked when
-/// publishing.
+/// Only its owner can access it; catalog permissions are checked when
+/// publishing. A restricted token is further limited by its masks.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
 #[graphql(complex)]
 pub struct Draft {
@@ -107,7 +107,7 @@ impl Draft {
                 // than joining that view: its `draft_specs_ext` and `live_specs_ext`
                 // authorize by `auth.uid()`, which this pool never sets, unless the
                 // connecting role has `rolbypassrls`. CatalogRead is checked below.
-                let rows = sqlx::query!(
+                let mut rows = sqlx::query!(
                     r#"
                     SELECT
                         ds.catalog_name AS "catalog_name!: models::Name",
@@ -136,10 +136,20 @@ impl Draft {
                 .await?;
 
                 let has_next = rows.len() > limit;
+                rows.truncate(limit);
+
+                // A page naming a specification outside a restricted token's
+                // masks is refused, rather than filtered, so that its agent
+                // seeks approval of the access it needs.
+                super::verify_masks(
+                    env,
+                    rows.iter().map(|row| row.catalog_name.as_str()),
+                    models::authz::CapabilityBit::CatalogRead,
+                )?;
+
                 let mut result = DraftSpecConnection::new(after.is_some(), has_next);
                 result.edges = rows
                     .into_iter()
-                    .take(limit)
                     .map(|row| {
                         let cursor = row.catalog_name.to_string();
                         // Ownership exposes staged data, but live-spec metadata
@@ -175,9 +185,7 @@ impl Draft {
         &self,
         ctx: &Context<'_>,
     ) -> async_graphql::Result<Vec<models::draft_error::Error>> {
-        let env = ctx.data::<crate::Envelope>()?;
-        let user_id = env.subject()?.user_id;
-        errors_for_draft(self.id, user_id, &env.pg_pool).await
+        errors_for_draft(ctx.data::<crate::Envelope>()?, self.id).await
     }
 }
 
@@ -193,6 +201,7 @@ impl DraftsQuery {
     ) -> async_graphql::Result<Option<Draft>> {
         let env = ctx.data::<crate::Envelope>()?;
         let user_id = env.subject()?.user_id;
+        super::verify_masks(env, [], models::authz::CapabilityBit::CatalogRead)?;
 
         let row = sqlx::query_as!(
             Draft,
@@ -228,6 +237,7 @@ impl DraftsQuery {
     ) -> async_graphql::Result<DraftConnection> {
         let env = ctx.data::<crate::Envelope>()?;
         let user_id = env.subject()?.user_id;
+        super::verify_masks(env, [], models::authz::CapabilityBit::CatalogRead)?;
 
         connection::query_with::<models::Id, _, _, _, async_graphql::Error>(
             after,
@@ -288,6 +298,7 @@ impl DraftsMutation {
     ) -> async_graphql::Result<Draft> {
         let env = ctx.data::<crate::Envelope>()?;
         let user_id = env.subject()?.user_id;
+        super::verify_masks(env, [], models::authz::CapabilityBit::SpecEdit)?;
 
         let row = sqlx::query!(
             r#"
@@ -317,6 +328,7 @@ impl DraftsMutation {
     /// fields under each name. Omitted `expectPubId` and `detail` are cleared.
     /// The batch is atomic; returns the distinct staged names in catalog-name order.
     /// Catalog edit permissions are checked when publishing.
+    /// A restricted token's masks must allow SpecEdit on each name.
     async fn stage_draft_specs(
         &self,
         ctx: &Context<'_>,
@@ -334,6 +346,11 @@ impl DraftsMutation {
         for spec in &specs {
             spec.validate()?;
         }
+        super::verify_masks(
+            env,
+            specs.iter().map(|spec| spec.catalog_name.as_str()),
+            models::authz::CapabilityBit::SpecEdit,
+        )?;
 
         for spec in &specs {
             crate::draft::replace_spec(
@@ -362,6 +379,7 @@ impl DraftsMutation {
     /// names actually dropped, in catalog-name order. This un-stages a pending
     /// change; it does not delete anything published. To stage a deletion of a
     /// live specification, use `stageDraftSpecs` with null `model` and `catalogType`.
+    /// A restricted token's masks must allow SpecEdit on each name.
     async fn unstage_draft_specs(
         &self,
         ctx: &Context<'_>,
@@ -380,6 +398,11 @@ impl DraftsMutation {
             .iter()
             .map(models::Name::as_str)
             .collect::<Vec<_>>();
+        super::verify_masks(
+            env,
+            catalog_name_refs.iter().copied(),
+            models::authz::CapabilityBit::SpecEdit,
+        )?;
 
         let deleted = if catalog_name_refs.is_empty() {
             Vec::new()
@@ -395,30 +418,57 @@ impl DraftsMutation {
 
     /// Discard a draft the caller owns, along with everything staged in it.
     /// Returns the deleted ID. Nothing published is affected.
+    /// A restricted token's masks must allow SpecEdit on every name it holds.
     async fn delete_draft(
         &self,
         ctx: &Context<'_>,
         id: models::Id,
     ) -> async_graphql::Result<models::Id> {
         let env = ctx.data::<crate::Envelope>()?;
-        let user_id = env.subject()?.user_id;
+        let subject = env.subject()?;
+        let user_id = subject.user_id;
+        super::verify_masks(env, [], models::authz::CapabilityBit::SpecEdit)?;
 
-        let deleted = sqlx::query_scalar!(
+        // A restricted token may discard only a draft whose every name is
+        // within its masks. `blocked` is the first which isn't, and the draft
+        // is deleted only if there's none, all in one statement.
+        let row = sqlx::query!(
             r#"
-            DELETE FROM drafts
-            WHERE id = $1 AND user_id = $2
-            RETURNING id AS "id!: models::Id"
+            WITH blocked AS (
+                SELECT ds.catalog_name::text AS catalog_name
+                FROM draft_specs ds
+                JOIN drafts d ON d.id = ds.draft_id
+                WHERE ds.draft_id = $1 AND d.user_id = $2
+                  AND $3::text[] IS NOT NULL
+                  AND NOT ds.catalog_name::text ^@ ANY($3)
+                ORDER BY ds.catalog_name
+                LIMIT 1
+            ), deleted AS (
+                DELETE FROM drafts
+                WHERE id = $1 AND user_id = $2
+                  AND NOT EXISTS (SELECT 1 FROM blocked)
+                RETURNING id
+            )
+            SELECT
+                (SELECT id FROM deleted) AS "deleted?: models::Id",
+                (SELECT catalog_name FROM blocked) AS "blocked?"
             "#,
             id as models::Id,
             user_id,
+            subject.prefix_mask.as_deref() as Option<&[String]>,
         )
-        .fetch_optional(&env.pg_pool)
+        .fetch_one(&env.pg_pool)
         .await?;
-        let Some(deleted) = deleted else {
-            return Err(async_graphql::Error::new("draft not found"));
-        };
 
-        Ok(deleted)
+        if let Some(blocked) = &row.blocked {
+            super::verify_masks(
+                env,
+                [blocked.as_str()],
+                models::authz::CapabilityBit::SpecEdit,
+            )?;
+        }
+        row.deleted
+            .ok_or_else(|| async_graphql::Error::new("draft not found"))
     }
 }
 
@@ -461,10 +511,12 @@ async fn owns_draft(
     .await
 }
 
+/// Errors recorded on a draft which the caller owns. A restricted token is
+/// refused all of them if any is under a name outside its masks, as a page of
+/// `Draft::specs` is.
 pub(super) async fn errors_for_draft(
+    env: &crate::Envelope,
     draft_id: models::Id,
-    user_id: uuid::Uuid,
-    pool: &sqlx::PgPool,
 ) -> async_graphql::Result<Vec<models::draft_error::Error>> {
     let rows = sqlx::query!(
         r#"
@@ -475,9 +527,9 @@ pub(super) async fn errors_for_draft(
             ORDER BY de.scope, de.detail
             "#,
         draft_id as models::Id,
-        user_id,
+        env.subject()?.user_id,
     )
-    .fetch_all(pool)
+    .fetch_all(&env.pg_pool)
     .await?;
 
     let mut errors = Vec::with_capacity(rows.len());
@@ -495,6 +547,17 @@ pub(super) async fn errors_for_draft(
             detail: row.detail,
         });
     }
+
+    // An error which isn't under a catalog name has an empty one.
+    super::verify_masks(
+        env,
+        errors
+            .iter()
+            .map(|error| error.catalog_name.as_str())
+            .filter(|name| !name.is_empty()),
+        models::authz::CapabilityBit::CatalogRead,
+    )?;
+
     Ok(errors)
 }
 
