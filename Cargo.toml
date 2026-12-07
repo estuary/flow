@@ -25,6 +25,7 @@ aide = { version = "0", features = [
     "axum-extra",
     "axum-extra-query",
 ] }
+anstream = "1"
 anyhow = "1"
 async-compression = { version = "0", features = [
     "futures-io",

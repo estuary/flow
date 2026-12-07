@@ -3826,6 +3826,7 @@ name = "flowctl"
 version = "0.0.0"
 dependencies = [
  "activate",
+ "anstream",
  "anyhow",
  "assemble",
  "assert_cmd",
