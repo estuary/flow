@@ -1305,8 +1305,9 @@ type DocsAndBytes {
 
 """
 A draft change-set of Flow catalog specifications.
-Only its owner can access it; catalog edit permissions are checked when
-publishing.
+Only its owner can access it; catalog permissions are checked when
+publishing. A restricted token may use it only while its masks cover every
+name it holds, with CatalogRead to read it and SpecEdit to change it.
 """
 type Draft {
 	id: Id!
@@ -1327,7 +1328,8 @@ type Draft {
 	"""
 	Errors found while validating, testing, or publishing this draft.
 	Staging and unstaging specifications do not clear these errors, so they
-	may describe an earlier version of the draft.
+	may describe an earlier version of the draft. A restricted token's masks
+	must also allow CatalogRead on each name an error is scoped to.
 	"""
 	errors: [Error!]!
 }
@@ -2344,6 +2346,7 @@ type MutationRoot {
 	fields under each name. Omitted `expectPubId` and `detail` are cleared.
 	The batch is atomic; returns the distinct staged names in catalog-name order.
 	Catalog edit permissions are checked when publishing.
+	A restricted token's masks must allow SpecEdit on each name.
 	"""
 	stageDraftSpecs(draftId: Id!, specs: [DraftSpecInput!]!): [Name!]!
 	"""
@@ -2351,6 +2354,7 @@ type MutationRoot {
 	names actually dropped, in catalog-name order. This un-stages a pending
 	change; it does not delete anything published. To stage a deletion of a
 	live specification, use `stageDraftSpecs` with null `model` and `catalogType`.
+	A restricted token's masks must allow SpecEdit on each name.
 	"""
 	unstageDraftSpecs(draftId: Id!, catalogNames: [Name!]!): [Name!]!
 	"""

@@ -718,6 +718,23 @@ async fn submission_requires_reading_binding_targets(pool: sqlx::PgPool) {
         }
     }
     insta::assert_json_snapshot!("discover_binding_target_authorization", outcomes);
+
+    // Once the draft holds a name outside the masks, the token may no longer
+    // discover into it, though the capture and its targets are covered.
+    stage_capture(&pool, draft_id, "aliceCo/other/capture", MODEL).await;
+    let response = submit(
+        &server,
+        Some(&scoped),
+        draft_id,
+        "aliceCo/in/readable",
+        None,
+    )
+    .await;
+    assert_eq!(
+        response["errors"][0]["message"],
+        "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'aliceCo/other/capture'. Retry with one of: Editor, Admin",
+        "{response}"
+    );
 }
 
 #[sqlx::test(

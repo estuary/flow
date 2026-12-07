@@ -66,6 +66,51 @@ where
     authorization_outcome(env, policy_result, required).await
 }
 
+/// Verifies that a restricted token's masks alone, without its grants, allow
+/// `required` on every one of `names`: its capability mask must convey
+/// `required`, and its prefix mask must cover each name. An unrestricted
+/// token is always allowed. This gates operations which grants don't, such as
+/// creating or discarding the caller's own drafts.
+pub(super) fn verify_masks<'n>(
+    env: &crate::Envelope,
+    names: impl IntoIterator<Item = &'n str>,
+    required: impl Into<models::authz::CapabilityBits>,
+) -> async_graphql::Result<()> {
+    let required = required.into();
+    let subject = env.subject()?;
+
+    let denied = |against: String| {
+        let user = crate::server::credential_user(
+            env.claims().ok().and_then(|claims| claims.email.as_deref()),
+        );
+        // Render as `authorization_outcome` does a denial from the snapshot.
+        let status = tonic::Status::permission_denied(format!(
+            "the presented credential{user} lacks the capability bits required for this operation{against}"
+        ));
+        async_graphql::Error::new_with_source(AuthorizationDenied {
+            capability_bits: required,
+            message: async_graphql::Error::from(crate::ApiError::Status(status)).message,
+        })
+    };
+
+    if let Some(mask) = subject.capability_mask {
+        if !mask.is_superset(required) {
+            return Err(denied(String::new()));
+        }
+    }
+    if let Some(prefixes) = &subject.prefix_mask {
+        for name in names {
+            if !prefixes
+                .iter()
+                .any(|prefix| name.starts_with(prefix.as_str()))
+            {
+                return Err(denied(format!(" against '{name}'")));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `Envelope::authorization_outcome` of a check that the caller holds the
 /// `required` capability bits. It refreshes stale permissions before reporting
 /// a terminal denial, which becomes an `AuthorizationDenied`. Retry errors
