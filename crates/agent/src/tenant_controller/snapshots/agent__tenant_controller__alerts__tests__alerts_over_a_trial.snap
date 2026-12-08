@@ -24,7 +24,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "free_trial",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "trial starts",
@@ -39,7 +39,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "free_trial",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "before ending",
@@ -54,7 +54,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "free_trial",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "ending",
@@ -70,7 +70,7 @@ expression: results
       "has_credit_card": true,
       "plan_state": "free_trial",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "last day",
@@ -87,7 +87,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "paid",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "trial ends",
@@ -103,7 +103,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "paid",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "before stalled",
@@ -119,7 +119,7 @@ expression: results
       "has_credit_card": false,
       "plan_state": "paid",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "stalled",
@@ -136,7 +136,7 @@ expression: results
       "has_credit_card": true,
       "plan_state": "paid",
       "tenant": "acmeCo/",
-      "trial_end": "2026-02-28T00:00:00",
+      "trial_end": "2026-02-28",
       "trial_start": "2026-01-31"
     },
     "case": "paid",
