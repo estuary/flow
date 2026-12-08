@@ -30,10 +30,6 @@ jobs:
   migration:
     name: Label pending migration
     if: github.event_name == 'push' && !github.event.created && !github.event.deleted
-    # Every push has its own migration range, which later runs must not cancel.
-    concurrency:
-      group: ${{ github.workflow }}-migration-${{ github.sha }}
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: read
