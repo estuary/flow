@@ -47,4 +47,10 @@ can differ from an earlier `generate-invoices` run if usage or billing terms
 changed. The command selects all tenants and prints how many invoices were newly
 frozen.
 
-Run the focused checks with `mise exec -- cargo nextest run -p billing-integrations`.
+Publish with the same Bigtable settings used for freezing. The credentials need
+read access to `catalog_stats_monthly`. The publisher checks monthly usage for
+self-serve usage bills charged automatically without a default payment method,
+once the bill reaches the live capture and materialization check.
+
+Start Supabase and the Bigtable emulator with `mise run local:supabase` and
+`mise run local:bigtable`, then run `mise exec -- cargo nextest run -p billing-integrations`.
