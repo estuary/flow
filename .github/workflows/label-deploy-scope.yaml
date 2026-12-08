@@ -55,19 +55,31 @@ jobs:
             }
 
             const prs = new Set();
-            for (const commit_sha of commits) {
-              const associated = await github.paginate(
-                github.rest.repos.listPullRequestsAssociatedWithCommit,
-                { ...context.repo, commit_sha, per_page: 100 },
-              );
-              for (const pr of associated) {
-                if (
-                  pr.merged_at &&
-                  pr.base.ref === 'master' &&
-                  pr.base.repo.full_name === `${context.repo.owner}/${context.repo.repo}` &&
-                  commits.has(pr.merge_commit_sha)
-                ) prs.add(pr.number);
+            // GitHub may not have linked the pushed commits to their PRs yet.
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (attempt) {
+                core.info('No merged PR found; retrying in 10 seconds.');
+                await new Promise(resolve => setTimeout(resolve, 10000));
               }
+              for (const commit_sha of commits) {
+                const associated = await github.paginate(
+                  github.rest.repos.listPullRequestsAssociatedWithCommit,
+                  { ...context.repo, commit_sha, per_page: 100 },
+                );
+                for (const pr of associated) {
+                  if (
+                    pr.merged_at &&
+                    pr.base.ref === 'master' &&
+                    pr.base.repo.full_name === `${context.repo.owner}/${context.repo.repo}` &&
+                    commits.has(pr.merge_commit_sha)
+                  ) prs.add(pr.number);
+                }
+              }
+              if (prs.size) break;
+            }
+            if (!prs.size) {
+              core.warning('No merged PR found after 3 attempts. This may be a direct push; if a PR was merged, rerun this job to retry migration labeling.');
+              return;
             }
 
             const migrations = [];
