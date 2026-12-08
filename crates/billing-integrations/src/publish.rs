@@ -388,8 +388,10 @@ impl Invoice {
             let pays_by_card = self.collection_method
                 == billing_types::CollectionMethod::ChargeDefaultPaymentMethod;
 
-            // Card billing without a payment method requires data movement,
-            // metered usage, and both a live capture and materialization.
+            // Without a card, we don't bill a tenant with `plan_kind='self_serve'` for a month in which
+            // it didn't move data through both a capture and a materialization. Tenants with
+            // `plan_kind='contract'` or `collection_method='send_invoice'` don't need a card, so
+            // neither skip applies to them.
             if self.plan_kind == PlanKind::SelfServe && pays_by_card && !has_payment_method {
                 if unwrapped_extra.processed_data_gb.unwrap_or_default() == 0.0 {
                     return Ok(InvoiceAction::Skip {
@@ -1349,6 +1351,10 @@ mod tests {
         }
     }
 
+    async fn unexpected_stats_read() -> anyhow::Result<bool> {
+        panic!("unexpected stats read")
+    }
+
     fn stripe_invoice(id: &str, status: stripe::InvoiceStatus) -> stripe::Invoice {
         stripe::Invoice {
             id: id.parse().unwrap(),
@@ -1504,7 +1510,7 @@ mod tests {
             let (client, requests) = stripe_stub(vec![ok(customer())]).await;
             let provider = StripeBillingProvider::from_client(client);
             let action = bill
-                .classify(&provider, false, async { panic!("unexpected stats read") })
+                .classify(&provider, false, unexpected_stats_read())
                 .await
                 .unwrap();
             outcomes.push(format!(
@@ -1534,12 +1540,17 @@ mod tests {
         catalog_stats::test_util::delete_rows_with_prefix(&stats, tenant)
             .await
             .unwrap();
-        let rows = [
-            (tenant, "2026-07-01T00:00:00Z", 0),
-            ("publishPipeline/capture", "2026-08-01T00:00:00Z", 3600),
-            (tenant, "2026-09-01T00:00:00Z", 3600),
-        ]
-        .map(|(name, ts, seconds)| {
+        let cases = [
+            (tenant, "2026-07-01T00:00:00Z", 0, false),
+            (
+                "publishPipeline/capture",
+                "2026-08-01T00:00:00Z",
+                3600,
+                false,
+            ),
+            (tenant, "2026-09-01T00:00:00Z", 3600, true),
+        ];
+        let rows = cases.map(|(name, ts, seconds, _)| {
             (
                 catalog_stats::Grain::Monthly,
                 serde_json::from_value(serde_json::json!({
@@ -1556,23 +1567,20 @@ mod tests {
             .unwrap();
 
         let bill = bill(InvoiceType::Final, None);
-        for (month, eligible) in [
-            ("2026-07-01T00:00:00Z", false),
-            ("2026-08-01T00:00:00Z", false),
-            ("2026-09-01T00:00:00Z", true),
-        ] {
-            let (client, _) = stripe_stub(vec![ok(customer())]).await;
-            let provider = StripeBillingProvider::from_client(client);
+        let (client, _) = stripe_stub(vec![ok(customer()); cases.len()]).await;
+        let provider = StripeBillingProvider::from_client(client);
+        for (_, month, _, eligible) in cases {
             let usage = has_monthly_usage(&stats, tenant, month.parse().unwrap());
             let action = bill.classify(&provider, false, usage).await.unwrap();
-            match action {
-                InvoiceAction::Create { .. } => assert!(eligible, "{month}"),
-                InvoiceAction::Skip {
-                    result: InvoiceResult::NoFullPipeline,
-                } => {
-                    assert!(!eligible, "{month}");
-                }
-                other => panic!("{month}: {}", describe(&other)),
+            match (eligible, action) {
+                (true, InvoiceAction::Create { .. })
+                | (
+                    false,
+                    InvoiceAction::Skip {
+                        result: InvoiceResult::NoFullPipeline,
+                    },
+                ) => {}
+                (_, other) => panic!("{month}: {}", describe(&other)),
             }
         }
     }
@@ -1643,31 +1651,17 @@ mod tests {
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn dry_run_and_failed_stats_reads_preserve_invoices(pool: sqlx::PgPool) {
-        sqlx::query("insert into tenants (id, tenant, billing_emails, stripe_customer_id) values (internal.id_generator(), $1, array[$2], 'cus_acme')")
-            .bind(TENANT)
-            .bind("billing@acme.test")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query(
-            "insert into internal.billing_historicals (tenant, billed_month, report) values ($1, '2026-08-01', $2::jsonb)",
+        sqlx::raw_sql(
+            r#"
+            insert into tenants (id, tenant, billing_emails, stripe_customer_id)
+                values (internal.id_generator(), 'acmeCo/', array['billing@acme.test'], 'cus_acme');
+            insert into internal.billing_historicals (tenant, billed_month, report)
+                values ('acmeCo/', '2026-08-01', '{"billed_month":"2026-08-01T00:00:00Z"}');
+            insert into internal.manual_bills (tenant, usd_cents, description, date_start, date_end, stripe_invoice_id) values
+                ('acmeCo/', 10000, 'Update candidate', '2026-07-15', '2026-09-14', 'in_draft'),
+                ('acmeCo/', 10000, 'Cleanup candidate', '2025-01-01', '2025-01-31', 'in_stale');
+            "#,
         )
-        .bind(TENANT)
-        .bind(r#"{"billed_month":"2026-08-01T00:00:00Z"}"#)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "insert into internal.manual_bills (tenant, usd_cents, description, date_start, date_end, stripe_invoice_id) values ($1, 10000, 'Update candidate', '2026-07-15', '2026-09-14', 'in_draft')",
-        )
-        .bind(TENANT)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "insert into internal.manual_bills (tenant, usd_cents, description, date_start, date_end, stripe_invoice_id) values ($1, 10000, 'Cleanup candidate', '2025-01-01', '2025-01-31', 'in_stale')",
-        )
-        .bind(TENANT)
         .execute(&pool)
         .await
         .unwrap();
@@ -1714,12 +1708,11 @@ mod tests {
         ])
         .await;
         let provider = StripeBillingProvider::from_client(client.clone());
+        let usage = unexpected_stats_read();
         assert!(matches!(
-            process_invoice(&cmd, &provider, &client, &pool, &update, async {
-                panic!("unexpected stats read")
-            })
-            .await
-            .unwrap(),
+            process_invoice(&cmd, &provider, &client, &pool, &update, usage)
+                .await
+                .unwrap(),
             InvoiceResult::Updated
         ));
         assert_eq!(
@@ -1739,12 +1732,11 @@ mod tests {
         ])
         .await;
         let provider = StripeBillingProvider::from_client(client.clone());
+        let usage = unexpected_stats_read();
         assert!(matches!(
-            process_invoice(&cmd, &provider, &client, &pool, &skipped, async {
-                panic!("unexpected stats read")
-            })
-            .await
-            .unwrap(),
+            process_invoice(&cmd, &provider, &client, &pool, &skipped, usage)
+                .await
+                .unwrap(),
             InvoiceResult::AlreadyProcessed
         ));
         assert_eq!(
@@ -1755,35 +1747,29 @@ mod tests {
                 "GET /v1/invoices/in_stale",
             ]
         );
-        let ids: (Option<String>, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
-            "select stripe_customer_id, (select stripe_invoice_id from internal.billing_historicals where tenant = $1 and billed_month = '2026-08-01'), (select stripe_invoice_id from internal.manual_bills where tenant = $1 and date_start = '2026-07-15'), (select stripe_invoice_id from internal.manual_bills where tenant = $1 and date_start = '2025-01-01') from tenants where tenant = $1",
-        )
-        .bind(TENANT)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            ids,
-            (
-                Some("cus_acme".into()),
-                None,
-                Some("in_draft".into()),
-                Some("in_stale".into())
+        let read_ids = || {
+            sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>, Option<String>)>(
+                "select stripe_customer_id, (select stripe_invoice_id from internal.billing_historicals where tenant = $1 and billed_month = '2026-08-01'), (select stripe_invoice_id from internal.manual_bills where tenant = $1 and date_start = '2026-07-15'), (select stripe_invoice_id from internal.manual_bills where tenant = $1 and date_start = '2025-01-01') from tenants where tenant = $1",
             )
+            .bind(TENANT)
+            .fetch_one(&pool)
+        };
+        let mut expected = (
+            Some(CUSTOMER_ID.into()),
+            None,
+            Some("in_draft".into()),
+            Some("in_stale".into()),
         );
+        assert_eq!(read_ids().await.unwrap(), expected);
 
         cmd.dry_run = false;
-        let draft_id = "in_usage_draft";
-        sqlx::query(
-            "update internal.billing_historicals set stripe_invoice_id = $1
-             where tenant = $2 and billed_month = '2026-08-01'",
-        )
-        .bind(draft_id)
-        .bind(TENANT)
-        .execute(&pool)
-        .await
-        .unwrap();
-        let usage = bill(InvoiceType::Final, Some(draft_id));
+        let mut usage = bill(InvoiceType::Final, None);
+        let draft_id: stripe::InvoiceId = "in_usage_draft".parse().unwrap();
+        usage
+            .record_invoice_id(&pool, Some(&draft_id))
+            .await
+            .unwrap();
+        usage.stripe_invoice_id = Some(draft_id.to_string());
         let (client, requests) = stripe_stub(vec![ok(customer())]).await;
         let provider = StripeBillingProvider::from_client(client.clone());
         let stats = catalog_stats::test_util::connect_emulator("nonexistent-instance").await;
@@ -1801,15 +1787,8 @@ mod tests {
             "{error:#}"
         );
         assert_eq!(*requests.lock().unwrap(), ["GET /v1/customers/cus_acme"]);
-        let recorded: String = sqlx::query_scalar(
-            "select stripe_invoice_id from internal.billing_historicals
-             where tenant = $1 and billed_month = '2026-08-01'",
-        )
-        .bind(TENANT)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(recorded, draft_id);
+        expected.1 = Some(draft_id.to_string());
+        assert_eq!(read_ids().await.unwrap(), expected);
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
