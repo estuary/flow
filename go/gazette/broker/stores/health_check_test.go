@@ -3,11 +3,13 @@ package stores
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -233,11 +235,11 @@ func TestCheckDelete(t *testing.T) {
 	const prefix = "recovery/"
 
 	t.Run("Success", func(t *testing.T) {
-		// The probe removes exactly the fixed-name object it wrote under the prefix.
+		// The probe removes exactly the uniquely-named object it wrote under the prefix.
 		var putPath string
 		var store = &CallbackStore{
 			PutFunc: func(_ Store, _ context.Context, path string, _ io.ReaderAt, _ int64, _ string) error {
-				require.Equal(t, prefix+".gazette-delete-probe", path)
+				require.True(t, strings.HasPrefix(path, prefix+".gazette-delete-probe-"), path)
 				putPath = path
 				return nil
 			},
@@ -253,12 +255,56 @@ func TestCheckDelete(t *testing.T) {
 		// An empty prefix probes the store root, so the probe object has no prefix.
 		var store = &CallbackStore{
 			PutFunc: func(_ Store, _ context.Context, path string, _ io.ReaderAt, _ int64, _ string) error {
-				require.Equal(t, ".gazette-delete-probe", path)
+				require.True(t, strings.HasPrefix(path, ".gazette-delete-probe-"), path)
 				return nil
 			},
 			RemoveFunc: func(_ Store, _ context.Context, _ string) error { return nil },
 		}
 		require.NoError(t, NewActiveStore("s3://bucket/", store, nil).CheckDelete(context.Background(), ""))
+	})
+
+	t.Run("Concurrent Probes", func(t *testing.T) {
+		// Several data-planes may probe one store at once. Like GCS, this store
+		// errors on removing a missing object, and every PUT lands before any DELETE.
+		const n = 5
+		var mu sync.Mutex
+		var objects = make(map[string]bool)
+		var allPut sync.WaitGroup
+		allPut.Add(n)
+
+		var store = &CallbackStore{
+			PutFunc: func(_ Store, _ context.Context, path string, _ io.ReaderAt, _ int64, _ string) error {
+				mu.Lock()
+				objects[path] = true
+				mu.Unlock()
+				allPut.Done()
+				allPut.Wait()
+				return nil
+			},
+			RemoveFunc: func(_ Store, _ context.Context, path string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				if !objects[path] {
+					return fmt.Errorf("object doesn't exist: %s", path)
+				}
+				delete(objects, path)
+				return nil
+			},
+		}
+
+		var errs = make([]error, n)
+		var done sync.WaitGroup
+		for i := range n {
+			done.Add(1)
+			go func() {
+				defer done.Done()
+				errs[i] = NewActiveStore("gs://bucket/", store, nil).CheckDelete(context.Background(), prefix)
+			}()
+		}
+		done.Wait()
+
+		require.NoError(t, errors.Join(errs...))
+		require.Empty(t, objects)
 	})
 
 	t.Run("Delete Denied", func(t *testing.T) {
