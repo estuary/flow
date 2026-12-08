@@ -63,7 +63,9 @@ begin
   -- Single-use refresh_token used for this one, so expect an access_token
   -- and a new refresh_token secret in response. Expect an update to `updated_at` and `uses` of the
   -- refresh_token
+  set role postgres;
   update refresh_tokens set multi_use = false;
+  perform set_authenticated_context('11111111-1111-1111-1111-111111111111');
 
   select generate_access_token((rt_response->>'id')::flowid, rt_response->>'secret') into response;
 
@@ -379,6 +381,60 @@ begin
         from refresh_tokens order by detail $i$,
     $i$ values ('alice', false, 0, false), ('key-by-bob', true, 3, true), ('key-by-carol', true, 3, true) $i$,
     'banning or deleting a user revokes the keys they created, keeping their usage'
+  );
+end;
+$$ language plpgsql;
+
+create function tests.test_revoked_refresh_token_cannot_be_restored()
+returns setof text as $$
+declare
+  alice_id uuid := '11111111-1111-1111-1111-111111111111';
+begin
+  delete from refresh_tokens;
+
+  perform set_authenticated_context(alice_id);
+  perform create_refresh_token(true, '1 day', 'alice');
+
+  -- A token's owner can neither update nor delete it over PostgREST.
+  return query select throws_ok(
+    $i$ update refresh_tokens set detail = 'renamed' $i$,
+    '42501', null,
+    'an owner cannot update a token''s detail'
+  );
+  return query select throws_ok(
+    $i$ update refresh_tokens set valid_for = '1 year' $i$,
+    '42501', null,
+    'an owner cannot update a token''s valid_for'
+  );
+  return query select throws_ok(
+    $i$ update refresh_tokens set multi_use = false $i$,
+    '42501', null,
+    'an owner cannot update a token''s multi_use'
+  );
+  return query select throws_ok(
+    $i$ delete from refresh_tokens $i$,
+    '42501', null,
+    'an owner cannot delete a token'
+  );
+
+  -- Roles that can still update the table can't restore a revoked token.
+  set role postgres;
+  return query select lives_ok(
+    $i$ update refresh_tokens set valid_for = '2 days' $i$,
+    'a token that isn''t revoked can still have its valid_for changed'
+  );
+  return query select lives_ok(
+    $i$ update refresh_tokens set valid_for = interval '0' $i$,
+    'a token can be revoked'
+  );
+  return query select lives_ok(
+    $i$ update refresh_tokens set valid_for = interval '0' $i$,
+    'a revoked token can be revoked again'
+  );
+  return query select throws_like(
+    $i$ update refresh_tokens set valid_for = '1 year' $i$,
+    'cannot restore a revoked refresh token',
+    'a revoked token cannot be restored'
   );
 end;
 $$ language plpgsql;
