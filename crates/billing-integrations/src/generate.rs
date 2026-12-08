@@ -30,18 +30,8 @@ struct InvoiceArgs {
     /// Billing month: YYYY-MM or YYYY-MM-01, in UTC.
     #[clap(long, value_parser = crate::parse_month)]
     month: chrono::NaiveDate,
-    /// GCP project containing the rolled-up catalog statistics.
-    #[clap(long, env = "BIGTABLE_PROJECT")]
-    bigtable_project: String,
-    /// Bigtable instance containing the catalog statistics.
-    #[clap(long, env = "BIGTABLE_INSTANCE")]
-    bigtable_instance: String,
-    /// Bigtable application profile; defaults to the instance's default profile.
-    #[clap(long, env = "BIGTABLE_APP_PROFILE")]
-    bigtable_app_profile: Option<String>,
-    /// Bigtable emulator host:port; skips Google authentication.
-    #[clap(long, env = "BIGTABLE_EMULATOR_HOST")]
-    bigtable_emulator_host: Option<String>,
+    #[clap(flatten)]
+    bigtable: crate::BigtableArgs,
 }
 
 pub async fn run(command: &GenerateInvoices) -> anyhow::Result<()> {
@@ -84,18 +74,6 @@ async fn connect(command: &InvoiceArgs) -> anyhow::Result<(sqlx::PgPool, catalog
         .connect(&command.connection_string)
         .await
         .context("connecting to the control-plane database")?;
-    let config = catalog_stats::BigtableConfig {
-        project: command.bigtable_project.clone(),
-        instance: command.bigtable_instance.clone(),
-        app_profile_id: command.bigtable_app_profile.clone(),
-        emulator_host: command.bigtable_emulator_host.clone(),
-    };
-    let stats = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        catalog_stats::Client::connect(&config),
-    )
-    .await
-    .context("timed out connecting to Bigtable")?
-    .context("connecting to Bigtable")?;
+    let stats = command.bigtable.connect().await?;
     Ok((pool, stats))
 }

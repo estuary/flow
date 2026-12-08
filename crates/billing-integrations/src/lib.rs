@@ -50,6 +50,42 @@ fn parse_month(arg: &str) -> anyhow::Result<chrono::NaiveDate> {
     Ok(date)
 }
 
+#[derive(Debug, clap::Args)]
+pub(crate) struct BigtableArgs {
+    /// GCP project containing the rolled-up catalog statistics.
+    #[clap(long, env = "BIGTABLE_PROJECT")]
+    bigtable_project: String,
+    /// Bigtable instance containing the catalog statistics.
+    #[clap(long, env = "BIGTABLE_INSTANCE")]
+    bigtable_instance: String,
+    /// Bigtable application profile; defaults to the instance's default profile.
+    #[clap(long, env = "BIGTABLE_APP_PROFILE")]
+    bigtable_app_profile: Option<String>,
+    /// Bigtable emulator host:port; skips Google authentication.
+    #[clap(long, env = "BIGTABLE_EMULATOR_HOST")]
+    bigtable_emulator_host: Option<String>,
+}
+
+impl BigtableArgs {
+    pub(crate) async fn connect(&self) -> anyhow::Result<catalog_stats::Client> {
+        use anyhow::Context;
+
+        let config = catalog_stats::BigtableConfig {
+            project: self.bigtable_project.clone(),
+            instance: self.bigtable_instance.clone(),
+            app_profile_id: self.bigtable_app_profile.clone(),
+            emulator_host: self.bigtable_emulator_host.clone(),
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            catalog_stats::Client::connect(&config),
+        )
+        .await
+        .context("timed out connecting to Bigtable")?
+        .context("connecting to Bigtable")
+    }
+}
+
 /// Billing queries can exceed the default statement timeout.
 async fn connect_db(connection_string: &str, max_connections: u32) -> anyhow::Result<sqlx::PgPool> {
     use anyhow::Context;
@@ -138,7 +174,7 @@ mod tests {
         );
         for command in ["publish-invoices", "send-invoices"] {
             for month in ["2026-08", "2026-08-01", "2026-08-15", "2026-13", "invalid"] {
-                let args = vec![
+                let mut args = vec![
                     "billing-integrations",
                     command,
                     "--stripe-api-key",
@@ -149,6 +185,9 @@ mod tests {
                     "--month",
                     month,
                 ];
+                if command == "publish-invoices" {
+                    args.extend(["--bigtable-project", "test", "--bigtable-instance", "test"]);
+                }
                 assert_eq!(
                     super::Cli::try_parse_from(args).is_ok(),
                     matches!(month, "2026-08" | "2026-08-01"),
@@ -168,6 +207,10 @@ mod tests {
                     "--all-tenants",
                     "--month",
                     "2026-08",
+                    "--bigtable-project",
+                    "test",
+                    "--bigtable-instance",
+                    "test",
                     flag
                 ])
                 .is_ok()
