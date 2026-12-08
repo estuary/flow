@@ -172,49 +172,37 @@ mod tests {
             super::parse_month("2026-08").unwrap(),
             chrono::NaiveDate::from_ymd_opt(2026, 8, 1).unwrap()
         );
+        let args_for = |command, month| {
+            let mut args = vec![
+                "billing-integrations",
+                command,
+                "--stripe-api-key",
+                "test",
+                "--connection-string",
+                "test",
+                "--all-tenants",
+                "--month",
+                month,
+            ];
+            if command == "publish-invoices" {
+                args.extend(["--bigtable-project", "test", "--bigtable-instance", "test"]);
+            }
+            args
+        };
         for command in ["publish-invoices", "send-invoices"] {
             for month in ["2026-08", "2026-08-01", "2026-08-15", "2026-13", "invalid"] {
-                let mut args = vec![
-                    "billing-integrations",
-                    command,
-                    "--stripe-api-key",
-                    "test",
-                    "--connection-string",
-                    "test",
-                    "--all-tenants",
-                    "--month",
-                    month,
-                ];
-                if command == "publish-invoices" {
-                    args.extend(["--bigtable-project", "test", "--bigtable-instance", "test"]);
-                }
                 assert_eq!(
-                    super::Cli::try_parse_from(args).is_ok(),
+                    super::Cli::try_parse_from(args_for(command, month)).is_ok(),
                     matches!(month, "2026-08" | "2026-08-01"),
                     "{command}: {month}"
                 );
             }
         }
         for flag in ["--recreate-existing", "--recreate-finalized"] {
-            assert!(
-                super::Cli::try_parse_from([
-                    "billing-integrations",
-                    "publish-invoices",
-                    "--stripe-api-key",
-                    "test",
-                    "--connection-string",
-                    "test",
-                    "--all-tenants",
-                    "--month",
-                    "2026-08",
-                    "--bigtable-project",
-                    "test",
-                    "--bigtable-instance",
-                    "test",
-                    flag
-                ])
-                .is_ok()
-            );
+            let args = args_for("publish-invoices", "2026-08")
+                .into_iter()
+                .chain([flag]);
+            assert!(super::Cli::try_parse_from(args).is_ok());
         }
     }
 }
