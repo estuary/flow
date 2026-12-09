@@ -236,8 +236,14 @@ func (m *materializeAppV2) runOneSession(shard consumer.Shard, ch chan<- consume
 		_ = m.client.Send(&pr.Materialize{Join: join})
 
 		// Receive Joined and check consensus.
+		var r, ok = recvJoined(m.host.service.State, join, m.respCh, func() {
+			_ = m.client.Send(&pr.Materialize{Stop: &pr.Stop{}})
+		})
+		if !ok {
+			r.err = io.ErrUnexpectedEOF
+		}
 		var resp *pr.Materialize
-		if resp, err = m.recv(); err != nil {
+		if resp, err = r.resp, r.err; err != nil {
 			return fmt.Errorf("receiving Joined: %w", pf.UnwrapGRPCError(err))
 		} else if resp.Joined == nil {
 			return fmt.Errorf("expected Joined, got %#v", resp)
@@ -473,4 +479,47 @@ func primaryAssignment(state *allocator.State, id pc.ShardID) (allocator.Assignm
 		}
 	}
 	return allocator.Assignment{}, 0, false
+}
+
+// recvJoined returns the next value of `respCh`. If shard zero stops being
+// the primary which `join` names, `join` might never be answered, so
+// recvJoined first calls `sendStop`.
+func recvJoined[R any](state *allocator.State, join *pr.Join, respCh <-chan R, sendStop func()) (R, bool) {
+	var ks = state.KS
+	var shardZero = join.Shards[0]
+	for {
+		// Taken before the check, so an update during the check still wakes us.
+		var updateCh = ks.Update()
+
+		ks.Mu.RLock()
+		var asn, createRev, found = primaryAssignment(state, pc.ShardID(shardZero.Id))
+		var rev = ks.Header.Revision
+		ks.Mu.RUnlock()
+
+		var moved = !found ||
+			asn.MemberZone != shardZero.Reactor.Zone ||
+			asn.MemberSuffix != shardZero.Reactor.Suffix ||
+			createRev != shardZero.EtcdCreateRevision
+
+		if moved {
+			logrus.WithFields(logrus.Fields{
+				"shardId":                 join.Shards[join.ShardIndex].Id,
+				"joinRevision":            join.EtcdModRevision,
+				"movedRevision":           rev,
+				"shardZero":               shardZero.Id,
+				"shardZeroReactor":        shardZero.Reactor,
+				"shardZeroCreateRevision": shardZero.EtcdCreateRevision,
+			}).Info("shard zero moved while awaiting Joined; abandoning Join")
+
+			sendStop()
+			var r, ok = <-respCh
+			return r, ok
+		}
+
+		select {
+		case <-updateCh:
+		case r, ok := <-respCh:
+			return r, ok
+		}
+	}
 }

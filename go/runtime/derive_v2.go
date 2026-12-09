@@ -253,8 +253,14 @@ func (m *deriveAppV2) runOneSession(shard consumer.Shard, ch chan<- consumer.Env
 		_ = m.client.Send(&pr.Derive{Join: join})
 
 		// Receive Joined and check consensus.
+		var r, ok = recvJoined(m.host.service.State, join, m.respCh, func() {
+			_ = m.client.Send(&pr.Derive{Stop: &pr.Stop{}})
+		})
+		if !ok {
+			r.err = io.ErrUnexpectedEOF
+		}
 		var resp *pr.Derive
-		if resp, err = m.recv(); err != nil {
+		if resp, err = r.resp, r.err; err != nil {
 			return fmt.Errorf("receiving Joined: %w", pf.UnwrapGRPCError(err))
 		} else if resp.Joined == nil {
 			return fmt.Errorf("expected Joined, got %#v", resp)
