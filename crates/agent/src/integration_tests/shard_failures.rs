@@ -499,11 +499,51 @@ async fn test_backoff_repeated_shard_failures(
     );
     assert_status_shards_pending(harness, catalog_name).await;
 
+    // A failure ends the healthy period. The alert stays open after the next
+    // `Ok` check, even though the last failure is more than two hours old.
+    push_back_last_failure_time(harness, catalog_name, chrono::Duration::minutes(150)).await;
+    run_shard_check(harness, catalog_name, replica_status::Code::Primary).await;
+    harness
+        .assert_alert_firing(catalog_name, AlertType::ShardFailed)
+        .await;
+
+    // Time spent `Pending` after a publication doesn't count toward the
+    // healthy period.
+    let published = publish_new_build(harness, task_type, catalog_name).await;
+    push_back_last_failure_time(harness, catalog_name, chrono::Duration::minutes(150)).await;
+    override_shard_status_first_ts(catalog_name, chrono::Duration::minutes(150), harness).await;
+    for code in [
+        replica_status::Code::Backfill,
+        replica_status::Code::Primary,
+    ] {
+        run_shard_check(harness, catalog_name, code).await;
+        harness
+            .assert_alert_firing(catalog_name, AlertType::ShardFailed)
+            .await;
+    }
+
+    // The alert resolves once shards have been `Ok` for two hours.
+    push_back_last_failure_time(harness, catalog_name, chrono::Duration::minutes(121)).await;
+    run_shard_check(harness, catalog_name, replica_status::Code::Primary).await;
+    harness
+        .assert_alert_clear(catalog_name, AlertType::ShardFailed)
+        .await;
+
+    // A failure that a publication left unhandled also ends the healthy period.
+    harness
+        .fail_shard(&shard_ref(published.last_build_id, catalog_name))
+        .await;
+    let published = publish_new_build(harness, task_type, catalog_name).await;
+    let activation = published.current_status.activation_status().unwrap();
+    assert!(activation.healthy_since.is_none());
+
     // Simulates passage of sufficient time for the alert to clear
     task_becomes_ok(harness, task_type, catalog_name).await;
 
     // Earlier failures are outside both windows, so this one restarts without alerting.
-    harness.fail_shard(&shard).await;
+    harness
+        .fail_shard(&shard_ref(published.last_build_id, catalog_name))
+        .await;
     let after_fail = harness.run_pending_controller(catalog_name).await;
     harness
         .control_plane()
@@ -518,6 +558,15 @@ async fn test_backoff_repeated_shard_failures(
 }
 
 pub(super) async fn publish_and_await_ready(
+    harness: &mut TestHarness,
+    task_type: models::CatalogType,
+    catalog_name: &str,
+) -> ControllerState {
+    publish_new_build(harness, task_type, catalog_name).await;
+    task_becomes_ok(harness, task_type, catalog_name).await
+}
+
+async fn publish_new_build(
     harness: &mut TestHarness,
     task_type: models::CatalogType,
     catalog_name: &str,
@@ -591,8 +640,7 @@ pub(super) async fn publish_and_await_ready(
         failures.is_empty(),
         "expected no shard failures, got: {failures:?}"
     );
-
-    task_becomes_ok(harness, task_type, catalog_name).await
+    after_publish
 }
 
 async fn task_becomes_ok(
@@ -754,6 +802,39 @@ async fn override_shard_status_last_ts(
     .fetch_one(&harness.pool)
     .await
     .expect("failed to override activation shard_health ts");
+}
+
+async fn override_shard_status_first_ts(
+    catalog_name: &str,
+    time_ago: chrono::Duration,
+    harness: &mut TestHarness,
+) {
+    let new_ts = (chrono::Utc::now() - time_ago).to_rfc3339();
+    sqlx::query!(
+        r#"update controller_jobs set
+        status = jsonb_set(status::jsonb, '{activation, shard_status, first_ts}', to_jsonb($2::text))::json
+        where live_spec_id = (select id from live_specs where catalog_name = $1)
+        and status->'activation'->'shard_status'->>'first_ts' is not null
+        returning 1 as "must_exist: bool";"#,
+        catalog_name,
+        new_ts,
+    )
+    .fetch_one(&harness.pool)
+    .await
+    .expect("failed to override activation shard_status first_ts");
+}
+
+/// Runs a shard health check that observes `code` for the task's shards.
+async fn run_shard_check(
+    harness: &mut TestHarness,
+    catalog_name: &str,
+    code: replica_status::Code,
+) {
+    harness
+        .control_plane()
+        .mock_shard_status(catalog_name, vec![code]);
+    override_shard_status_last_ts(catalog_name, chrono::Duration::minutes(1), harness).await;
+    harness.run_pending_controller(catalog_name).await;
 }
 
 async fn override_last_activated_at(
@@ -931,10 +1012,9 @@ async fn test_spec_deletion_cleans_up_alerts() {
 }
 
 /// Simulates the passage of time after a series of shard failures. The
-/// `shard_status` must already be `Ok`, or this will panic. The timestamps of
-/// all failure events will have `by_duration` subtracted from them. Also pushes
-/// back the `/activation/shard_status/first_ts` timestamp. This function is
-/// safe to call for shards that have not had any failures.
+/// timestamps of all failure events will have `by_duration` subtracted from
+/// them. Also pushes back `/activation/healthy_since`, if it's set. This
+/// function is safe to call for shards that have not had any failures.
 async fn push_back_last_failure_time(
     harness: &mut TestHarness,
     catalog_name: &str,
@@ -957,16 +1037,15 @@ async fn push_back_last_failure_time(
 
     sqlx::query!(
         r#"update controller_jobs set
-        status = jsonb_set(status::jsonb, '{activation, shard_status, first_ts}', to_jsonb($2::text))::json
+        status = jsonb_set(status::jsonb, '{activation, healthy_since}', to_jsonb($2::text))::json
         where live_spec_id = (select id from live_specs where catalog_name = $1)
-        and status->'activation'->'shard_status'->>'status' = 'Ok'
-        returning 1 as "must_exist: bool";"#,
+        and status->'activation'->>'healthy_since' is not null;"#,
         catalog_name,
         new_ts,
     )
-    .fetch_one(&harness.pool)
+    .execute(&harness.pool)
     .await
-    .expect("failed to override activation shard_health ts");
+    .expect("failed to push back healthy_since time");
 
     sqlx::query!(
         r#"update shard_failures set

@@ -39,6 +39,13 @@ type ActivationStatus {
 	"""
 	shardStatus: ShardStatusCheck
 	"""
+	The start of the task's current healthy period, used to resolve a
+	`ShardFailed` alert. An `Ok` shard status check sets it, and an observed
+	shard failure clears it. When shards return to `Ok` from `Pending`, it
+	moves forward by the time they spent `Pending`.
+	"""
+	healthySince: DateTime
+	"""
 	The time at which the last data plane activation was performed.
 	This could have been in order to activate a recent publication,
 	or in response to a shard failure.

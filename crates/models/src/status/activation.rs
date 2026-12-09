@@ -50,6 +50,14 @@ pub struct ActivationStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shard_status: Option<ShardStatusCheck>,
 
+    /// The start of the task's current healthy period, used to resolve a
+    /// `ShardFailed` alert. An `Ok` shard status check sets it, and an observed
+    /// shard failure clears it. When shards return to `Ok` from `Pending`, it
+    /// moves forward by the time they spent `Pending`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "crate::option_datetime_schema")]
+    pub healthy_since: Option<DateTime<Utc>>,
+
     /// The time at which the last data plane activation was performed.
     /// This could have been in order to activate a recent publication,
     /// or in response to a shard failure.
@@ -106,6 +114,7 @@ impl Default for ActivationStatus {
             recent_failure_count: 0,
             next_retry: None,
             shard_status: None,
+            healthy_since: None,
         }
     }
 }
