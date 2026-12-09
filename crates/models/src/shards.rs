@@ -120,8 +120,8 @@ pub const INDIRECT_SPECS: &str = "indirect-specs";
 
 impl ShardTemplate {
     /// Reports whether this task selects the V2 runtime, mirroring the reactor's
-    /// per-type rule. Captures have ratcheted to V2 unless explicitly pinned
-    /// false; derivations and materializations remain explicit opt-ins.
+    /// per-type rule. Captures and materializations have ratcheted to V2 unless
+    /// explicitly pinned false; derivations remain an explicit opt-in.
     pub fn uses_runtime_v2(&self, task_type: super::CatalogType) -> bool {
         let flag = self
             .flags
@@ -130,9 +130,8 @@ impl ShardTemplate {
 
         match task_type {
             super::CatalogType::Capture => flag != Some("false"),
-            super::CatalogType::Collection | super::CatalogType::Materialization => {
-                flag == Some("true")
-            }
+            super::CatalogType::Materialization => flag != Some("false"),
+            super::CatalogType::Collection => flag == Some("true"),
             super::CatalogType::Test => false,
         }
     }
@@ -196,9 +195,10 @@ mod test {
         assert!(shards(None).uses_runtime_v2(Capture));
         assert!(shards(Some("true")).uses_runtime_v2(Capture));
         assert!(!shards(Some("false")).uses_runtime_v2(Capture));
+        assert!(shards(None).uses_runtime_v2(Materialization));
+        assert!(!shards(None).uses_runtime_v2(Collection));
 
         for task_type in [Collection, Materialization] {
-            assert!(!shards(None).uses_runtime_v2(task_type));
             assert!(shards(Some("true")).uses_runtime_v2(task_type));
             assert!(!shards(Some("false")).uses_runtime_v2(task_type));
         }

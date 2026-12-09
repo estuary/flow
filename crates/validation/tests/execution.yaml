@@ -117,17 +117,6 @@ test://example/catalog.yaml:
         - resource: { table: one }
           source: acmeCo/source
 
-    # Requests VMM execution, but materializations default to the V1 runtime.
-    acmeCo/v1-materialization:
-      endpoint:
-        connector:
-          image: materialize/image
-          config: {}
-      vmm: true
-      bindings:
-        - resource: { table: two }
-          source: acmeCo/source
-
     acmeCo/ordinary-materialization:
       endpoint:
         connector:

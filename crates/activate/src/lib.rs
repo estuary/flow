@@ -464,7 +464,7 @@ pub fn unpack_journal_listing(resp: broker::ListResponse) -> anyhow::Result<Vec<
     Ok(v)
 }
 
-fn non_zero_shards_are_stateless(shard_template: &ShardSpec) -> bool {
+pub fn non_zero_shards_are_stateless(shard_template: &ShardSpec) -> bool {
     let Some(set) = shard_template.labels.as_ref() else {
         return false;
     };
@@ -480,10 +480,12 @@ fn non_zero_shards_are_stateless(shard_template: &ShardSpec) -> bool {
     }
 
     // TODO(whb): Remove this check when all tasks are running runtime v2.
-    labels::values(set, labels::RUNTIME_V2_FLAG)
+    let flag = labels::values(set, labels::RUNTIME_V2_FLAG)
         .first()
-        .map(|l| l.value.as_str())
-        == Some("true")
+        .map(|l| l.value.as_str());
+
+    flag == Some("true")
+        || (task_type == Some(labels::TASK_TYPE_MATERIALIZATION) && flag != Some("false"))
 }
 
 /// Determine the consumer shard and broker recovery log, disk, and ops journal
