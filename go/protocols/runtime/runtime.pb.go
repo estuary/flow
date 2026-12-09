@@ -1431,8 +1431,8 @@ func (m *Joined) XXX_DiscardUnknown() {
 var xxx_messageInfo_Joined proto.InternalMessageInfo
 
 // Task which is being processed by the runtime.
-// Sent from Controller to Shard, and from Shard zero (only) to Leader
-// after Joined. Other shards do not forward Task.
+// Sent from Controller to Shard after a consensus Joined, and then from
+// Shard zero (only) to Leader. Other shards do not forward Task.
 type Task struct {
 	// Task specification (protobuf-encoded bytes).
 	Spec []byte `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
