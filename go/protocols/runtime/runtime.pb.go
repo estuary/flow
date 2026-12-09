@@ -2130,6 +2130,8 @@ func (m *Synced) XXX_DiscardUnknown() {
 var xxx_messageInfo_Synced proto.InternalMessageInfo
 
 // Stop is sent Controller → Shard → Leader to request graceful shutdown.
+// A Stop which reaches a shard awaiting Joined instead abandons its Join:
+// the shard drops its leader stream and answers with a non-zero Joined.
 // A shard may also originate Stop to shed resources held by its session.
 type Stop struct {
 	XXX_NoUnkeyedLiteral struct{} `json:"-"`
