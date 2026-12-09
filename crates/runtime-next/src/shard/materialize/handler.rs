@@ -261,7 +261,6 @@ where
     let join_revision = join.etcd_mod_revision;
     let (joined, leader_stream) = tokio::select! {
         biased;
-        result = startup::dial_and_join(join, service.data_plane_signer.as_ref()) => result?,
         request = controller_rx.next() => {
             let verify = crate::verify("Materialize", "Stop", "controller");
             match request.map(|result| verify.ok(result)).transpose()? {
@@ -276,6 +275,7 @@ where
                 Some(request) => return Err(verify.fail_msg(request)),
             }
         }
+        result = startup::dial_and_join(join, service.data_plane_signer.as_ref()) => result?,
     };
 
     // Forward Joined to controller.
@@ -546,11 +546,10 @@ mod test {
         [
           {
             "Ok": {
-              "joined": {}
+              "joined": {
+                "maxEtcdRevision": "42"
+              }
             }
-          },
-          {
-            "Err": "Materialize protocol error (expected Open) from controller: {\"stop\":{}}"
           }
         ]
         "#);
