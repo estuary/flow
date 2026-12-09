@@ -3,11 +3,12 @@
 //! capture's session is of exactly one shard, which has no Leader.
 //!
 //! Each shard's `Shard` stream opens with a `SessionLoop`, and then carries a
-//! sequence of sessions: `Join` and `Task` to every shard, then responses until
-//! every shard reports `Stopped`. A session which stops on its own (for
-//! example an idempotent-recovery session, or a shard shedding pinned shuffle
-//! segments) is followed by the next, at the next `Join` revision. A requested
-//! stop (duration, SIGINT, SIGTERM) sends `Stop` to every shard.
+//! sequence of sessions: `Join` to every shard, `Task` to each shard once it
+//! reports `Joined`, then responses until every shard reports `Stopped`. A
+//! session which stops on its own (for example an idempotent-recovery session,
+//! or a shard shedding pinned shuffle segments) is followed by the next, at the
+//! next `Join` revision. A requested stop (duration, SIGINT, SIGTERM) sends
+//! `Stop` to every shard.
 //!
 //! Anything else — a stream error or EOF, a stale Join revision, or an
 //! unexpected message — is a failure of the run, returned without retry.
@@ -295,12 +296,6 @@ pub async fn drive<E: Envelope>(
                 shuffle_endpoint: shard.shuffle_endpoint.clone(),
                 leader_endpoint: leader_endpoint.clone(),
             }));
-            let _ = tx.send(E::task(proto::Task {
-                spec: spec.clone(),
-                max_transactions: 0, // Unbounded, as in production.
-                sqlite_vfs_uri: String::new(),
-                publisher_id: Default::default(), // Shard zero fills it in.
-            }));
         }
         events.record(
             "sessionStarted",
@@ -310,7 +305,7 @@ pub async fn drive<E: Envelope>(
         let (mut opened, mut stopped) = (vec![false; shards.len()], vec![false; shards.len()]);
         loop {
             let (index, response) = tokio::select! {
-                () = stop.cancelled(), if !stopping => {
+                () = stop.cancelled(), if !stopping && opened.iter().all(|o| *o) => {
                     stopping = true;
                     events.record("stopRequested", serde_json::json!({"task": name, "revision": revision}));
                     broadcast(E::stop);
@@ -335,7 +330,15 @@ pub async fn drive<E: Envelope>(
                         "{label} Join revision {revision} is stale (the Leader holds {max_etcd_revision})"
                     );
                 }
-                Response::Joined { .. } | Response::Synced => {}
+                Response::Joined { .. } => {
+                    let _ = request_txs[index].send(E::task(proto::Task {
+                        spec: spec.clone(),
+                        max_transactions: 0, // Unbounded, as in production.
+                        sqlite_vfs_uri: String::new(),
+                        publisher_id: Default::default(), // Shard zero fills it in.
+                    }));
+                }
+                Response::Synced => {}
                 Response::Opened => {
                     opened[index] = true;
                     if opened.iter().all(|o| *o) {

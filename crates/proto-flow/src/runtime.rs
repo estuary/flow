@@ -473,8 +473,8 @@ pub struct Joined {
     pub max_etcd_revision: i64,
 }
 /// Task which is being processed by the runtime.
-/// Sent from Controller to Shard, and from Shard zero (only) to Leader
-/// after Joined. Other shards do not forward Task.
+/// Sent from Controller to Shard after a consensus Joined, and then from
+/// Shard zero (only) to Leader. Other shards do not forward Task.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Task {
     /// Task specification (protobuf-encoded bytes).
