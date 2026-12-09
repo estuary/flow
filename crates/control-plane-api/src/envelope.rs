@@ -316,6 +316,10 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                         .into());
                     }
 
+                    // The GraphQL HTTP span declares `enduser.id`. It is recorded before the checks below, so their refusals identify the caller.
+                    tracing::Span::current()
+                        .record("enduser.id", tracing::field::display(verified.claims().sub));
+
                     // A banned or deleted user's access tokens stay validly
                     // signed until they expire, so refuse them here. The
                     // Snapshot learns of a ban within MAX_REFRESH_INTERVAL.

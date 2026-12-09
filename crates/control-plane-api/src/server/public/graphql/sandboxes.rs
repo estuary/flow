@@ -16,6 +16,7 @@ pub struct Sandbox {
 #[async_graphql::ComplexObject]
 impl Sandbox {
     /// A command started in this sandbox, or null if it does not exist.
+    #[tracing::instrument(name = "Sandbox.command", skip_all)]
     async fn command(
         &self,
         ctx: &Context<'_>,
@@ -35,6 +36,7 @@ impl Sandbox {
     }
 
     /// Commands started in this sandbox
+    #[tracing::instrument(name = "Sandbox.commands", skip_all)]
     async fn commands(&self, ctx: &Context<'_>) -> async_graphql::Result<Option<Vec<Command>>> {
         let env = ctx.data::<crate::Envelope>()?;
 
