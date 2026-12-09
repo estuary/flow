@@ -852,6 +852,8 @@ pub struct Synced {
     pub close_request_seq: u64,
 }
 /// Stop is sent Controller → Shard → Leader to request graceful shutdown.
+/// A Stop which reaches a shard awaiting Joined instead abandons its Join:
+/// the shard drops its leader stream and answers with a non-zero Joined.
 /// A shard may also originate Stop to shed resources held by its session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Stop {}

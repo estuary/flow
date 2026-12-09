@@ -7,12 +7,16 @@ use tracing::Instrument;
 
 pub(crate) async fn serve<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: crate::shard::Service<P, L>,
-    mut controller_rx: R,
+    controller_rx: R,
     controller_tx: mpsc::UnboundedSender<tonic::Result<proto::Derive>>,
 ) -> anyhow::Result<()>
 where
     R: futures::Stream<Item = tonic::Result<proto::Derive>> + Send + Unpin + 'static,
 {
+    // After a session reads the controller's EOF, the session loop reads
+    // again. Unfused, `proto_grpc::chunk::join` panics on that read.
+    let mut controller_rx = controller_rx.fuse();
+
     let verify = crate::verify("Derive", "SessionLoop", "controller");
     while let Some(result) = controller_rx.next().await {
         match verify.ok(result)? {
@@ -194,8 +198,28 @@ where
         "dialing leader and sending Join",
     );
 
-    let (joined, leader_stream) =
-        startup::dial_and_join(join, service.data_plane_signer.as_ref()).await?;
+    // A Stop before Joined abandons this Join. Retrying at the Join's own
+    // revision lets the controller rebuild its Join at once.
+    // A Stop means shard zero moved, so it wins over this leader's Joined.
+    let join_revision = join.etcd_mod_revision;
+    let (joined, leader_stream) = tokio::select! {
+        biased;
+        request = controller_rx.next() => {
+            let verify = crate::verify("Derive", "Stop", "controller");
+            match request.map(|result| verify.ok(result)).transpose()? {
+                Some(proto::Derive { stop: Some(_), .. }) => {
+                    service_kit::event!(tracing::Level::INFO, "leader", "controller abandoned Join");
+                    (proto::Joined { max_etcd_revision: join_revision }, None)
+                }
+                None => {
+                    handler.finish_ok();
+                    return Ok(db);
+                }
+                Some(request) => return Err(verify.fail_msg(request)),
+            }
+        }
+        result = startup::dial_and_join(join, service.data_plane_signer.as_ref()) => result?,
+    };
 
     _ = controller_tx.send(Ok(proto::Derive {
         joined: Some(joined),
@@ -205,7 +229,7 @@ where
         service_kit::event!(
             tracing::Level::DEBUG,
             "leader",
-            "leader returned non-zero max_etcd_revision; controller must retry Join",
+            "controller must retry Join",
         );
         handler.set_phase("awaiting-retry");
         handler.finish_ok();
@@ -300,7 +324,7 @@ mod test {
     use super::*;
 
     #[tokio::test]
-    async fn stop_awaiting_join_leaves_the_session_loop_serving() {
+    async fn stops_before_join_or_joined_leave_the_session_loop_serving() {
         let registry = service_kit::Registry::new();
         let (_connector_svc, connector_router) = ::connector::Service::new_local(
             String::new(),
@@ -320,9 +344,9 @@ mod test {
         );
 
         let (controller_tx, controller_rx) = mpsc::unbounded_channel();
-        let mut responses = service.spawn_derive(
+        let mut responses = service.spawn_derive(proto_grpc::chunk::join(
             tokio_stream::wrappers::UnboundedReceiverStream::new(controller_rx),
-        );
+        ));
 
         controller_tx
             .send(Ok(proto::Derive {
@@ -333,21 +357,48 @@ mod test {
                 ..Default::default()
             }))
             .unwrap();
-        controller_tx
-            .send(Ok(proto::Derive {
-                stop: Some(proto::Stop {}),
+        let stop = proto::Derive {
+            stop: Some(proto::Stop {}),
+            ..Default::default()
+        };
+        controller_tx.send(Ok(stop.clone())).unwrap();
+
+        // This listener accepts connections but never answers, so each Join
+        // waits on it forever.
+        let silent_leader = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let join = proto::Derive {
+            join: Some(proto::Join {
+                etcd_mod_revision: 42,
+                shards: vec![proto::join::Shard {
+                    id: "derive/test/task/0".to_string(),
+                    labeling: Some(Default::default()),
+                    ..Default::default()
+                }],
+                leader_endpoint: format!("http://{}", silent_leader.local_addr().unwrap()),
                 ..Default::default()
-            }))
-            .unwrap();
+            }),
+            ..Default::default()
+        };
+
+        // The controller abandons a Join with Stop, and the session loop
+        // serves the next Join. EOF during that Join ends the loop cleanly.
+        controller_tx.send(Ok(join.clone())).unwrap();
+        controller_tx.send(Ok(stop)).unwrap();
+        controller_tx.send(Ok(join)).unwrap();
         std::mem::drop(controller_tx);
 
         let mut collected = Vec::new();
         while let Some(response) = responses.recv().await {
-            collected.push(response);
+            collected.push(response.unwrap());
         }
-        assert!(
-            collected.is_empty(),
-            "session loop must absorb the Stop and close cleanly, got {collected:?}",
-        );
+        insta::assert_json_snapshot!(collected, @r#"
+        [
+          {
+            "joined": {
+              "maxEtcdRevision": "42"
+            }
+          }
+        ]
+        "#);
     }
 }
