@@ -2,6 +2,8 @@ pub mod capture;
 pub(crate) mod connector;
 pub mod derive;
 pub mod disk;
+#[cfg(test)]
+pub(crate) mod fixtures;
 pub mod materialize;
 pub(crate) mod recovery;
 pub mod rocksdb;

@@ -461,4 +461,132 @@ mod test {
         ]
         "#);
     }
+
+    fn test_service()
+    -> crate::shard::Service<crate::publish::RecordingPublisherFactory, crate::TracingLoggerFactory>
+    {
+        let registry = service_kit::Registry::new();
+        let (_connector_svc, connector_router) = ::connector::Service::new_local(
+            String::new(),
+            None,
+            registry.clone(),
+            std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
+        );
+        crate::shard::Service::new(
+            std::sync::Arc::new(connector_router),
+            None,
+            "test/task".to_string(),
+            crate::publish::RecordingPublisherFactory,
+            crate::TracingLoggerFactory,
+            registry,
+            None,
+            crate::shard::Disks::Persistent { uds_path: None },
+        )
+    }
+
+    fn session_loop() -> proto::Materialize {
+        proto::Materialize {
+            session_loop: Some(proto::SessionLoop {
+                rocksdb_descriptor: None,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn join(leader_endpoint: String) -> proto::Materialize {
+        proto::Materialize {
+            join: Some(proto::Join {
+                etcd_mod_revision: 42,
+                shards: vec![proto::join::Shard {
+                    id: "materialize/test/task/0".to_string(),
+                    labeling: Some(Default::default()),
+                    ..Default::default()
+                }],
+                leader_endpoint,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn stop() -> proto::Materialize {
+        proto::Materialize {
+            stop: Some(proto::Stop {}),
+            ..Default::default()
+        }
+    }
+
+    // The Stop becomes ready in the same poll as the leader's consensus
+    // Joined. `fixtures::gated` withholds it until the leader has written
+    // Joined and does not wake the session, so the session first sees the
+    // Stop in the poll that the leader stream wakes.
+    #[tokio::test]
+    async fn stop_ready_with_consensus_joined() {
+        let service = test_service();
+        let (leader_endpoint, joined_written) =
+            crate::shard::fixtures::serve_consensus_leader().await;
+
+        let (controller_tx, tail) = mpsc::unbounded_channel();
+        controller_tx.send(Ok(stop())).unwrap();
+
+        let mut responses =
+            service.spawn_materialize(proto_grpc::chunk::join(crate::shard::fixtures::gated(
+                vec![session_loop(), join(leader_endpoint)],
+                tail,
+                joined_written,
+            )));
+
+        let mut collected = vec![responses.recv().await.unwrap()];
+        std::mem::drop(controller_tx);
+        while let Some(response) = responses.recv().await {
+            collected.push(response);
+        }
+        insta::assert_json_snapshot!(crate::shard::fixtures::snapshot(collected), @r#"
+        [
+          {
+            "Ok": {
+              "joined": {}
+            }
+          },
+          {
+            "Err": "Materialize protocol error (expected Open) from controller: {\"stop\":{}}"
+          }
+        ]
+        "#);
+    }
+
+    // The Stop arrives after the session has forwarded a consensus Joined.
+    #[tokio::test]
+    async fn stop_after_forwarded_consensus_joined() {
+        let service = test_service();
+        let (leader_endpoint, _joined_written) =
+            crate::shard::fixtures::serve_consensus_leader().await;
+
+        let (controller_tx, controller_rx) = mpsc::unbounded_channel();
+        let mut responses = service.spawn_materialize(proto_grpc::chunk::join(
+            tokio_stream::wrappers::UnboundedReceiverStream::new(controller_rx),
+        ));
+        controller_tx.send(Ok(session_loop())).unwrap();
+        controller_tx.send(Ok(join(leader_endpoint))).unwrap();
+
+        let mut collected = vec![responses.recv().await.unwrap()];
+        controller_tx.send(Ok(stop())).unwrap();
+        std::mem::drop(controller_tx);
+        while let Some(response) = responses.recv().await {
+            collected.push(response);
+        }
+        insta::assert_json_snapshot!(crate::shard::fixtures::snapshot(collected), @r#"
+        [
+          {
+            "Ok": {
+              "joined": {}
+            }
+          },
+          {
+            "Err": "Materialize protocol error (expected Open) from controller: {\"stop\":{}}"
+          }
+        ]
+        "#);
+    }
 }
