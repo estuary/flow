@@ -84,8 +84,8 @@ end;
 $$ language plpgsql;
 
 -- This redeems the secret twice in sequence. pgTAP runs in one session, so it
--- can't cover two concurrent redemptions, which the row lock in
--- generate_access_token prevents.
+-- can't cover two concurrent redemptions, which generate_access_token's
+-- conditional update prevents.
 create function tests.test_single_use_secret_cannot_be_redeemed_twice()
 returns setof text as $$
 declare
@@ -326,7 +326,7 @@ begin
     bob_response->>'id', bob_response->>'secret');
 
   set role postgres;
-  update auth.users set email = email where id = alice_id;
+  update auth.users set email = email, banned_until = banned_until, deleted_at = deleted_at where id = alice_id;
   update auth.users set banned_until = now() - interval '1 day' where id = alice_id;
   return query select results_eq(
     $i$ select detail, valid_for = interval '0' from refresh_tokens order by detail $i$,

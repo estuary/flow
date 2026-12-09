@@ -1,8 +1,8 @@
 -- on_user_disabled revokes a user's refresh tokens, and those they created for
 -- another account, only when they're banned or deleted after it was created.
 -- Users already banned or soft-deleted before then may still have such tokens.
--- Those tokens work again once a ban lapses or is lifted, and a key created
--- for another account works throughout, so revoke them once here.
+-- Those tokens, including keys created for another account, work again once
+-- a ban lapses or is lifted, so revoke them once here.
 
 begin;
 

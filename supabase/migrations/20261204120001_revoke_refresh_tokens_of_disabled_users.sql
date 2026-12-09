@@ -5,14 +5,14 @@
 -- lapsed `banned_until`.
 --
 -- The tokens a user created for another account (`created_by`, as for a
--- service-account key) are revoked too. The other account isn't banned, so
--- nothing else would stop the disabled user from using a key they created.
+-- service-account key) are revoked too. generate_access_token refuses them
+-- only while the author is disabled.
 
 begin;
 
 -- Tokens are revoked as revokeApiKey and revokeRefreshToken do. A zero
--- `valid_for` fails generate_access_token's expiry check, and the row stays
--- for audit, with `updated_at` and `uses` unchanged.
+-- `valid_for` marks the token revoked, which generate_access_token refuses.
+-- The row stays for audit, with `updated_at` and `uses` unchanged.
 --
 -- GoTrue may list every column when it saves a user, so `update of` alone
 -- would fire on unrelated saves. The WHEN clause limits the revocation to

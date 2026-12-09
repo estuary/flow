@@ -14,15 +14,12 @@ create or replace function public.generate_access_token(refresh_token_id public.
 declare
   rt refresh_tokens;
   rt_new_secret text;
+  rt_new_hash text;
   access_token text;
 begin
 
-  -- Lock the row so two exchanges of the same token can't run at once.
-  -- The second waits for the first to finish, then sees the new hash.
-  -- This way a single-use secret works only once.
   select * into rt from refresh_tokens where
-    refresh_tokens.id = refresh_token_id
-  for update;
+    refresh_tokens.id = refresh_token_id;
 
   if not found then
     raise 'could not find refresh_token with the given `refresh_token_id`';
@@ -60,21 +57,36 @@ begin
   ), internal.access_token_jwt_secret()) into access_token
   limit 1;
 
+  -- Update only if the token is still as checked above. A concurrent exchange
+  -- of the same single-use secret changes its hash, and a concurrent
+  -- revocation zeroes its valid_for. Either makes this exchange fail.
   if rt.multi_use = false then
     rt_new_secret = gen_random_uuid();
+    rt_new_hash = crypt(rt_new_secret, gen_salt('bf'));
     update refresh_tokens
       set
-        hash = crypt(rt_new_secret, gen_salt('bf')),
+        hash = rt_new_hash,
         uses = (uses + 1),
         updated_at = clock_timestamp()
-      where refresh_tokens.id = rt.id;
+      where refresh_tokens.id = rt.id
+        and refresh_tokens.hash = rt.hash
+        and refresh_tokens.valid_for <> interval '0';
+
+    if not found then
+      raise 'refresh_token is no longer valid';
+    end if;
   else
     -- re-set the updated_at timer so the token's validity is refreshed
     update refresh_tokens
       set
         uses = (uses + 1),
         updated_at = clock_timestamp()
-      where refresh_tokens.id = rt.id;
+      where refresh_tokens.id = rt.id
+        and refresh_tokens.valid_for <> interval '0';
+
+    if not found then
+      raise 'refresh_token has been revoked';
+    end if;
   end if;
 
   if rt_new_secret is null then
@@ -90,7 +102,6 @@ begin
         )
     );
   end if;
-commit;
 end
 $$;
 
