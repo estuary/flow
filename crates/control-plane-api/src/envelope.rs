@@ -287,6 +287,9 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                 Option::<TypedHeader<Authorization<Bearer>>>::from_request_parts(parts, state)
                     .await?;
 
+            let refresh = state.snapshot.token();
+            let snapshot = refresh.result().expect("Snapshot refresh never fails");
+
             let maybe_claims = match maybe_bearer {
                 Some(TypedHeader(auth)) => {
                     let mut token = auth.token();
@@ -313,6 +316,16 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                         .into());
                     }
 
+                    // A banned or deleted user's access tokens stay validly
+                    // signed until they expire, so refuse them here. The
+                    // Snapshot learns of a ban within MAX_REFRESH_INTERVAL.
+                    if snapshot.is_user_disabled(verified.claims().sub, tokens::now()) {
+                        return Err(tonic::Status::unauthenticated(
+                            "invalid, expired, or unknown credential",
+                        )
+                        .into());
+                    }
+
                     MaybeControlClaims::with_verified(verified)?
                 }
                 None => MaybeControlClaims::with_unauthenticated(),
@@ -327,7 +340,7 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
             Ok(Envelope {
                 maybe_claims,
                 retry_after: retry_after.unwrap_or(tokens::DateTime::UNIX_EPOCH),
-                refresh: state.snapshot.token(),
+                refresh,
                 received,
                 started_set: started.is_some(),
                 started: bound_started(started.unwrap_or(received), received),
@@ -345,6 +358,8 @@ impl aide::operation::OperationInput for Envelope {}
 
 #[cfg(test)]
 mod test {
+    use crate::test_server;
+
     #[test]
     fn bound_started_clamps_to_the_window_before_received() {
         let received: tokens::DateTime = "2026-12-07T12:00:00Z".parse().unwrap();
@@ -372,6 +387,76 @@ mod test {
             "2026-12-07T12:00:01Z => 2026-12-07T12:00:00+00:00",
             "2100-01-01T00:00:00Z => 2026-12-07T12:00:00+00:00",
             "1960-01-01T00:00:00Z => 2026-12-07T11:55:00+00:00",
+        ]
+        "#);
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn test_disabled_user_tokens_are_refused(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        // Alice is active. Bob is banned, Carol's ban has lapsed,
+        // and Dave is deleted.
+        sqlx::query(
+            r#"
+            insert into auth.users (id, email, banned_until, deleted_at) values
+              ('22222222-2222-2222-2222-222222222222', 'bob@example.test', now() + interval '1 day', null),
+              ('33333333-3333-3333-3333-333333333333', 'carol@example.test', now() - interval '1 day', null),
+              ('44444444-4444-4444-4444-444444444444', 'dave@example.test', null, now());
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), false).await,
+        )
+        .await;
+
+        let query = serde_json::json!({
+            "query": r#"query { liveSpecs(by: { prefix: "aliceCo/" }) { edges { node { catalogName } } } }"#,
+        });
+
+        let mut outcomes = Vec::new();
+        for (name, byte) in [
+            ("alice", 0x11),
+            ("bob", 0x22),
+            ("carol", 0x33),
+            ("dave", 0x44),
+        ] {
+            let token = server.make_access_token(uuid::Uuid::from_bytes([byte; 16]), None);
+            let response = server
+                .rest_client()
+                .post("/api/graphql", &query, Some(&token))
+                .send()
+                .await
+                .unwrap();
+            outcomes.push((name, response.status().as_u16()));
+        }
+
+        insta::assert_debug_snapshot!(outcomes, @r#"
+        [
+            (
+                "alice",
+                200,
+            ),
+            (
+                "bob",
+                401,
+            ),
+            (
+                "carol",
+                200,
+            ),
+            (
+                "dave",
+                401,
+            ),
         ]
         "#);
     }
