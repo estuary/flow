@@ -3,37 +3,46 @@
 //! connector containers do. Containers use the host's network, so commands
 //! reach the stack's services on localhost.
 //!
-//! Containers run the configured image, built from `local/sandbox.Dockerfile`
-//! by `mise run local:sandbox-image`, as its user. The image includes a stack's
-//! flowctl at [`FLOWCTL_PATH`] and flow-connector-init beside it, so a sandbox
-//! runs the build which its image had when the sandbox last started. Each
-//! container's sandbox-init listens on a Unix socket in its own directory of
-//! the host, which is bind-mounted into the container. So clients of sandboxes
-//! must run on the host.
+//! It mimics the Cloud Run provider ([`super::cloud_run`]), and runs the same
+//! image: the `local` target of `local/sandbox.Dockerfile`, which `mise run
+//! local:sandbox-image` builds and which adds the stack's CA. The image
+//! includes a stack's flowctl and flow-connector-init, so a sandbox runs the
+//! build which its image had when the sandbox last started. It differs from
+//! Cloud Run in transport, auth, and how soon a lost instance is found.
+//!
+//! - Each container's sandbox-init listens on a Unix socket in its own
+//!   directory of the host, which is bind-mounted into the container. So
+//!   clients of sandboxes must run on the host, and need no auth.
+//! - A removed container's socket refuses connections, which the controller
+//!   treats as unreachable: the sandbox fails after the probe window
+//!   ([`super::controller::PROBE_WINDOW`]), where a lost Cloud Run instance
+//!   fails at once. `docker kill` reproduces a lost instance, and `docker
+//!   pause` a silent one, whose Exec streams stay open without heartbeats.
 //!
 //! A container is named by its instance's handle (`sbx-...`). Its root
 //! filesystem is read-only. Commands may write only `/work`, a tmpfs no larger
-//! than a snapshot may be, which holds durable state, and `/tmp` and
-//! `/var/tmp`, tmpfs of [`TMP_BYTES`] each which hold temporary state and
-//! which snapshots leave out. `TMPDIR` is unset, so temporary files default to
-//! `/tmp`. Commands run connectors with rootless Podman, under the AppArmor
-//! profile `flow-sandbox` which `mise run local:sandbox-image` loads.
+//! than a snapshot may be, which holds durable state, and `/tmp`, a tmpfs of
+//! [`TMP_BYTES`] which holds temporary state and which snapshots leave out.
+//! The image makes `/var/tmp` a link to `/tmp`. A container has
+//! [`MEMORY_BYTES`] of memory, as a Cloud Run instance does, and its tmpfs
+//! files count against it. So sandbox-init reports the usage which an instance
+//! would, and a container is killed when an instance would be.
+//!
+//! The image's entrypoint, `sandbox-entry`, runs sandbox-init in a user and
+//! mount namespace, where commands run connectors with rootless Podman. That
+//! needs the AppArmor profile `flow-sandbox`, which `mise run
+//! local:sandbox-image` loads. `docker exec` lands outside the namespace, so
+//! it can't see Podman's images or containers. Commands which need them run
+//! through sandbox-init's Exec, as the MCP server's do.
+//!
 //! Containers have no restart policy. A host reboot or Docker restart ends them,
 //! and their sandboxes fail with the loss of `/work` since their last snapshot.
 //! Nothing removes the containers of deleted records, as after `supabase db reset`.
 //! `docker ps --all --filter name=sbx-` lists the containers of every stack on
 //! the daemon.
 
-use super::provider::{Endpoint, Provider, State};
+use super::provider::{Endpoint, FLOWCTL_PATH, MEMORY_BYTES, Provider, State, TMP_BYTES};
 use anyhow::Context;
-
-/// Path of flowctl in each container.
-pub const FLOWCTL_PATH: &str = "/usr/local/bin/flowctl";
-
-/// Size limit of each of a container's `/tmp` and `/var/tmp`. `/tmp` holds
-/// rootless Podman's images and containers, as well as commands' temporary
-/// files and caches, and `/var/tmp` stages Podman's pulls.
-pub const TMP_BYTES: u64 = 1 << 31;
 
 /// Directory of each container which holds its sandbox-init socket.
 const SOCKET_DIR: &str = "/run/sandbox";
@@ -96,7 +105,7 @@ impl Provider for Docker {
         "docker"
     }
 
-    async fn start(&self, handle: &str) -> anyhow::Result<State> {
+    async fn start(&self, _sandbox: models::Id, handle: &str) -> anyhow::Result<State> {
         let image = self.image()?;
         let dir = self.socket_dir(handle)?;
         let state = Container {
@@ -135,6 +144,8 @@ impl Provider for Docker {
         let mut cmd = docker_cli();
         cmd.args(["run", "--detach", "--pull", "never", "--read-only"])
             .args(["--network", "host", "--name", handle])
+            .arg(format!("--memory={MEMORY_BYTES}"))
+            .arg(format!("--memory-swap={MEMORY_BYTES}"))
             // Docker mounts a tmpfs noexec by default, but commands build and
             // run programs in /work, such as Python venvs with native modules.
             .arg(format!(
@@ -142,21 +153,18 @@ impl Provider for Docker {
                 self.work_bytes
             ))
             // Temporary state, including rootless Podman's images and
-            // containers, goes in /tmp, which snapshots leave out. /var/tmp is
-            // writable as in Cloud Run, whose container filesystems are, and
-            // Podman stages pulls in it.
+            // containers, goes in /tmp, which snapshots leave out.
             .arg(format!("--tmpfs=/tmp:size={TMP_BYTES},mode=1777,exec"))
-            .arg(format!("--tmpfs=/var/tmp:size={TMP_BYTES},mode=1777"))
-            // Commands run connectors in rootless Podman containers, which
-            // create user namespaces and mounts (`local/sandbox.apparmor`),
-            // write the sysctls of their own network namespaces, and reach the
-            // network through pasta's TUN device. The container's user stays
+            // sandbox-entry creates a user and mount namespace, and nested
+            // containers make mounts, which Docker's seccomp filter and default
+            // AppArmor profile deny (`local/sandbox.apparmor`). Each connector's PID
+            // namespace mounts a fresh proc, which the kernel refuses while
+            // Docker masks paths of /proc. The container's user stays
             // unprivileged on the host.
             .args([
                 "--security-opt=seccomp=unconfined",
                 "--security-opt=apparmor=flow-sandbox",
                 "--security-opt=systempaths=unconfined",
-                "--device=/dev/net/tun",
             ])
             .arg(format!(
                 "--mount=type=bind,source={},target={SOCKET_DIR}",
@@ -166,7 +174,8 @@ impl Provider for Docker {
         for (name, value) in &self.env {
             cmd.arg(format!("--env={name}={value}"));
         }
-        // sandbox-init is PID 1, without `--init`.
+        // The image's entrypoint runs sandbox-init, which becomes PID 1,
+        // without `--init`.
         cmd.arg(image).args([
             FLOWCTL_PATH,
             "raw",

@@ -20,6 +20,10 @@ impl Server {
             work_root: dir.path().join("work"),
             kill_grace: Duration::from_millis(500),
             drain_timeout: Duration::from_millis(300),
+            tmp_root: dir.path().to_path_buf(),
+            // Tests which don't set it see no heartbeats.
+            heartbeat_interval: Duration::from_secs(3600),
+            usage_log_interval: Duration::from_secs(3600),
         };
         config(&mut cfg);
 
@@ -581,6 +585,52 @@ async fn test_output_limit() {
         error: None,
     }
     "#);
+}
+
+#[tokio::test]
+async fn test_heartbeats() {
+    let mut server = Server::start(|cfg| cfg.heartbeat_interval = Duration::from_millis(200)).await;
+    server.restore(Vec::new()).await.unwrap();
+
+    let requests = futures::stream::iter([proto::ExecRequest {
+        start: Some(start("ws", "sleep 0.7; echo done")),
+        ..Default::default()
+    }]);
+    let mut responses = server.client.exec(requests).await.unwrap().into_inner();
+
+    let mut kinds = Vec::new();
+    let mut usages = Vec::new();
+    while let Some(response) = responses.message().await.unwrap() {
+        if let Some(usage) = response.usage {
+            kinds.push("heartbeat");
+            usages.push(usage);
+        } else if response.exit.is_some() {
+            kinds.push("exit");
+        } else {
+            kinds.push("output");
+        }
+    }
+
+    // A quiet command still gets heartbeats, and none follows its Exit.
+    let heartbeats = kinds.iter().filter(|kind| **kind == "heartbeat").count();
+    assert!(heartbeats >= 2, "{kinds:?}");
+    assert_eq!(kinds[heartbeats..], ["output", "exit"], "{kinds:?}");
+
+    for usage in usages {
+        assert!(usage.memory_used_bytes > 0, "{usage:?}");
+        assert!(
+            usage.memory_used_bytes <= usage.memory_peak_bytes,
+            "{usage:?}"
+        );
+        assert!(
+            usage.memory_peak_bytes <= usage.memory_limit_bytes,
+            "{usage:?}"
+        );
+        for volume in [usage.work.unwrap(), usage.tmp.unwrap()] {
+            assert!(volume.size_bytes > 0, "{volume:?}");
+            assert!(volume.used_bytes <= volume.size_bytes, "{volume:?}");
+        }
+    }
 }
 
 fn is_alive(pid: i32) -> bool {

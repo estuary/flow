@@ -1,0 +1,84 @@
+---
+source: crates/control-plane-api/src/sandboxes/cloud_run.rs
+expression: "instance_body(&config, sandbox, \"sbx-0123456789abcdef\")"
+---
+{
+  "containers": [
+    {
+      "args": [
+        "/usr/local/bin/flowctl",
+        "raw",
+        "sandbox-init",
+        "--port",
+        "8080"
+      ],
+      "env": [
+        {
+          "name": "FLOW_AGENT_URL",
+          "value": "https://agent.example/"
+        },
+        {
+          "name": "FLOW_DASHBOARD_URL",
+          "value": "https://dashboard.example/"
+        }
+      ],
+      "image": "us-east4-docker.pkg.dev/acme-sandboxes/sandbox/flow-sandbox@sha256:0123",
+      "ports": [
+        {
+          "containerPort": 8080,
+          "name": "h2c"
+        }
+      ],
+      "resources": {
+        "limits": {
+          "cpu": "2",
+          "memory": "8192Mi"
+        }
+      },
+      "volumeMounts": [
+        {
+          "mountPath": "/work",
+          "name": "work"
+        },
+        {
+          "mountPath": "/tmp",
+          "name": "tmp"
+        }
+      ]
+    }
+  ],
+  "ingress": "INGRESS_TRAFFIC_ALL",
+  "labels": {
+    "flow-sandbox": "0102030405060708",
+    "flow-sandbox-handle": "sbx-0123456789abcdef",
+    "team": "platform"
+  },
+  "restartPolicy": "NEVER",
+  "serviceAccount": "sandbox-runtime@acme-sandboxes.iam.gserviceaccount.com",
+  "sshEnabled": false,
+  "volumes": [
+    {
+      "emptyDir": {
+        "medium": "MEMORY",
+        "sizeLimit": "1024Mi"
+      },
+      "name": "work"
+    },
+    {
+      "emptyDir": {
+        "medium": "MEMORY",
+        "sizeLimit": "3072Mi"
+      },
+      "name": "tmp"
+    }
+  ],
+  "vpcAccess": {
+    "egress": "ALL_TRAFFIC",
+    "networkInterfaces": [
+      {
+        "network": "sandbox",
+        "subnetwork": "sandbox-us-east4"
+      }
+    ]
+  }
+}

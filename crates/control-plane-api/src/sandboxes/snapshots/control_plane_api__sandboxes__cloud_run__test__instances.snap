@@ -1,0 +1,11 @@
+---
+source: crates/control-plane-api/src/sandboxes/cloud_run.rs
+expression: parsed
+---
+[
+  "creating: Observed { status: Pending, url: None }",
+  "ready: Observed { status: Ready, url: Some(\"https://sbx-0123456789abcdef-1234.us-east4.run.app\") }",
+  "failed: Observed { status: Failed(\"CONTAINER_MISSING: Image not found.\"), url: Some(\"https://sbx-0123456789abcdef-1234.us-east4.run.app\") }",
+  "exited: Observed { status: Failed(\"INSTANCE_NON_ZERO_EXIT_CODE\"), url: Some(\"https://sbx-0123456789abcdef-1234.us-east4.run.app\") }",
+  "deleting: Observed { status: Deleting, url: Some(\"https://sbx-0123456789abcdef-1234.us-east4.run.app\") }"
+]

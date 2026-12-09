@@ -108,15 +108,21 @@ first use of a `gs://` URL. A put is atomic. Build databases
   an instance and restores the snapshot through sandbox-init, stops a sandbox
   idle past `--sandbox-idle-timeout` (or told to), and snapshots `/work`
   before it terminates the instance. A sandbox whose `/work` is lost, or whose
-  instance stays unreachable, is FAILED. An agent which runs automations
+  instance stays unreachable, is FAILED. An instance whose URL answers 404
+  (UNIMPLEMENTED), as a lost Cloud Run instance's does, fails it at once. An agent which runs automations
   requires a default provider (`--sandbox-provider`) and a snapshot store.
 - `sandboxes/snapshots.rs`: snapshots as `<id>.tar.gz` under
   `--sandbox-snapshots-root`, a `gs://` or `file://` URL of `object_store.rs`.
   A put of a body over `--sandbox-snapshot-max-mib` stores nothing.
 - `sandboxes/provider.rs`: `Provider`, the interface to a host of instances:
   start, prepare, terminate, and the `Endpoint` of an instance's
-  sandbox-init. It's implemented by `docker.rs` (local development, see
-  `local/README.md`) and `fake.rs` (tests, with in-process sandbox-inits).
+  sandbox-init. It's implemented by `cloud_run.rs` (production: Cloud Run
+  instances through the Admin API, dialed with an invoker's ID token),
+  `docker.rs` (local development, which mimics Cloud Run; see
+  `local/README.md`), and `fake.rs` (tests, with in-process sandbox-inits).
+  Both real providers run `local/sandbox.Dockerfile`'s image, whose
+  entrypoint `sandbox-entry` runs sandbox-init in a user and mount namespace
+  for rootless Podman.
 - `sandboxes/credentials.rs`: approvals of capability and prefix masks for the
   commands of a sandbox. A workspace isn't a security boundary, so an approval
   covers every workspace. Nothing secret is stored.

@@ -9,6 +9,7 @@
 //! and is the only writer of its status and instance. The API sends it
 //! [`Message`]s.
 
+pub mod cloud_run;
 pub mod controller;
 pub mod credentials;
 pub mod docker;
@@ -78,11 +79,13 @@ pub enum Message {
 #[derive(Debug, clap::Args)]
 pub struct Config {
     /// Kind of the sandbox provider which hosts the instances of starting
-    /// sandboxes, such as `docker`. That provider must also be configured.
+    /// sandboxes: `cloud-run` or `docker`. That provider must also be configured.
     /// Agents which run sandbox controllers require it. Without it, an agent's
     /// API can't create sandboxes, but serves those of configured providers.
     #[arg(long = "sandbox-provider", env = "SANDBOX_PROVIDER")]
     pub default_provider: Option<String>,
+    #[command(flatten)]
+    pub cloud_run: Option<cloud_run::CloudRun>,
     #[command(flatten)]
     pub docker: Option<docker::Docker>,
     /// A running sandbox which has had no open command for this long is
@@ -158,6 +161,7 @@ impl Providers {
     ) -> anyhow::Result<(Self, Option<snapshots::Store>)> {
         let Config {
             default_provider,
+            cloud_run,
             docker,
             idle_timeout: _,
             snapshots_root,
@@ -174,6 +178,13 @@ impl Providers {
         .collect();
 
         let mut providers: Vec<Arc<dyn Provider>> = Vec::new();
+
+        if let Some(mut cloud_run) = cloud_run {
+            () = cloud_run.validate()?;
+            cloud_run.env = env.clone();
+            cloud_run.work_bytes = snapshot_max_mib << 20;
+            providers.push(Arc::new(cloud_run));
+        }
 
         if let Some(docker) = docker {
             anyhow::ensure!(
@@ -699,6 +710,37 @@ mod tests {
         }));
     }
 
+    /// An instance which answers UNIMPLEMENTED is gone, and its sandbox fails
+    /// at once. One which can't be dialed is retried through the probe window.
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn gone_instances_fail_at_once(pool: sqlx::PgPool) {
+        setup(&pool).await;
+        let fake = Arc::new(Fake::new("fake"));
+        let providers = providers(&[&fake], Some("fake"));
+        let (snapshots, dir) = fake::snapshots();
+
+        fake::create_running(&providers, &snapshots, &pool, USER, "acmeCo/gone").await;
+        fake.vanish(&fake.only_handle()).await;
+        fake::create_running(&providers, &snapshots, &pool, USER, "acmeCo/unreachable").await;
+        let unreachable = fake.inner.lock().unwrap().handles.last().unwrap().clone();
+        fake.lose(&unreachable);
+        fake::wake_controllers(&pool).await;
+
+        let controller = super::controller::Controller {
+            providers: providers.clone(),
+            snapshots: snapshots.clone(),
+            idle_timeout: DAY,
+            probe_window: DAY,
+        };
+        let errors = fake::run_controllers(&pool, controller).await;
+
+        insta::assert_json_snapshot!(serde_json::json!({
+            "errors": errors,
+            "calls": fake.calls(),
+            "records": records(&pool, &dir).await,
+        }));
+    }
+
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn idle_sandboxes_stop(pool: sqlx::PgPool) {
         setup(&pool).await;
@@ -1122,8 +1164,11 @@ mod tests {
                 .try_get_matches_from(args);
             match matches.and_then(|m| <Args as clap::FromArgMatches>::from_arg_matches(&m)) {
                 Ok(Args { sandboxes }) => format!(
-                    "default {:?}, docker {:?}, idle {:?}, snapshots {:?} max {}MiB",
+                    "default {:?}, cloud run {:?}, docker {:?}, idle {:?}, snapshots {:?} max {}MiB",
                     sandboxes.default_provider,
+                    sandboxes
+                        .cloud_run
+                        .map(|cloud_run| (cloud_run.image, cloud_run.labels)),
                     sandboxes
                         .docker
                         .map(|docker| (docker.image, docker.sockets)),
@@ -1147,6 +1192,12 @@ mod tests {
             parse(&[
                 "--sandbox-snapshots-root=gs://a-bucket/sandboxes/",
                 "--sandbox-snapshot-max-mib=10",
+            ]),
+            parse(&[
+                "--sandbox-provider=cloud-run",
+                "--cloud-run-sandbox-image=flow-sandbox@sha256:0123",
+                "--cloud-run-sandbox-labels=a=1,b=2",
+                "--docker-sandbox-image=flow-sandbox:a",
             ]),
         ]);
     }

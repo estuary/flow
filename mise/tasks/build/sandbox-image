@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Build the release sandbox image (flow-sandbox), push it to a registry, and print its digest"
+#USAGE flag "--repository <repository>" required=#true help="Docker repository to push flow-sandbox to, such as us-east4-docker.pkg.dev/PROJECT/sandbox"
+#USAGE flag "--tag <tag>" help="Tag to push (default: the checkout's short commit)"
+#USAGE flag "--bin-dir <dir>" help="Directory of already-built flowctl and flow-connector-init to use, rather than building release binaries"
+
+# Builds the `release` target of local/sandbox.Dockerfile. Providers pin the
+# image by digest, which is the last line of output. The caller logs in to the
+# registry first.
+
+REPOSITORY="${usage_repository%/}"
+TAG="${usage_tag:-$(git rev-parse --short HEAD)}"
+IMAGE="${REPOSITORY}/flow-sandbox:${TAG}"
+ROOT="$(git rev-parse --show-toplevel)"
+
+BIN_DIR="${usage_bin_dir:-}"
+if [ -z "${BIN_DIR}" ]; then
+    mise run build:rocksdb
+    rustup target add "$(uname -m)-unknown-linux-musl"
+
+    SQLX_OFFLINE=true cargo build --locked --release -p flowctl
+    cargo build --locked --release --target "$(uname -m)-unknown-linux-musl" -p connector-init
+
+    BIN_DIR="$(mktemp -d)"
+    trap 'rm -rf "${BIN_DIR}"' EXIT
+    install -m 0755 "${CARGO_TARGET_DIR}/release/flowctl" "${BIN_DIR}/flowctl"
+    install -m 0755 "${CARGO_TARGET_DIR}/$(uname -m)-unknown-linux-musl/release/flow-connector-init" \
+        "${BIN_DIR}/flow-connector-init"
+fi
+for bin in flowctl flow-connector-init; do
+    if [ ! -x "${BIN_DIR}/${bin}" ]; then
+        echo "Error: ${BIN_DIR}/${bin} is missing or not executable" >&2
+        exit 1
+    fi
+done
+
+docker build --target release --tag "${IMAGE}" \
+    --build-context "flow-bin=${BIN_DIR}" \
+    - < "${ROOT}/local/sandbox.Dockerfile" >&2
+docker push "${IMAGE}" >&2
+
+# The digest the registry assigned, as a reference providers can pin.
+docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}" \
+    | grep -F "${REPOSITORY}/flow-sandbox@" | head -n 1

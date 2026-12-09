@@ -37,7 +37,12 @@ pub struct Cli {
     #[clap(long, default_value = "default", env = "FLOWCTL_PROFILE")]
     profile: String,
     /// Docker network used by locally-run connector images.
-    #[clap(long = "network", global = true, default_value = "bridge")]
+    #[clap(
+        long = "network",
+        global = true,
+        default_value = "bridge",
+        env = "FLOWCTL_CONNECTOR_NETWORK"
+    )]
     connector_network: String,
 
     #[clap(subcommand)]
@@ -217,6 +222,22 @@ impl CliContext {
 }
 
 impl Cli {
+    /// Whether the command is `raw sandbox-init`. It's a server, which logs
+    /// JSON lines at info by default, including periodic usage. Other commands
+    /// log text, and only warnings by default, which keeps their output
+    /// readable. A sandbox's commands don't inherit sandbox-init's logging, as
+    /// they would `RUST_LOG`.
+    pub fn is_sandbox_init(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Command::Raw(raw::Advanced {
+            cmd: raw::Command::SandboxInit(_),
+        }) = &self.cmd
+        {
+            return true;
+        }
+        false
+    }
+
     pub async fn run(&self, registry: service_kit::Registry) -> anyhow::Result<()> {
         // `sandbox-init` runs inside a sandbox with no profile or credentials.
         #[cfg(target_os = "linux")]

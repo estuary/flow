@@ -22,7 +22,7 @@ install -m 0755 "${CARGO_TARGET_DIR}/debug/flowctl" "${BIN_DIR}/flowctl"
 install -m 0755 "${CARGO_TARGET_DIR}/$(uname -m)-unknown-linux-musl/debug/flow-connector-init" \
     "${BIN_DIR}/flow-connector-init"
 
-docker build --tag "${IMAGE}" \
+docker build --target local --tag "${IMAGE}" \
     --build-context "flow-local=$(dirname "${CA_CERT}")" \
     --build-context "flow-bin=${BIN_DIR}" \
     - < "$(flow_repo_root)/local/sandbox.Dockerfile"

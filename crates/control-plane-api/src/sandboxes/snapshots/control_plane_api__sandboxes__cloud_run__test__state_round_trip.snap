@@ -1,0 +1,8 @@
+---
+source: crates/control-plane-api/src/sandboxes/cloud_run.rs
+expression: state
+---
+{
+  "instance": "sbx-0123456789abcdef",
+  "url": "https://sbx-0123456789abcdef-1234.us-east4.run.app"
+}

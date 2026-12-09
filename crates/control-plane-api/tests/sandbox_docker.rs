@@ -59,7 +59,7 @@ fn setup(sockets: &std::path::Path) -> (Docker, Cleanup, String) {
 }
 
 async fn up(docker: &Docker, handle: &str) -> (State, Client) {
-    let state = docker.start(handle).await.unwrap();
+    let state = docker.start(models::Id::zero(), handle).await.unwrap();
     docker.prepare(&state).await.unwrap();
     let client = docker.endpoint(&state).await.unwrap().dial().unwrap();
     (state, client)

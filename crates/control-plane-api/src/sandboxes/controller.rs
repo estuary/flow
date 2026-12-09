@@ -21,11 +21,18 @@
 //! fence. Commands go to sandbox-init directly, so only it knows how long the
 //! sandbox has been idle. The next check is due when the sandbox reports it
 //! could first be idle for the timeout. A sandbox-init which isn't armed has
-//! restarted, and lost `/work`, so the sandbox fails. So does one which stays
-//! unreachable for the probe window, or whose snapshot is too large.
+//! restarted, and lost `/work`, so the sandbox fails. So does an instance whose
+//! URL answers 404 (gRPC UNIMPLEMENTED), as a lost Cloud Run instance's does.
+//! So does one which stays unreachable for the probe window, or whose snapshot
+//! is too large.
 //!
 //! A `Restore` is called once per instance. A sandbox which fails to restore
 //! starts again only when it's told to, with a new instance.
+//!
+//! A hung instance can hold a call open: a proxy in front of it, such as Cloud
+//! Run's front end, answers HTTP/2 pings itself. So a Snapshot which sends
+//! nothing for [`SNAPSHOT_IDLE_TIMEOUT`] has an unreachable instance, and a
+//! Restore fails after [`RESTORE_TIMEOUT`].
 //!
 //! The API sends [`Message`]s. Every poll takes all of them from its inbox.
 //! A message which the status can't act on yet is kept as the `intent` of
@@ -49,6 +56,12 @@ use std::time::Duration;
 pub const PROBE_WINDOW: Duration = Duration::from_secs(120);
 /// Interval of the retries of an unreachable instance.
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
+/// A Snapshot which sends nothing for this long has an unreachable instance.
+/// A hung instance can leave the call open, and HTTP/2 keepalive doesn't
+/// notice when a proxy answers pings, as Cloud Run's front end does.
+pub const SNAPSHOT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Bounds a Restore, which a hung instance would otherwise hold open.
+pub const RESTORE_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub struct Controller {
     pub providers: std::sync::Arc<Providers>,
@@ -242,6 +255,9 @@ enum SnapshotError {
     Busy { open_execs: u32, idle_for: Duration },
     /// sandbox-init isn't armed: it restarted, and `/work` is lost.
     Unarmed(tonic::Status),
+    /// The instance's URL serves no sandbox-init: the instance is gone, and
+    /// `/work` is lost.
+    Gone(tonic::Status),
     /// The instance couldn't be reached, or failed to produce the snapshot.
     Instance(anyhow::Error),
     /// The store failed to put it.
@@ -308,7 +324,7 @@ impl automations::Executor for Controller {
                     .default_provider()
                     .expect("agents which run sandbox controllers have a default provider");
                 let instance = provider
-                    .start(&handle)
+                    .start(id, &handle)
                     .await
                     .context("starting sandbox instance")?;
 
@@ -487,6 +503,10 @@ impl Controller {
                 tracing::warn!(%id, ?status, "sandbox-init restarted and lost /work, so the sandbox failed");
                 SnapshotResult::Lost
             }
+            Err(SnapshotError::Gone(status)) => {
+                tracing::warn!(%id, ?status, "sandbox instance is gone, so the sandbox failed");
+                SnapshotResult::Lost
+            }
             Err(SnapshotError::Instance(err)) => {
                 let since = *state.unreachable_since.get_or_insert(now);
 
@@ -536,29 +556,37 @@ async fn snapshot(
     let request = proto::SnapshotRequest {
         if_idle_for_ms: if_idle_for.map(|d| d.as_millis() as u64),
     };
-    let mut responses = match client.snapshot(request).await {
-        Ok(responses) => responses.into_inner(),
-        Err(status) if status.code() == tonic::Code::FailedPrecondition => {
-            return Err(SnapshotError::Unarmed(status));
-        }
-        Err(status) => {
-            return Err(SnapshotError::Instance(
-                proto_grpc::status_to_anyhow(status).context("starting sandbox snapshot"),
-            ));
-        }
-    };
+    // sandbox-init refuses a Snapshot before its first response, so a
+    // refusal may arrive at the call or at the first read.
+    let first = tokio::time::timeout(SNAPSHOT_IDLE_TIMEOUT, async {
+        let mut responses = client.snapshot(request).await?.into_inner();
+        let first = responses.message().await?;
+        Ok::<_, tonic::Status>((responses, first))
+    })
+    .await;
 
-    let first = match responses.message().await {
-        Ok(Some(first)) => first,
-        Ok(None) => {
+    let (responses, first) = match first {
+        Ok(Ok((responses, Some(first)))) => (responses, first),
+        Ok(Ok((_, None))) => {
             return Err(SnapshotError::Instance(anyhow::anyhow!(
                 "sandbox snapshot ended before its first response"
             )));
         }
-        Err(status) => {
+        Ok(Err(status)) if status.code() == tonic::Code::FailedPrecondition => {
+            return Err(SnapshotError::Unarmed(status));
+        }
+        Ok(Err(status)) if status.code() == tonic::Code::Unimplemented => {
+            return Err(SnapshotError::Gone(status));
+        }
+        Ok(Err(status)) => {
             return Err(SnapshotError::Instance(
-                proto_grpc::status_to_anyhow(status).context("reading sandbox snapshot"),
+                proto_grpc::status_to_anyhow(status).context("starting sandbox snapshot"),
             ));
+        }
+        Err(_) => {
+            return Err(SnapshotError::Instance(anyhow::anyhow!(
+                "sandbox snapshot didn't start within {SNAPSHOT_IDLE_TIMEOUT:?}"
+            )));
         }
     };
     if first.busy {
@@ -571,15 +599,21 @@ async fn snapshot(
     // A failure of the snapshot fails the body, and is also kept so that it's
     // told apart from a failure of the store.
     let failure = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let body = responses.map({
+    let body = futures::stream::unfold(Some(responses), {
         let failure = failure.clone();
-        move |item| match item {
-            Ok(response) => Ok(response.data),
-            Err(status) => {
-                let err = proto_grpc::status_to_anyhow(status).context("reading sandbox snapshot");
-                let message = format!("{err:#}");
-                *failure.lock().unwrap() = Some(err);
-                Err(anyhow::anyhow!(message))
+        move |responses| {
+            let failure = failure.clone();
+            async move {
+                let mut responses = responses?;
+                match next_message(&mut responses).await {
+                    Ok(Some(response)) => Some((Ok(response.data), Some(responses))),
+                    Ok(None) => None,
+                    Err(err) => {
+                        let message = format!("{err:#}");
+                        *failure.lock().unwrap() = Some(err);
+                        Some((Err(anyhow::anyhow!(message)), None))
+                    }
+                }
             }
         }
     });
@@ -591,6 +625,20 @@ async fn snapshot(
         (_, Some(err)) => Err(SnapshotError::Instance(err)),
         (Ok(put), None) => Ok(put),
         (Err(err), None) => Err(SnapshotError::Store(err)),
+    }
+}
+
+/// Reads the next message of a Snapshot, which fails if none arrives within
+/// [`SNAPSHOT_IDLE_TIMEOUT`].
+async fn next_message(
+    responses: &mut tonic::Streaming<proto::SnapshotResponse>,
+) -> anyhow::Result<Option<proto::SnapshotResponse>> {
+    match tokio::time::timeout(SNAPSHOT_IDLE_TIMEOUT, responses.message()).await {
+        Ok(Ok(message)) => Ok(message),
+        Ok(Err(status)) => {
+            Err(proto_grpc::status_to_anyhow(status).context("reading sandbox snapshot"))
+        }
+        Err(_) => anyhow::bail!("sandbox snapshot sent nothing for {SNAPSHOT_IDLE_TIMEOUT:?}"),
     }
 }
 
@@ -618,7 +666,11 @@ async fn restore(
     };
     let call = client.restore(tokio_stream::wrappers::ReceiverStream::new(rx));
 
-    let (fed, result) = futures::join!(feed, call);
+    let Ok((fed, result)) =
+        tokio::time::timeout(RESTORE_TIMEOUT, async { futures::join!(feed, call) }).await
+    else {
+        anyhow::bail!("restoring sandbox snapshot took longer than {RESTORE_TIMEOUT:?}");
+    };
     () = fed?;
     result
         .map_err(proto_grpc::status_to_anyhow)

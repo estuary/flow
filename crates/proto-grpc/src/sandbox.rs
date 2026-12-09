@@ -108,6 +108,13 @@ pub mod sandbox_client {
         /// Responses carry stdout and stderr, and end with Exit. A normal exit leaves
         /// background processes of the command running.
         ///
+        /// A heartbeat response, which carries only Usage, arrives on a fixed
+        /// interval (15s), whether or not the command writes output. A lost instance
+        /// may leave the stream open without a reset, and HTTP/2 keepalive can't
+        /// detect it: a proxy in front of the instance, such as Cloud Run's front end,
+        /// answers pings itself. So a client treats several missed heartbeats as a
+        /// lost instance.
+        ///
         /// Exec fails with UNAVAILABLE once Snapshot has fenced the sandbox, and with
         /// INVALID_ARGUMENT for an invalid Start.
         pub async fn exec(
@@ -206,6 +213,13 @@ pub mod sandbox_server {
         ///
         /// Responses carry stdout and stderr, and end with Exit. A normal exit leaves
         /// background processes of the command running.
+        ///
+        /// A heartbeat response, which carries only Usage, arrives on a fixed
+        /// interval (15s), whether or not the command writes output. A lost instance
+        /// may leave the stream open without a reset, and HTTP/2 keepalive can't
+        /// detect it: a proxy in front of the instance, such as Cloud Run's front end,
+        /// answers pings itself. So a client treats several missed heartbeats as a
+        /// lost instance.
         ///
         /// Exec fails with UNAVAILABLE once Snapshot has fenced the sandbox, and with
         /// INVALID_ARGUMENT for an invalid Start.

@@ -1,4 +1,4 @@
-use crate::{Config, ExecGuard, init, proto};
+use crate::{Config, ExecGuard, init, proto, usage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // Maximum bytes of a single read of the command's stdout or stderr.
@@ -82,8 +82,10 @@ pub(crate) fn spawn(
 
 /// Supervise a spawned command until it exits and its Exit is sent, or the
 /// client hangs up. A hang-up terminates the command's process group.
+/// Heartbeats are sent until then.
 pub(crate) async fn supervise(
     config: std::sync::Arc<Config>,
+    samples: std::sync::Arc<std::sync::Mutex<usage::Samples>>,
     spawned: Spawned,
     mut requests: tonic::Streaming<proto::ExecRequest>,
     tx: Sender,
@@ -105,6 +107,7 @@ pub(crate) async fn supervise(
             Ok(()) => return,
             Err(Closed) => tonic::Status::cancelled("client hung up"),
         },
+        Closed = heartbeat(&config, &samples, &tx) => tonic::Status::cancelled("client hung up"),
         () = tx.closed() => tonic::Status::cancelled("client hung up"),
     };
     tracing::debug!(?hang_up, pid = child.id(), "terminating command");
@@ -144,6 +147,34 @@ async fn feed_stdin(
         if let Err(err) = pipe.write_all(&request.stdin).await {
             tracing::debug!(?err, "command closed its stdin");
             stdin = None;
+        }
+    }
+}
+
+/// Sends a heartbeat of usage each `config.heartbeat_interval`.
+/// Returns only when the client hangs up.
+async fn heartbeat(
+    config: &Config,
+    samples: &std::sync::Mutex<usage::Samples>,
+    tx: &Sender,
+) -> Closed {
+    let mut since = std::time::Instant::now();
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + config.heartbeat_interval,
+        config.heartbeat_interval,
+    );
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        ticker.tick().await;
+        let response = proto::ExecResponse {
+            usage: Some(usage::report(config, samples, since)),
+            ..Default::default()
+        };
+        since = std::time::Instant::now();
+
+        if tx.send(Ok(response)).await.is_err() {
+            return Closed;
         }
     }
 }

@@ -21,6 +21,13 @@ service Sandbox {
   // Responses carry stdout and stderr, and end with Exit. A normal exit leaves
   // background processes of the command running.
   //
+  // A heartbeat response, which carries only Usage, arrives on a fixed
+  // interval (15s), whether or not the command writes output. A lost instance
+  // may leave the stream open without a reset, and HTTP/2 keepalive can't
+  // detect it: a proxy in front of the instance, such as Cloud Run's front end,
+  // answers pings itself. So a client treats several missed heartbeats as a
+  // lost instance.
+  //
   // Exec fails with UNAVAILABLE once Snapshot has fenced the sandbox, and with
   // INVALID_ARGUMENT for an invalid Start.
   rpc Exec(stream ExecRequest) returns (stream ExecResponse);
@@ -83,6 +90,27 @@ message ExecResponse {
   bytes stdout = 1;
   bytes stderr = 2;
   Exit exit = 3;
+  // Usage of the instance, set only in heartbeats.
+  Usage usage = 4;
+}
+
+// Usage of a sandbox instance's memory and volumes.
+message Usage {
+  message Volume {
+    uint64 used_bytes = 1;
+    uint64 size_bytes = 2;
+  }
+  // Memory in use, which includes files of in-memory volumes: they can't be
+  // reclaimed. An instance whose usage reaches its limit is killed.
+  uint64 memory_used_bytes = 1;
+  // Peak of memory in use since the previous heartbeat, sampled each second.
+  uint64 memory_peak_bytes = 2;
+  // Memory limit of the instance.
+  uint64 memory_limit_bytes = 3;
+  // /work, which snapshots hold.
+  Volume work = 4;
+  // /tmp, which holds temporary state such as connector images.
+  Volume tmp = 5;
 }
 
 message SnapshotRequest {

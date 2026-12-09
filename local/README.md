@@ -552,7 +552,9 @@ collide; the classic remap set belongs to one stack).
 
 A stack's agent runs each sandbox as a Docker container of its image,
 `flow-sandbox:<stack>`, which includes the stack's flowctl and
-flow-connector-init. Build the image before creating sandboxes. Rebuild it to
+flow-connector-init. It's the `local` target of `local/sandbox.Dockerfile`,
+whose `release` target production runs on Cloud Run, and the Docker provider
+mimics Cloud Run's instances. Build the image before creating sandboxes. Rebuild it to
 give sandboxes a new flowctl, or after `local/sandbox.Dockerfile` or
 `~/flow-local/ca.crt` changes. A sandbox observes a rebuild on its next start
 (after a manual or idle stop).
@@ -564,6 +566,13 @@ mise run local:sandbox-image
 Commands in a sandbox run connectors, as `flowctl generate` and `preview` do,
 with rootless Podman. On a host with AppArmor, sandbox containers run under the
 profile `local/sandbox.apparmor`, which the task may ask for `sudo` to install.
+`docker exec` into a sandbox container lands outside the namespace where
+Podman runs, so it can't see Podman's images or containers.
+
+To exercise how clients handle a lost instance, `docker kill` a sandbox's
+container (`docker ps --filter name=sbx-`): its sandbox fails once it stays
+unreachable for the controller's probe window (two minutes). `docker pause`
+reproduces a hung instance, whose commands go silent.
 
 A tenant's sandboxes also require its sandbox agreement: see `--sandbox-agreement`
 in "Provisioning tenant credentials".

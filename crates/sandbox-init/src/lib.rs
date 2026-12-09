@@ -4,6 +4,7 @@
 mod archive;
 mod exec;
 mod init;
+mod usage;
 
 pub use exec::{MAX_OUTPUT_BYTES, WORKSPACE_PATTERN, is_valid_workspace};
 pub use init::become_init;
@@ -11,6 +12,8 @@ pub use init::become_init;
 use proto_flow::sandbox as proto;
 use std::sync::{Arc, Mutex};
 
+/// `Config::default()` is what sandboxes run. Tests shorten its durations
+/// and move its roots.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Root of the sandbox's working state, which holds workspace directories
@@ -20,6 +23,12 @@ pub struct Config {
     pub kill_grace: std::time::Duration,
     /// How long to read remaining stdout and stderr after a command exits.
     pub drain_timeout: std::time::Duration,
+    /// Volume of temporary state, whose usage is reported.
+    pub tmp_root: std::path::PathBuf,
+    /// Interval of an Exec's heartbeats.
+    pub heartbeat_interval: std::time::Duration,
+    /// Interval of logged usage.
+    pub usage_log_interval: std::time::Duration,
 }
 
 impl Default for Config {
@@ -28,6 +37,9 @@ impl Default for Config {
             work_root: "/work".into(),
             kill_grace: std::time::Duration::from_secs(5),
             drain_timeout: std::time::Duration::from_secs(1),
+            tmp_root: "/tmp".into(),
+            heartbeat_interval: std::time::Duration::from_secs(15),
+            usage_log_interval: std::time::Duration::from_secs(60),
         }
     }
 }
@@ -47,11 +59,24 @@ pub async fn serve(
     listen: Listen,
     shutdown: impl std::future::Future<Output = ()> + Send,
 ) -> anyhow::Result<()> {
-    use anyhow::Context;
-
+    let service = Service::new(config);
+    let sampler = usage::sample(service.config.clone(), service.samples.clone());
     let server = tonic::transport::Server::builder().add_service(
-        proto_grpc::sandbox::sandbox_server::SandboxServer::new(Service::new(config)),
+        proto_grpc::sandbox::sandbox_server::SandboxServer::new(service),
     );
+
+    tokio::select! {
+        result = listen_and_serve(server, listen, shutdown) => result,
+        never = sampler => match never {},
+    }
+}
+
+async fn listen_and_serve(
+    server: tonic::transport::server::Router,
+    listen: Listen,
+    shutdown: impl std::future::Future<Output = ()> + Send,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
 
     match listen {
         Listen::Unix(path) => {
@@ -124,6 +149,7 @@ where
 pub struct Service {
     config: Arc<Config>,
     state: Arc<Mutex<State>>,
+    samples: Arc<Mutex<usage::Samples>>,
 }
 
 impl Service {
@@ -135,6 +161,7 @@ impl Service {
                 open: 0,
                 idle_since: std::time::Instant::now(),
             })),
+            samples: Default::default(),
         }
     }
 }
@@ -304,6 +331,7 @@ impl proto_grpc::sandbox::sandbox_server::Sandbox for Service {
 
         tokio::spawn(exec::supervise(
             self.config.clone(),
+            self.samples.clone(),
             spawned,
             requests,
             tx,

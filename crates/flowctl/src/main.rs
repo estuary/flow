@@ -19,13 +19,29 @@ fn main() -> Result<(), anyhow::Error> {
     // handlers and serves the admin surface that lets an operator flip them on.
     let registry = service_kit::Registry::new();
 
+    let (default_level, fmt_layer): (_, Box<dyn Layer<_> + Send + Sync>) = if cli.is_sandbox_init()
+    {
+        (
+            LevelFilter::INFO,
+            Box::new(
+                tracing_subscriber::fmt::layer()
+                    .json()
+                    .with_writer(std::io::stderr),
+            ),
+        )
+    } else {
+        (
+            LevelFilter::WARN,
+            Box::new(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(std::io::stderr)
+                    .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr())),
+            ),
+        )
+    };
     let env_filter = EnvFilter::builder()
-        .with_default_directive(LevelFilter::WARN.into()) // Otherwise it's ERROR.
+        .with_default_directive(default_level.into()) // Otherwise it's ERROR.
         .from_env_lossy();
-
-    let fmt_layer = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
 
     tracing_subscriber::registry()
         .with(fmt_layer.with_filter(service_kit::trace::layer_filter(

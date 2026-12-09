@@ -23,8 +23,9 @@ pub trait Provider: Send + Sync {
     /// Ensures that the instance identified by `handle` is running, doing as
     /// little as it can, and returns its provider identity to persist. The
     /// controller chooses and persists `handle` first: it's an idempotency key
-    /// and a retry finds an instance which an earlier call started.
-    async fn start(&self, handle: &str) -> anyhow::Result<State>;
+    /// and a retry finds an instance which an earlier call started. `sandbox`
+    /// is the id of the instance's sandbox, which a provider may record on it.
+    async fn start(&self, sandbox: models::Id, handle: &str) -> anyhow::Result<State>;
 
     /// Brings a started instance to readiness, performing whatever the
     /// provider requires, after which its sandbox-init can be dialed.
@@ -37,6 +38,20 @@ pub trait Provider: Send + Sync {
     /// Returns an endpoint for dialing the instance's sandbox-init.
     async fn endpoint(&self, state: &State) -> anyhow::Result<Endpoint>;
 }
+
+/// Path of flowctl in the sandbox image (`local/sandbox.Dockerfile`), which
+/// providers run as `flowctl raw sandbox-init` through the image's entrypoint.
+pub const FLOWCTL_PATH: &str = "/usr/local/bin/flowctl";
+
+/// Memory of each instance, without swap. Every provider gives its instances
+/// the same, so a sandbox behaves alike under each. Files of in-memory
+/// volumes count against it, and an instance which runs out is killed.
+pub const MEMORY_BYTES: u64 = 8 << 30;
+
+/// Size limit of each instance's `/tmp`, an in-memory volume which holds
+/// rootless Podman's images and containers, as well as commands' temporary
+/// files and caches. Snapshots leave it out.
+pub const TMP_BYTES: u64 = 3 << 30;
 
 /// Provider-assigned identity of an instance, persisted on its sandbox record.
 pub type State = serde_json::Value;
@@ -56,10 +71,12 @@ pub struct Endpoint {
 
 pub type Client = proto_grpc::sandbox::sandbox_client::SandboxClient<
     tonic::service::interceptor::InterceptedService<
-        tonic::transport::Channel,
+        tower::util::MapResponse<tonic::transport::Channel, fn(HttpResponse) -> HttpResponse>,
         proto_grpc::Metadata,
     >,
 >;
+
+type HttpResponse = axum::http::Response<tonic::body::Body>;
 
 impl Endpoint {
     /// Lazily dials the endpoint, returning a client which attaches its metadata.
@@ -77,6 +94,10 @@ impl Endpoint {
         }
         let channel = proto_grpc::dial_channel(&self.url)
             .with_context(|| format!("invalid sandbox endpoint {}", self.url))?;
+        let channel = tower::util::MapResponse::new(
+            channel,
+            grpc_status_of_http_error as fn(HttpResponse) -> HttpResponse,
+        );
 
         Ok(
             proto_grpc::sandbox::sandbox_client::SandboxClient::with_interceptor(
@@ -85,4 +106,31 @@ impl Endpoint {
             ),
         )
     }
+}
+
+/// Maps an HTTP error without a gRPC status, as a proxy in front of an
+/// instance answers, to the gRPC status of its HTTP status. A lost Cloud Run
+/// instance's URL answers 404 with an HTML body, which tonic would otherwise
+/// decode as gRPC messages and fail as INTERNAL. The mapping is gRPC's own
+/// (https://github.com/grpc/grpc/blob/master/doc/http-grpc-status-mapping.md),
+/// under which a 404 is UNIMPLEMENTED.
+pub fn grpc_status_of_http_error(response: HttpResponse) -> HttpResponse {
+    use axum::http::StatusCode;
+
+    let status = response.status();
+    if status == StatusCode::OK || response.headers().contains_key("grpc-status") {
+        return response;
+    }
+    let code = match status {
+        StatusCode::BAD_REQUEST => tonic::Code::Internal,
+        StatusCode::UNAUTHORIZED => tonic::Code::Unauthenticated,
+        StatusCode::FORBIDDEN => tonic::Code::PermissionDenied,
+        StatusCode::NOT_FOUND => tonic::Code::Unimplemented,
+        StatusCode::TOO_MANY_REQUESTS
+        | StatusCode::BAD_GATEWAY
+        | StatusCode::SERVICE_UNAVAILABLE
+        | StatusCode::GATEWAY_TIMEOUT => tonic::Code::Unavailable,
+        _ => tonic::Code::Unknown,
+    };
+    tonic::Status::new(code, format!("HTTP {status}")).into_http()
 }

@@ -103,6 +103,44 @@ impl Fake {
         inner.instances.get_mut(handle).unwrap().shutdown = Some(shutdown);
     }
 
+    /// Replaces the sandbox-init of instance `handle` with a server which
+    /// answers HTTP 404 with an HTML body, as a lost Cloud Run instance's URL does.
+    pub async fn vanish(&self, handle: &str) {
+        let socket = {
+            let mut inner = self.inner.lock().unwrap();
+            let instance = inner.instances.get_mut(handle).unwrap();
+            _ = instance.shutdown.take().unwrap().send(());
+            instance.socket.clone()
+        };
+        while socket.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+
+        tokio::spawn(async move {
+            let incoming = futures::stream::unfold(listener, |listener| async move {
+                Some((listener.accept().await.map(|(stream, _)| stream), listener))
+            });
+            _ = tonic::transport::Server::builder()
+                .add_routes(tonic::service::Routes::from(axum::Router::new().fallback(
+                    || async {
+                        (
+                            axum::http::StatusCode::NOT_FOUND,
+                            axum::response::Html("<html><body>Not Found</body></html>"),
+                        )
+                    },
+                )))
+                .serve_with_incoming_shutdown(incoming, async move {
+                    _ = shutdown_rx.await;
+                })
+                .await;
+            _ = std::fs::remove_file(&socket);
+        });
+        let mut inner = self.inner.lock().unwrap();
+        inner.instances.get_mut(handle).unwrap().shutdown = Some(shutdown_tx);
+    }
+
     fn call(&self, op: &str, handle: &str) -> std::sync::MutexGuard<'_, Inner> {
         let mut inner = self.inner.lock().unwrap();
         if !inner.handles.iter().any(|known| known == handle) {
@@ -128,6 +166,7 @@ fn serve(work: &std::path::Path, socket: &std::path::Path) -> tokio::sync::onesh
         work_root: work.to_path_buf(),
         kill_grace: std::time::Duration::from_millis(100),
         drain_timeout: std::time::Duration::from_millis(100),
+        ..Default::default()
     };
     let socket = socket.to_path_buf();
 
@@ -174,7 +213,7 @@ impl Provider for Fake {
         self.kind
     }
 
-    async fn start(&self, handle: &str) -> anyhow::Result<State> {
+    async fn start(&self, _sandbox: models::Id, handle: &str) -> anyhow::Result<State> {
         let mut inner = self.call("start", handle);
         if inner.fail_start {
             anyhow::bail!("fake start failure");

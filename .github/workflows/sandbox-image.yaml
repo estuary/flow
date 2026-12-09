@@ -1,0 +1,51 @@
+name: Sandbox image
+
+# Builds the release sandbox image and pushes it to Artifact Registry, for the
+# Cloud Run sandbox provider, which pins it by digest.
+#
+# Unwired: it runs only by hand, and only once the repository variables below
+# exist. They name the production registry and the Workload Identity
+# Federation of a publisher service account holding
+# roles/artifactregistry.writer on that repository only, which SRE provisions.
+#
+# - SANDBOX_IMAGE_REPOSITORY, such as REGION-docker.pkg.dev/PROJECT/sandbox
+# - SANDBOX_IMAGE_SERVICE_ACCOUNT
+# - SANDBOX_IMAGE_WORKLOAD_IDENTITY_PROVIDER
+on:
+  workflow_dispatch: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    if: ${{ vars.SANDBOX_IMAGE_REPOSITORY != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: jdx/mise-action@9dc7d5dd454262207dea3ab5a06a3df6afc8ff26 # v3.4.1
+
+      - name: Authenticate with GCP Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          service_account: ${{ vars.SANDBOX_IMAGE_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ vars.SANDBOX_IMAGE_WORKLOAD_IDENTITY_PROVIDER }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Log in to Artifact Registry
+        run: gcloud auth configure-docker "${REPOSITORY%%/*}" --quiet
+        env:
+          REPOSITORY: ${{ vars.SANDBOX_IMAGE_REPOSITORY }}
+
+      - name: Build and push
+        id: push
+        run: |
+          DIGEST="$(mise run build:sandbox-image --repository "${REPOSITORY}" | tail -n 1)"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Pushed \`${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          REPOSITORY: ${{ vars.SANDBOX_IMAGE_REPOSITORY }}

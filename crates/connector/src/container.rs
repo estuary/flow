@@ -113,6 +113,19 @@ pub(crate) async fn run(
     // Generate a unique name for this container instance.
     let name = unique_container_name();
 
+    // Containers of the host network share its ports, so each connector-init
+    // listens on a free port of its own rather than CONNECTOR_INIT_PORT.
+    // Another process could take the port before connector-init binds it.
+    // connector-init then fails to start, and so does this connector.
+    let init_port = if network == "host" {
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .and_then(|listener| listener.local_addr())
+            .context("picking a free port for flow-connector-init")?
+            .port()
+    } else {
+        CONNECTOR_INIT_PORT
+    };
+
     let mut docker_args = vec![
         "run".to_string(),
         // Remove the docker container upon its exit.
@@ -150,7 +163,7 @@ pub(crate) async fn run(
 
     // When running locally, we publish ports so that connectors are accessible
     // on the host from Windows and MacOS (e.x. Docker Desktop).
-    if publish_ports {
+    if publish_ports && network != "host" {
         // Support Docker Desktop in non-production contexts (for example, `flowctl`)
         // where the container IP is not directly addressable. As an alternative,
         // we ask Docker to provide mapped host ports, which are reported as
@@ -189,7 +202,7 @@ pub(crate) async fn run(
         image.clone(),
         // The following are arguments of flow-connector-init, not docker.
         format!("--image-inspect-json-path={image_inspect_path}"),
-        format!("--port={CONNECTOR_INIT_PORT}"),
+        format!("--port={init_port}"),
     ]);
 
     tracing::debug!(docker_args=?docker_args, "invoking docker");
@@ -257,7 +270,7 @@ pub(crate) async fn run(
     let init_address = if let Some(addr) = mapped_host_ports.get(&(CONNECTOR_INIT_PORT as u32)) {
         format!("http://{addr}")
     } else {
-        format!("http://{ip_addr}:{CONNECTOR_INIT_PORT}")
+        format!("http://{ip_addr}:{init_port}")
     };
     let channel = tonic::transport::Endpoint::new(init_address.clone())
         .expect("formatting endpoint address")
@@ -536,8 +549,21 @@ async fn inspect_container_network(
     #[derive(serde::Deserialize)]
     struct Output {
         status: String,
+        #[serde(deserialize_with = "deserialize_container_ip")]
         ip: std::net::IpAddr,
         ports: BTreeMap<String, Option<Vec<HostPort>>>,
+    }
+
+    // A container of the host network has no address of its own, and inspect
+    // reports an empty one. It listens on the host's loopback.
+    fn deserialize_container_ip<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<std::net::IpAddr, D::Error> {
+        let ip = <String as serde::Deserialize>::deserialize(d)?;
+        if ip.is_empty() {
+            return Ok(std::net::Ipv4Addr::LOCALHOST.into());
+        }
+        ip.parse().map_err(serde::de::Error::custom)
     }
 
     let output = docker_cmd(&[

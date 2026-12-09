@@ -43,6 +43,9 @@ pub struct ExecResponse {
     pub stderr: ::prost::bytes::Bytes,
     #[prost(message, optional, tag = "3")]
     pub exit: ::core::option::Option<exec_response::Exit>,
+    /// Usage of the instance, set only in heartbeats.
+    #[prost(message, optional, tag = "4")]
+    pub usage: ::core::option::Option<Usage>,
 }
 /// Nested message and enum types in `ExecResponse`.
 pub mod exec_response {
@@ -60,6 +63,36 @@ pub mod exec_response {
         pub stdout_dropped: u64,
         #[prost(uint64, tag = "4")]
         pub stderr_dropped: u64,
+    }
+}
+/// Usage of a sandbox instance's memory and volumes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Usage {
+    /// Memory in use, which includes files of in-memory volumes: they can't be
+    /// reclaimed. An instance whose usage reaches its limit is killed.
+    #[prost(uint64, tag = "1")]
+    pub memory_used_bytes: u64,
+    /// Peak of memory in use since the previous heartbeat, sampled each second.
+    #[prost(uint64, tag = "2")]
+    pub memory_peak_bytes: u64,
+    /// Memory limit of the instance.
+    #[prost(uint64, tag = "3")]
+    pub memory_limit_bytes: u64,
+    /// /work, which snapshots hold.
+    #[prost(message, optional, tag = "4")]
+    pub work: ::core::option::Option<usage::Volume>,
+    /// /tmp, which holds temporary state such as connector images.
+    #[prost(message, optional, tag = "5")]
+    pub tmp: ::core::option::Option<usage::Volume>,
+}
+/// Nested message and enum types in `Usage`.
+pub mod usage {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Volume {
+        #[prost(uint64, tag = "1")]
+        pub used_bytes: u64,
+        #[prost(uint64, tag = "2")]
+        pub size_bytes: u64,
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

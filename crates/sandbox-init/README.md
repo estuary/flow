@@ -5,11 +5,13 @@ agents run commands). It serves the `sandbox.Sandbox` gRPC service
 (`go/protocols/sandbox/sandbox.proto`), through which clients run commands and
 the control plane snapshots and restores the instance's `/work`. It runs as
 `flowctl raw sandbox-init` (`crates/flowctl/src/raw/sandbox_init.rs`), as the
-same unprivileged user as the commands it runs.
+same unprivileged user as the commands it runs. The sandbox image's
+entrypoint, `sandbox-entry` (`local/sandbox.Dockerfile`), execs it within a
+user and mount namespace, where commands run rootless Podman.
 
 - `serve` (`src/lib.rs`) listens on a Unix socket (Docker, through a
-  bind-mounted directory) or a TCP port as plaintext HTTP/2 (`$PORT`, for
-  Cloud Run). A Unix socket is created at mode 0o666, because its clients run
+  bind-mounted directory) or a TCP port as plaintext HTTP/2 (`--port`, for
+  Cloud Run, whose instances don't set `$PORT`). A Unix socket is created at mode 0o666, because its clients run
   as the host's users. Its clients must send an authority such as
   `localhost`: gRPC's C core (Python's `grpcio`) otherwise sends the socket's
   path, which hyper refuses as malformed.
@@ -66,6 +68,25 @@ and an optional `max_output_bytes`. Later requests carry stdin.
 
 A tonic client hangs up by dropping the call only once its request stream has
 ended. Until then, hyper keeps the HTTP/2 stream open to send requests.
+
+## Usage
+
+`src/usage.rs` samples the instance's memory each second, and reports it with
+the used and total bytes of `/work` and `/tmp`.
+
+- Each Exec gets a heartbeat, an `ExecResponse` with only `usage`, on the
+  heartbeat interval (15s). Its memory peak is of the samples since the
+  previous heartbeat. A lost Cloud Run instance can leave a stream open, and
+  Cloud Run's front end answers HTTP/2 pings itself, so heartbeats are how
+  clients notice the loss.
+- sandbox-init logs a `sandbox usage` line on the usage log interval (60s).
+  flowctl logs JSON lines at info by default only for sandbox-init
+  (`Cli::is_sandbox_init`), and commands don't inherit that. Cloud Logging
+  parses the lines into `jsonPayload`, whose fields log-based metrics can use.
+- Memory comes from the cgroup v2 controller of `/sys/fs/cgroup` when it has a
+  limit, as under Docker's `--memory`, less its inactive file cache.
+  Otherwise it's `/proc/meminfo`, which is the VM's own on Cloud Run. Either
+  way, tmpfs files count as used: they can't be reclaimed.
 
 ## PID 1
 

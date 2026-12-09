@@ -24,10 +24,11 @@ profile flow-sandbox flags=(attach_disconnected,mediate_deleted) {
   ptrace,
   unix,
 
-  # As docker-default, except /proc/sys: nested containers write the sysctls
-  # of network namespaces they own, and kernel permissions guard the host's.
+  # As docker-default.
   deny @{PROC}/* w,
   deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
   deny @{PROC}/sysrq-trigger rwklx,
   deny @{PROC}/kcore rwklx,
   deny /sys/[^f]*/** wklx,

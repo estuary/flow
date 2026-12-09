@@ -1,0 +1,9 @@
+---
+source: crates/control-plane-api/src/sandboxes/cloud_run.rs
+expression: errors
+---
+[
+  "--cloud-run-sandbox-image must pin a digest (@sha256:...), not \"us-east4-docker.pkg.dev/acme-sandboxes/sandbox/flow-sandbox:v1\"",
+  "Cloud Run sandbox label \"team\" isn't key=value",
+  "--cloud-run-sandbox-subnet is required by Cloud Run sandboxes"
+]
