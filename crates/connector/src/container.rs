@@ -1,11 +1,12 @@
 //! Docker and Podman image mechanics: pull, inspect, run, dial
-//! `flow-connector-init`, and tear down.
+//! `flow-connector-init`, and tear down. `connect` starts an ordinary image
+//! endpoint through Docker.
 use crate::LogSink;
 use crate::proto::request::start;
 use anyhow::Context;
 use futures::FutureExt;
 use futures::channel::oneshot;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tokio::io::AsyncBufReadExt;
 
 // Port on which flow-connector-init listens for requests.
@@ -688,6 +689,120 @@ pub(crate) async fn pull_and_inspect(
     })
 }
 
+/// Connect an ordinary image endpoint through Docker, after its
+/// reference-only policy has been checked.
+pub(crate) async fn connect<P: crate::protocol::Protocol>(
+    ctx: &crate::protocol::StartContext,
+    image: String,
+    policy: &crate::policy::Image,
+    env: BTreeMap<String, String>,
+    mount: &std::path::Path,
+    secrets: &BTreeMap<String, String>,
+    network_ports: Vec<u32>,
+    requests: tokio_stream::wrappers::ReceiverStream<crate::proto::Request>,
+) -> anyhow::Result<crate::Transport> {
+    let inspected = pull_and_inspect(&image, &ctx.log_sink).await?;
+    let crate::policy::Admitted {
+        advertised_ports,
+        usage_rate,
+    } = crate::policy::admit(
+        policy,
+        crate::image::Declarations::parse(&inspected.inspection)?,
+        P::TASK_TYPE,
+        &ctx.task_name,
+        secrets,
+    )?;
+
+    let labels = BTreeMap::from([
+        ("image".to_string(), image.clone()),
+        ("task-name".to_string(), ctx.task_name.clone()),
+        (
+            "task-type".to_string(),
+            P::TASK_TYPE.as_str_name().to_string(),
+        ),
+    ]);
+
+    let running = run(
+        inspected,
+        RunParams {
+            env,
+            host_gateway_names: host_gateway_names(ctx.plane, ctx.task_update.as_ref()),
+            labels,
+            mount: mount.to_owned(),
+            network: ctx.container_network.clone(),
+            publish_ports: matches!(ctx.plane, crate::Plane::Local),
+            network_ports,
+            volume: ctx.start.volume.clone(),
+        },
+    )
+    .await?;
+
+    let container = crate::Container {
+        ip_addr: running.ip_addr.to_string(),
+        advertised_ports,
+        mapped_host_ports: running.mapped_host_ports,
+        usage_rate,
+    };
+    ctx.log_sink
+        .send(crate::build_log(
+            ops::LogLevel::Info,
+            "started connector container",
+            [
+                ("image", crate::json_field(&image)),
+                ("container", crate::json_field(&container)),
+            ],
+        ))
+        .await;
+
+    Ok(crate::Transport {
+        response_rx: open_connector(running.channel, requests).await?,
+        container: Some(container),
+        process: Some(running.process),
+        vmm: None,
+        stderr_overflow: running.stderr_overflow,
+    })
+}
+
+/// Open the `connector.Connector` stream of a running `flow-connector-init`,
+/// whether dialed in a container or through a VMM's socket.
+pub(crate) async fn open_connector(
+    channel: tonic::transport::Channel,
+    requests: tokio_stream::wrappers::ReceiverStream<crate::proto::Request>,
+) -> anyhow::Result<futures::stream::BoxStream<'static, tonic::Result<crate::proto::Response>>> {
+    let response_rx = proto_grpc::connector::connector_client::ConnectorClient::new(channel)
+        .max_decoding_message_size(proto_grpc::MAX_MESSAGE_SIZE)
+        .max_encoding_message_size(usize::MAX)
+        .connector(proto_grpc::chunk::split_requests(requests))
+        .await
+        .map_err(crate::status_to_anyhow)?
+        .into_inner();
+
+    Ok(proto_grpc::chunk::join(response_rx))
+}
+
+/// Exact local service names which must resolve to the host rather than the
+/// image container's own loopback interface.
+fn host_gateway_names(plane: crate::Plane, task_update: Option<&crate::TaskUpdate>) -> Vec<String> {
+    if !matches!(plane, crate::Plane::Local) {
+        return Vec::new();
+    }
+    let Some(task_update) = task_update else {
+        return Vec::new();
+    };
+
+    // A `.localhost` name denotes the loopback of its resolver, which is the
+    // wrong namespace inside an image. Ordinary DNS names must retain their
+    // configured resolution even in a local data plane.
+    [&task_update.control_api, &task_update.config_encryption]
+        .into_iter()
+        .filter_map(url::Url::host_str)
+        .filter(|host| *host == "localhost" || host.ends_with(".localhost"))
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 #[cfg(test)]
 mod engine_tests;
 
@@ -899,5 +1014,52 @@ mod test {
             started.spec,
             Some(crate::proto::response::started::Spec::Capture(_))
         ));
+    }
+
+    #[test]
+    fn maps_local_task_update_hosts_to_the_host_gateway() {
+        let mut local = crate::TaskUpdate::for_test();
+        local.control_api = url::Url::parse("http://agent.flow.localhost:13020/").unwrap();
+        local.config_encryption =
+            url::Url::parse("http://config-encryption.flow.localhost:13021/").unwrap();
+
+        insta::assert_debug_snapshot!(
+            [
+                ("local", crate::Plane::Local, Some(&local)),
+                ("private", crate::Plane::Private, Some(&local)),
+                ("no task update", crate::Plane::Local, None),
+                (
+                    "ordinary DNS",
+                    crate::Plane::Local,
+                    Some(&crate::TaskUpdate::for_test()),
+                ),
+            ]
+            .map(|(label, plane, task_update)| {
+                (label, super::host_gateway_names(plane, task_update))
+            }),
+            @r#"
+        [
+            (
+                "local",
+                [
+                    "agent.flow.localhost",
+                    "config-encryption.flow.localhost",
+                ],
+            ),
+            (
+                "private",
+                [],
+            ),
+            (
+                "no task update",
+                [],
+            ),
+            (
+                "ordinary DNS",
+                [],
+            ),
+        ]
+        "#,
+        );
     }
 }

@@ -58,10 +58,6 @@ impl Image {
         })
     }
 
-    pub(crate) fn repository(&self) -> &str {
-        &self.repository
-    }
-
     pub(crate) fn usage_rate(
         &self,
         runtime_protocol: crate::RuntimeProtocol,
@@ -99,6 +95,63 @@ impl Image {
             },
         })
     }
+}
+
+/// An image admitted as the connector of its task.
+#[derive(Debug)]
+pub(crate) struct Admitted {
+    pub advertised_ports: Vec<proto_flow::flow::NetworkPort>,
+    pub usage_rate: f32,
+}
+
+/// Admit an image, by its `declarations`, as the connector of a task of
+/// `task_type` which uses `secrets`. Its reference-only `policy` was checked
+/// before it was pulled.
+pub(crate) fn admit(
+    policy: &Image,
+    declarations: crate::image::Declarations,
+    task_type: ops::TaskType,
+    task_name: &str,
+    secrets: &BTreeMap<String, String>,
+) -> anyhow::Result<Admitted> {
+    let crate::image::Declarations {
+        runtime_protocol,
+        advertised_ports,
+        declared_usage_rate,
+        secrets: declared_secrets,
+    } = declarations;
+
+    if !matches!(
+        (runtime_protocol, task_type),
+        (crate::RuntimeProtocol::Capture, ops::TaskType::Capture)
+            | (crate::RuntimeProtocol::Derive, ops::TaskType::Derivation)
+            | (
+                crate::RuntimeProtocol::Materialize,
+                ops::TaskType::Materialization
+            )
+    ) {
+        anyhow::bail!(
+            "connector protocol {runtime_protocol:?} does not match requested type {task_type:?}"
+        );
+    }
+
+    check_secrets(
+        task_name,
+        secrets
+            .iter()
+            .map(|(name, pointer)| (name.as_str(), pointer.as_str())),
+        SecretIdentity::Image {
+            image: &policy.image,
+            repository: &policy.repository,
+            declared: &declared_secrets,
+        },
+    )?;
+    let usage_rate = policy.usage_rate(runtime_protocol, declared_usage_rate)?;
+
+    Ok(Admitted {
+        advertised_ports,
+        usage_rate: usage_rate.value,
+    })
 }
 
 /// Attribution under which secrets are being decrypted.
@@ -357,7 +410,7 @@ pub(crate) const TASK_UPDATE_LIFETIME: tokens::TimeDelta = tokens::TimeDelta::ho
 #[cfg(test)]
 mod test {
     use super::{
-        Image, SecretIdentity, check_connector_sqlite_vfs, check_remote_sqlite_vfs,
+        Image, SecretIdentity, admit, check_connector_sqlite_vfs, check_remote_sqlite_vfs,
         check_remote_volume, check_secrets, sanitize_connector_log,
     };
     use serde_json::json;
@@ -448,6 +501,41 @@ mod test {
             .collect();
 
         insta::assert_debug_snapshot!(outcomes);
+    }
+
+    #[test]
+    fn admission_matches_the_protocol_to_the_task() {
+        let policy = Image::check(crate::Plane::Private, "ghcr.io/estuary/source-a:v1").unwrap();
+        let declarations = || crate::image::Declarations {
+            runtime_protocol: crate::RuntimeProtocol::Capture,
+            advertised_ports: Vec::new(),
+            declared_usage_rate: None,
+            secrets: BTreeMap::new(),
+        };
+        let outcomes = [ops::TaskType::Capture, ops::TaskType::Derivation].map(|task_type| {
+            admit(
+                &policy,
+                declarations(),
+                task_type,
+                "acmeCo/task",
+                &BTreeMap::new(),
+            )
+            .map_err(|err| format!("{err:#}"))
+        });
+
+        insta::assert_debug_snapshot!(outcomes, @r#"
+        [
+            Ok(
+                Admitted {
+                    advertised_ports: [],
+                    usage_rate: 1.0,
+                },
+            ),
+            Err(
+                "connector protocol Capture does not match requested type Derivation",
+            ),
+        ]
+        "#);
     }
 
     #[test]

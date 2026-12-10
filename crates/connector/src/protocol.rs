@@ -234,7 +234,7 @@ pub(crate) async fn start<P: Protocol>(
                 .await?;
 
                 Ok(crate::Transport {
-                    response_rx: crate::image::open_connector(channel, requests).await?,
+                    response_rx: crate::container::open_connector(channel, requests).await?,
                     container: Some(container),
                     process: None,
                     vmm: Some(vmm_guard),
