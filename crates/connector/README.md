@@ -57,6 +57,7 @@ Every endpoint is dispatched to something which serves the same
 
 - **Image** connectors run `flow-connector-init` as their entrypoint, which
   serves the contract on its port. See `crates/connector-init/README.md`.
+  Under bubblewrap (below), they're served as local connectors are instead.
 - **Local** connectors run `connector_init::serve` in-process, over the same
   subprocess framing and logging code.
 - **In-process** connectors (derive-sqlite, Dekaf) run
@@ -179,9 +180,11 @@ a defined file layout of resources handed to the connector for its use.
 | `protocol::Protocol`            | Per-protocol endpoint extraction, over `proto_flow::connector::Protocol`  |
 | `connector_init::serve`         | The connector's side of the contract, for image and local connectors      |
 | `protocol::StartContext`        | Plain data a start needs: plane, network, logging, task, process, secrets, VMM |
-| `image::connect`                | Ordinary image start, through `container::connect`                        |
+| `image::connect`                | Ordinary image start: dispatch to `container::connect` or `bwrap::connect` |
 | `container::connect`            | Ordinary image start through Docker: pull, inspect, admit, and run        |
-| `policy::admit`                 | Image admission by its declarations, shared by Docker and VMM starts      |
+| `policy::admit`                 | Image admission by its declarations, shared by Docker, bubblewrap, and VMM starts |
+| `bwrap::use_bwrap`              | Whether a local plane runs image connectors under bubblewrap (`DOCKER_CLI=bwrap`) |
+| `bwrap::connect`                | Ordinary image start under bubblewrap                                     |
 | `Vmm`, `Vmm::from_env` | VMM capability and configuration from `CONNECTOR_VMM_*` |
 | `vmm::vmm_for` | Admission decision for requested execution |
 | `vmm::plan::plan` | Pure plan of a VMM launch |
@@ -204,7 +207,7 @@ src/
 ├── serve.rs      # per-stream: authn/authz, extract, start, pump, teardown
 ├── protocol.rs   # Protocol trait, StartContext, start pipeline, connector mount
 ├── policy.rs     # pure product policy: image/secret admission, usage, token lifetimes
-├── image.rs      # Estuary image declarations and ordinary image connection
+├── image.rs      # Estuary image declarations, and ordinary image dispatch
 ├── capture.rs    # Protocol impl: capture endpoints
 ├── derive.rs     # Protocol impl: derive endpoints, incl. derive-sqlite
 ├── materialize.rs# Protocol impl: materialize endpoints, incl. Dekaf
@@ -215,6 +218,10 @@ src/
 ├── vmm/record.rs # Durable ownership and locks
 ├── vmm/release.rs# Resource release, and one recovery pass
 ├── container.rs  # Docker/Podman pull, inspect/run capabilities, dial, ordinary start
+├── bwrap/mod.rs  # Bubblewrap provider: selection, connect
+├── bwrap/pull.rs # Registry pulls into the image cache
+├── bwrap/flatten.rs # OCI layers into one root filesystem
+├── bwrap/launch.rs  # Pure bwrap arguments and environment of a run
 └── test_util.rs  # `test_util` feature: request shapes shared by unit tests and e2e.rs
 tests/
 └── e2e.rs        # served streams: loopback gRPC, EndpointRouter, in-process
@@ -278,6 +285,68 @@ handler.
 
 - **A response-stream error is terminal.** Panics in the spawned handler are
 converted into a terminal gRPC status rather than appearing as clean EOF.
+
+## Bubblewrap execution
+
+A local plane (`Service::new_local`, as flowctl uses) may run image connectors
+under [bubblewrap](https://github.com/containers/bubblewrap) instead of
+Docker. It's for sandboxes without Docker, such as an agent's, and is no
+security boundary: the connector shares the host's network, `/proc`, and
+`/dev`. A local plane uses bubblewrap only when `DOCKER_CLI` is exactly
+`bwrap` (`bwrap::use_bwrap`). Everything else uses Docker. `bwrap` is found
+by `locate_bin`, beside flowctl or on the host's `PATH`.
+
+Connector images are `linux/amd64`. Another architecture needs a binfmt_misc
+handler with flag `F`, such as Rosetta in a Lima VM. bwrap needs unprivileged
+user namespaces, which AppArmor restricts on Ubuntu 24.04 and later unless
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+
+1. **Pull.** `bwrap::pull` resolves the tag's digest with one registry
+   request, unless it resolved it within the last 10 minutes. The digest
+   must be `sha256:<64 hex>`, as it names a cache directory. It uses the
+   cached image of that digest if it has it, and otherwise pulls anonymously
+   with `oci-client`, through `HTTPS_PROXY`. Where `SSL_CERT_FILE` is set,
+   it's the only CA trusted, as agent sandboxes terminate all TLS with it. A registry error fails the start
+   without a retry, as whoever runs flowctl can run it again. `:local` images
+   are refused, as there's no local image store.
+2. **Flatten.** `bwrap::flatten` applies layers with containerd's semantics,
+   into `$XDG_CACHE_HOME/flowctl/bwrap/images/<digest>/`. A whiteout never
+   deletes what its own layer writes, whatever their order. An image whose
+   `/etc` isn't a directory is refused. The image is
+   renamed into place, so concurrent pulls are safe. Nothing removes a
+   cached image.
+3. **Admit.** `policy::admit` applies the same label checks as Docker, to an
+   inspection built from the image's OCI config.
+4. **Run.** `bwrap::connect` serves the connector in-process over its stdin
+   and stdout, as `connect_local` does. There's no `flow-connector-init` and
+   no TCP port, so concurrent connectors can't collide.
+
+Within the sandbox (`bwrap/launch.rs`):
+
+- The root is the cached image, read-only, run in its `WORKDIR`. The
+  connector runs as the host user, whatever the image's `USER`.
+- `/proc` and `/dev` are the host's. A nested sandbox, such as an agent
+  harness, may refuse fresh ones.
+- The connector mount is at `/connector-mount`, read-only, with `persist/`
+  writable when requested. `/tmp` is the mount's writable `tmp/`.
+- The connector shares the host network. Ports it listens on are host ports,
+  and the host's `/etc/resolv.conf` and `/etc/hosts` are bound in.
+- Its environment is the image's `Env`, then the runtime's. `HOME` defaults
+  to `/tmp`, so `uv` can write its cache. The host's proxy variables pass in.
+- A host `SSL_CERT_FILE` is copied into the connector mount, and named by
+  `SSL_CERT_FILE` and its kin. The connector trusts it in place of its
+  image's CA bundle. Agent sandboxes intercept TLS with a CA they publish
+  this way.
+- `CONNECTOR_MEMORY_LIMIT` and `CONNECTOR_CPU_LIMIT` are ignored.
+
+Ending a session kills bwrap, and `--die-with-parent` then kills the
+sandbox's PID namespace. The connector mount is removed without awaiting
+that, which fails if the sandbox is still writing into it. Each run holds a
+lock within its mount until it's killed, and each start removes mounts whose
+lock is released (`bwrap::sweep_stale_mounts`).
+
+`mise run ci:bwrap-test` runs a connector under bubblewrap, with
+`DOCKER_CLI=bwrap`.
 
 ## VMM execution
 

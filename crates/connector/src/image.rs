@@ -1,7 +1,8 @@
 //! Estuary image connector integration.
 //!
 //! This module maps the inspection of an image into its declarations, and
-//! connects an ordinary image endpoint through Docker (`container`).
+//! dispatches an ordinary image endpoint to Docker (`container`) or to
+//! bubblewrap (`bwrap`).
 
 use anyhow::Context;
 use proto_flow::flow;
@@ -96,7 +97,8 @@ impl Declarations {
 }
 
 /// Connect an ordinary image endpoint, after its reference-only policy has
-/// been checked.
+/// been checked: under bubblewrap where `bwrap::use_bwrap` selects it, and
+/// otherwise through Docker.
 pub(super) async fn connect<P: crate::protocol::Protocol>(
     ctx: &crate::protocol::StartContext,
     image: String,
@@ -107,17 +109,21 @@ pub(super) async fn connect<P: crate::protocol::Protocol>(
     network_ports: Vec<u32>,
     requests: tokio_stream::wrappers::ReceiverStream<crate::proto::Request>,
 ) -> anyhow::Result<crate::Transport> {
-    crate::container::connect::<P>(
-        ctx,
-        image,
-        policy,
-        env,
-        mount,
-        secrets,
-        network_ports,
-        requests,
-    )
-    .await
+    if crate::bwrap::use_bwrap(ctx.plane) {
+        crate::bwrap::connect::<P>(ctx, image, policy, env, mount, secrets, requests).await
+    } else {
+        crate::container::connect::<P>(
+            ctx,
+            image,
+            policy,
+            env,
+            mount,
+            secrets,
+            network_ports,
+            requests,
+        )
+        .await
+    }
 }
 
 /// Parse the secrets declaration of an image: a JSON object of secret catalog

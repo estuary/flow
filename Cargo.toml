@@ -135,6 +135,7 @@ netlink-packet-netfilter = "0.4.0"
 num-bigint = "0"
 num-format = "0"
 indicatif = "0"
+oci-client = { version = "0.18", default-features = false, features = ["rustls-tls"] }
 open = "3"
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "internal-logs"] }
@@ -208,6 +209,7 @@ sqlx = { version = "0.9", features = [
 tokio-rustls = "0"
 rustls = { version = "0.23", features = ["aws_lc_rs"] }
 webpki = "0"
+tar = "0.4"
 tempfile = "3"
 thiserror = "2"
 time = { version = "0", features = [
