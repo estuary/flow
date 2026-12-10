@@ -22,3 +22,20 @@ rustfmt_included_sources() {
         fi
     done
 }
+
+# Package flowctl's release assets for one platform, from the binaries of
+# directory $1 into directory $2, under asset name $3. flowctl runs `sops` and
+# `flow-connector-init` from beside itself, so the tarball holds every binary
+# of $1, to unpack flat into one directory. The loose flowctl asset serves
+# existing download links. Each asset is written under a dot-name and then
+# renamed, so a download never sees a partial file.
+package_flowctl_release() {
+    local bins="$1" out="$2" asset="$3"
+
+    mkdir -p "${out}"
+    cp "${bins}/flowctl" "${out}/.${asset}"
+    # shellcheck disable=SC2046 # Binary names have no spaces.
+    tar -C "${bins}" -czf "${out}/.${asset}.tar.gz" $(ls "${bins}")
+    mv -f "${out}/.${asset}" "${out}/${asset}"
+    mv -f "${out}/.${asset}.tar.gz" "${out}/${asset}.tar.gz"
+}
