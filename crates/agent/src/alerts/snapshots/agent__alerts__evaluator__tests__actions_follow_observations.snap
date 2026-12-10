@@ -2,6 +2,8 @@
 source: crates/agent/src/alerts/evaluator.rs
 expression: "actions.join(\"\\n\")"
 ---
+resolve acmeCo/firedBeforePeriod null
+fire acmeCo/firedBeforePeriod {"value":"nextPeriod"}
 fire acmeCo/new {"value":"new"}
 resolve acmeCo/resolved null
 resolveSilently acmeCo/resolvedSilently

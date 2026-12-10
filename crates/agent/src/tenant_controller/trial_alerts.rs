@@ -120,6 +120,7 @@ fn observe(
     let observation = |firing, resolved_arguments| match firing {
         true => Observation::Firing {
             arguments: arguments.clone(),
+            period_start: None,
         },
         false => Observation::Resolved {
             arguments: resolved_arguments,
@@ -236,7 +237,7 @@ mod tests {
                         .collect::<Vec<_>>()
                 };
                 let arguments = match &observed[&AlertType::FreeTrial] {
-                    Observation::Firing { arguments }
+                    Observation::Firing { arguments, .. }
                     | Observation::Resolved {
                         arguments: Some(arguments),
                     } => arguments,
@@ -332,6 +333,15 @@ mod tests {
         let actions = vec![
             fire(AlertType::MissingPaymentMethod),
             fire(AlertType::ShardFailed),
+            // A `billing_threshold_exceeded` alert, which these evaluations
+            // leave open and which the per-case results leave out.
+            control_plane_api::alerts::AlertAction::Fire(control_plane_api::alerts::FireAlert {
+                id: id_gen.next(),
+                catalog_name: alerts::catalog_name(TENANT, AlertType::BillingThresholdExceeded),
+                alert_type: AlertType::BillingThresholdExceeded,
+                fired_at: at(1, 1, (0, 0, 0)),
+                base_arguments: Default::default(),
+            }),
         ];
         let mut conn = pool.acquire().await.unwrap();
         control_plane_api::alerts::apply_alert_actions(actions, &mut conn)
@@ -389,14 +399,14 @@ mod tests {
                 .unwrap();
 
             let open: Vec<(String, String)> = sqlx::query_as(
-                "select alert_type::text, catalog_name::text from alert_history where resolved_at is null order by alert_type::text",
+                "select alert_type::text, catalog_name::text from alert_history where resolved_at is null and alert_type != 'billing_threshold_exceeded' order by alert_type::text",
             )
             .fetch_all(&pool)
             .await
             .unwrap();
             // Each alert's notification task sends its emails.
             let notification_tasks: i64 = sqlx::query_scalar(
-                "select count(*) from internal.tasks t join alert_history a on a.id = t.task_id",
+                "select count(*) from internal.tasks t join alert_history a on a.id = t.task_id where a.alert_type != 'billing_threshold_exceeded'",
             )
             .fetch_one(&pool)
             .await
@@ -411,5 +421,13 @@ mod tests {
         }
 
         insta::assert_json_snapshot!(results);
+
+        let billing_alert_open: bool = sqlx::query_scalar(
+            "select exists(select 1 from alert_history a join internal.tasks t on t.task_id = a.id where a.alert_type = 'billing_threshold_exceeded' and a.resolved_at is null)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(billing_alert_open);
     }
 }

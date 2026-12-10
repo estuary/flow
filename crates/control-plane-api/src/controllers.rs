@@ -199,7 +199,13 @@ pub async fn fetch_alert_config_with_provenance(
             .map_err(|e| anyhow::anyhow!("serializing alert config defaults: {e}"))?;
         deep_merge(&mut merged, json, None, &mut provenance, "");
     }
-    for (source, TextJson(config)) in layers {
+    // `billingThresholdExceeded` applies only on a tenant's own prefix, so
+    // other scopes don't inherit it.
+    let is_tenant = models::tenant_from(catalog_name) == catalog_name;
+    for (source, TextJson(mut config)) in layers {
+        if !is_tenant && let Some(config) = config.as_object_mut() {
+            config.remove("billingThresholdExceeded");
+        }
         deep_merge(&mut merged, config, Some(&source), &mut provenance, "");
     }
 

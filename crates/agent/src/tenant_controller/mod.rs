@@ -2,6 +2,7 @@
 
 mod alerts;
 mod billing_contact;
+mod billing_threshold;
 mod free_trial;
 mod outcome;
 mod quotas;
@@ -109,6 +110,8 @@ pub struct TenantControllerState {
     pub free_trial: Option<CheckStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trial_alerts: Option<CheckStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_threshold: Option<CheckStatus>,
 }
 
 pub struct TenantController {
@@ -276,6 +279,25 @@ impl Executor for TenantController {
             }
         });
 
+        // The billing threshold is evaluated at its own checks, and when a
+        // message may report a changed amount.
+        let threshold_status = state.billing_threshold.get_or_insert_with(Default::default);
+        result = result.combine(
+            match threshold_status.wait(now).filter(|_| !woken_by_message) {
+                Some(wait) => Outcome::Sleep(wait),
+                None => {
+                    billing_threshold::evaluate(
+                        threshold_status,
+                        pool,
+                        &tenant,
+                        &self.catalog_stats,
+                        now,
+                    )
+                    .await?
+                }
+            },
+        );
+
         match result.wait() {
             None => Ok(Action::Suspend),
             Some(duration) => Ok(Action::Sleep(duration)),
@@ -439,6 +461,66 @@ mod tests {
         .unwrap();
         assert_eq!(open, ["free_trial", "missing_payment_method"]);
         assert_eq!(provider.retrieve_customer_call_count(), 1);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn billing_threshold_waits_for_its_check_or_a_wake(pool: sqlx::PgPool) {
+        let tenant = "tenantControllerThreshold/";
+        let client = Arc::new(catalog_stats::test_util::connect_emulator("estuary-local").await);
+        catalog_stats::test_util::delete_rows_with_prefix(&client, tenant)
+            .await
+            .unwrap();
+        let server = automations::Server::new().register(TenantController::new(None, client));
+        // The subtotal of a contract with only a recurring fee is that fee.
+        sqlx::query("INSERT INTO tenants (tenant, plan_kind, collection_method, recurring_usd_cents) VALUES ($1, 'contract', 'send_invoice', 1000)")
+            .bind(tenant)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let set_amount = |usd_cents: u32| {
+            sqlx::query("INSERT INTO alert_configs (catalog_prefix_or_name, config) VALUES ($1, $2) ON CONFLICT (catalog_prefix_or_name) DO UPDATE SET config = excluded.config")
+                .bind(tenant)
+                .bind(Json(serde_json::json!({"billingThresholdExceeded": {"condition": {"usdCents": usd_cents}}})))
+                .execute(&pool)
+        };
+        let open = || {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM alert_history WHERE alert_type = 'billing_threshold_exceeded' AND starts_with(catalog_name, $1) AND resolved_at IS NULL)",
+            )
+            .bind(tenant)
+            .fetch_one(&pool)
+        };
+        let state = || {
+            sqlx::query_scalar::<_, Json<TenantControllerState>>(
+                "SELECT t.inner_state FROM tenants te JOIN internal.tasks t ON te.controller_task_id = t.task_id WHERE te.tenant = $1",
+            )
+            .bind(tenant)
+            .fetch_one(&pool)
+        };
+
+        set_amount(1000).await.unwrap();
+        poll_ready(&server, &pool).await;
+        assert!(open().await.unwrap());
+        let Json(checked) = state().await.unwrap();
+        let next_check = checked.billing_threshold.as_ref().unwrap().next_check;
+        assert!(next_check.is_some());
+
+        // A poll before the next check doesn't see the raised amount.
+        set_amount(1001).await.unwrap();
+        set_state(&pool, tenant, checked).await;
+        poll_ready(&server, &pool).await;
+        assert!(open().await.unwrap());
+        let Json(unchecked) = state().await.unwrap();
+        assert_eq!(unchecked.billing_threshold.unwrap().next_check, next_check);
+
+        // A wake does.
+        sqlx::query("SELECT internal.wake_tenant_controller($1)")
+            .bind(tenant)
+            .execute(&pool)
+            .await
+            .unwrap();
+        poll_ready(&server, &pool).await;
+        assert!(!open().await.unwrap());
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]

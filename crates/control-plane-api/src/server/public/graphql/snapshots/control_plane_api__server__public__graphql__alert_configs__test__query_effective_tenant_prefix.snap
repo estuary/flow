@@ -1,0 +1,6 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/alert_configs.rs
+expression: "format!(\"{}\\n{}\", effective[\"config\"][\"billingThresholdExceeded\"],\nprovenance.join(\"\\n\"))"
+---
+{"condition":{"usdCents":50000}}
+{"path":"billingThresholdExceeded.condition.usdCents","source":"aliceCo/"}
