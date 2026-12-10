@@ -1666,6 +1666,12 @@ type Invoice {
 	subtotal: Int!
 	lineItems: JSON!
 	extra: JSON!
+	"""
+	Daily subtotals and the month-end estimate for a preview invoice.
+	Current-month previews require usage on at least one UTC date
+	7 to 14 days ago, inclusive. Final and manual invoices return null.
+	"""
+	projection: InvoiceProjection
 	amountDue: Int
 	status: String
 	invoicePdf: String
@@ -1686,6 +1692,19 @@ type InvoiceConnection {
 	A list of nodes.
 	"""
 	nodes: [Invoice!]!
+}
+
+type InvoiceDay {
+	date: NaiveDate!
+	"""
+	Cumulative invoice subtotal in US cents through this day.
+	"""
+	subtotal: Int!
+	"""
+	True for today and later UTC dates. Today's subtotal includes estimated
+	usage for the rest of the day.
+	"""
+	projected: Boolean!
 }
 
 """
@@ -1713,6 +1732,21 @@ type InvoicePaymentDetails {
 	receiptUrl: String
 	card: CardPaymentMethodDetails
 	usBankAccount: UsBankAccountPaymentMethodDetails
+}
+
+"""
+Cumulative end-of-day subtotals for the UTC month. The estimate uses the
+last seven completed UTC days, including days with no usage.
+"""
+type InvoiceProjection {
+	"""
+	Invoice subtotal in US cents on the last day of the month.
+	"""
+	subtotal: Int!
+	"""
+	One entry per calendar day in the invoice month, in date order.
+	"""
+	days: [InvoiceDay!]!
 }
 
 enum InvoiceType {
