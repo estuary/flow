@@ -376,10 +376,10 @@ fn a_python_derivation_through_the_platform() {
     eprintln!("{summary}");
 }
 
-const CAPTURE: &str = "acmeCo/vmm-python/source-hello";
+const CAPTURE: &str = "acmeCo/vmm-python/source_hello";
 const HOWDIES: &str = "acmeCo/vmm-python/howdies";
 const GREETINGS: &str = "acmeCo/vmm-python/greetings";
-const MATERIALIZATION: &str = "acmeCo/vmm-python/materialize-api";
+const MATERIALIZATION: &str = "acmeCo/vmm-python/materialize_api";
 /// Any image with Python 3.14 serves the API: this one is already built.
 const API_IMAGE: &str = "ghcr.io/estuary/capture-python:local";
 
