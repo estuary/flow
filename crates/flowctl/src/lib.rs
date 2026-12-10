@@ -217,7 +217,7 @@ impl CliContext {
 
 impl Cli {
     pub async fn run(&self, registry: service_kit::Registry) -> anyhow::Result<()> {
-        let config = config::Config::load(&self.profile)?;
+        let config = config::Config::load(&self.profile).await?;
         let output = self.output.clone();
 
         let pg = config.build_pg();
@@ -275,7 +275,7 @@ impl Cli {
         let user_tokens_watch = user_tokens.clone().ready_owned().await;
         match user_tokens_watch.token().result() {
             Ok(tokens) if tokens.access_token.is_some() && !from_env => {
-                config::Config::persist_tokens(&self.profile, tokens)?;
+                config::Config::persist_tokens(&self.profile, tokens).await?;
             }
             // `auth` subcommands are how an anonymous user authenticates.
             Ok(tokens)
@@ -399,7 +399,7 @@ async fn persist_token_rotations(
         // token (e.g. an anonymous startup watch that never authenticated).
         if let Ok(tokens) = refresh.result() {
             if tokens.access_token.is_some() {
-                if let Err(err) = config::Config::persist_tokens(&profile, tokens) {
+                if let Err(err) = config::Config::persist_tokens(&profile, tokens).await {
                     tracing::warn!(?err, "failed to persist rotated tokens to config");
                 }
                 latest = Some(tokens.clone());
