@@ -107,8 +107,10 @@ pub async fn task_set_secret(
 
     let unverified =
         super::parse_untrusted_data_plane_claims(&token, proto_flow::capability::TASK_UPDATE)?;
-    env.started = tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
-        .unwrap_or_default();
+    env.set_started(
+        tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
+            .unwrap_or_default(),
+    );
 
     let claims = parse_task_claims(&unverified)?;
     let task_name = &claims.task_name;
@@ -198,8 +200,10 @@ pub async fn task_update_config(
 
     let unverified =
         super::parse_untrusted_data_plane_claims(&token, proto_flow::capability::TASK_UPDATE)?;
-    env.started = tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
-        .unwrap_or_default();
+    env.set_started(
+        tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
+            .unwrap_or_default(),
+    );
 
     let claims = parse_task_claims(&unverified)?;
     let task_name = &claims.task_name;

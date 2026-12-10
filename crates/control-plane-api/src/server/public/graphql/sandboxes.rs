@@ -205,8 +205,8 @@ impl SandboxesMutation {
         let claims = env.claims()?;
         super::verify_authorization(
             env,
-            catalog_name.as_str(),
-            models::authz::Capability::CreateSandbox,
+            [catalog_name.as_str()],
+            models::authz::CapabilityBit::CreateSandbox,
         )
         .await?;
 

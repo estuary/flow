@@ -15,7 +15,6 @@ import (
 	"github.com/estuary/flow/go/gazette/auth"
 	"github.com/estuary/flow/go/gazette/broker"
 	"github.com/estuary/flow/go/gazette/broker/fragment"
-	"github.com/estuary/flow/go/gazette/broker/http_gateway"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/broker/stores"
 	"github.com/estuary/flow/go/gazette/broker/stores/azure"
@@ -167,7 +166,6 @@ func (cmdServe) Execute(args []string) error {
 	)
 	pb.RegisterJournalHandler(tasks.Context(), mux, srv.GRPCLoopback)
 	srv.HTTPMux.Handle("/v1/", Config.Broker.CORSWrapper(mux))
-	srv.HTTPMux.Handle("/", http_gateway.NewGateway(pb.NewRoutedJournalClient(lo, pb.NoopDispatchRouter{})))
 	ks.WatchApplyDelay = Config.Broker.WatchDelay
 
 	log.WithFields(log.Fields{

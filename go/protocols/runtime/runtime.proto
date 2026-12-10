@@ -444,8 +444,8 @@ message Joined {
 }
 
 // Task which is being processed by the runtime.
-// Sent from Controller to Shard, and from Shard zero (only) to Leader
-// after Joined. Other shards do not forward Task.
+// Sent from Controller to Shard after a consensus Joined, and then from
+// Shard zero (only) to Leader. Other shards do not forward Task.
 message Task {
   reserved 2;
 
@@ -690,8 +690,9 @@ message Open {
   map<string, bytes> disk_ack_intents = 6;
 }
 
-// CloseNow is sent Controller → Shard → Leader, as a request to
-// immediately close a transaction being held open by policy.
+// The leader decides when to close each transaction. CloseNow asks it to
+// close the open transaction as soon as it can, instead of waiting.
+// A controller sends it through its shard, or a shard sends its own.
 message CloseNow {
   // Monotonic sequence of this request within its sending controller.
   // A materialization leader echoes the highest it has received as
@@ -704,7 +705,7 @@ message CloseNow {
 // Synced reports a materialization leader's transaction-acknowledgement
 // progress. The leader broadcasts it Leader → Shards → Controllers, and
 // shards relay it unmodified. Broadcasts are demand-driven: the leader is
-// silent until it receives a session's first CloseNow, and thereafter
+// silent until it receives a CloseNow with a non-zero `seq`, and thereafter
 // re-broadcasts whenever its counts change.
 //
 // Synced is the answer half of CloseNow, and together they form a commit
@@ -742,6 +743,8 @@ message Synced {
 }
 
 // Stop is sent Controller → Shard → Leader to request graceful shutdown.
+// A Stop which reaches a shard awaiting Joined instead abandons its Join:
+// the shard drops its leader stream and answers with a non-zero Joined.
 // A shard may also originate Stop to shed resources held by its session.
 message Stop {}
 
@@ -1082,13 +1085,13 @@ message Materialize {
   // Shard zero → Leader. State is durable.
   Persisted persisted = 51;
 
-  // Controller → Shard → Leader. Request immediate close of the
-  // currently-open transaction.
+  // Controller → Shard → Leader, or Shard → Leader. Request immediate close
+  // of the currently-open transaction.
   CloseNow close_now = 52;
 
   // Leader → Shards → Controllers. Transaction acknowledgement progress,
-  // sent after a session's first CloseNow and whenever its counts change
-  // thereafter. Shards relay it unmodified.
+  // sent after a session's first non-zero `CloseNow.seq` and whenever its
+  // counts change thereafter. Shards relay it unmodified.
   Synced synced = 53;
 
   // ----- TEARDOWN -----

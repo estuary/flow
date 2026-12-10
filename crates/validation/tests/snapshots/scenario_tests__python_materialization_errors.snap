@@ -5,10 +5,6 @@ expression: errors
 [
     Error {
         scope: test://example/db-views#/materializations/testing~1materialize-other/endpoint/python,
-        error: materialization testing/materialize-other uses `python`, which requires the V2 task runtime: set `enable-runtime-v2: "true"` under its `shards.flags`,
-    },
-    Error {
-        scope: test://example/db-views#/materializations/testing~1materialize-other/endpoint/python,
         error: the final component of a Python task's name is its directory, and `materialize-other` isn't a Python identifier: use only letters, numbers, and `_`, don't start with a number, and don't use a keyword,
     },
     Error {

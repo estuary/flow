@@ -151,11 +151,7 @@ fn alert_rows(
     let arguments: ArgsObject = [
         ("tenant", serde_json::json!(tenant)),
         ("trial_start", serde_json::json!(trial_start)),
-        // A timestamp at midnight, which notifications render as is.
-        (
-            "trial_end",
-            serde_json::json!(trial_end.map(|end| end.and_time(chrono::NaiveTime::MIN))),
-        ),
+        ("trial_end", serde_json::json!(trial_end)),
         ("has_credit_card", serde_json::json!(has_payment_info)),
         ("plan_state", serde_json::json!(plan_state)),
     ]

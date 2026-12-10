@@ -32,4 +32,5 @@ indicatif = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+catalog-stats = { path = "../catalog-stats", features = ["test_util"] }
 insta = { workspace = true }

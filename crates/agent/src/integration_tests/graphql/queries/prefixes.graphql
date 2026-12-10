@@ -1,5 +1,5 @@
 query Prefixes {
-    prefixes(by: { minCapability: read }) {
+    prefixes(by: { capabilityBundles: [Viewer] }) {
         edges {
             cursor
             node {

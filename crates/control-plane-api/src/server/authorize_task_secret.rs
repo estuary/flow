@@ -68,8 +68,10 @@ pub async fn authorize_task_secret(
 
     // Use the `iat` claim to establish the logical start of the request,
     // rounded up to the next second (as it was round down when encoded).
-    env.started = tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
-        .unwrap_or_default();
+    env.set_started(
+        tokens::DateTime::from_timestamp_secs(1 + unverified.claims().iat as i64)
+            .unwrap_or_default(),
+    );
 
     let secret_name = labels::expect_one(unverified.claims().sel.include(), labels::SECRET_NAME)
         .map_err(|err| tonic::Status::invalid_argument(err.to_string()))?;

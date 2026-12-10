@@ -170,6 +170,7 @@ impl Task {
             linked_collections: _,
             secrets: _,
             connector_spec: _,
+            execution: _,
         } = spec;
 
         let ops::proto::ShardLabeling { range, .. } = shard;
@@ -228,7 +229,7 @@ impl Task {
     }
 
     /// Build a source-document validator per Source.
-    fn source_validators(&self) -> anyhow::Result<Vec<doc::Validator>> {
+    pub fn source_validators(&self) -> anyhow::Result<Vec<doc::Validator>> {
         self.sources
             .iter()
             .map(

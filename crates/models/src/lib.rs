@@ -16,6 +16,7 @@ mod derive_sqlite;
 mod derive_typescript;
 pub mod discovers;
 pub mod draft_error;
+pub mod egress;
 mod id;
 mod journals;
 mod labels;
@@ -43,7 +44,7 @@ pub use crate::alert_config::{
 pub use crate::labels::{Label, LabelSelector, LabelSet};
 pub use capture_python::CapturePython;
 pub use captures::{AutoDiscover, CaptureBinding, CaptureDef, CaptureEndpoint};
-pub use catalogs::{Capability, Catalog, CatalogType};
+pub use catalogs::{Catalog, CatalogType};
 pub use collections::{CollectionDef, Projection};
 pub use connector::{
     CONNECTOR_INIT_PORT, ConnectorConfig, DEKAF_IMAGE_NAME_PREFIX, DEKAF_IMAGE_TAG, DekafConfig,
@@ -54,6 +55,7 @@ pub use derivation::{Derivation, DeriveUsing, Shuffle, ShuffleType, TransformDef
 pub use derive_python::DeriveUsingPython;
 pub use derive_sqlite::DeriveUsingSqlite;
 pub use derive_typescript::DeriveUsingTypescript;
+pub use egress::Egress;
 pub use id::{Id, IdGenerator};
 pub use journals::{
     AZURE_CONTAINER_RE, AZURE_STORAGE_ACCOUNT_RE, AzureStorageConfig, CompressionCodec,

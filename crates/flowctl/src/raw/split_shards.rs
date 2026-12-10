@@ -83,11 +83,7 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
     {
         // TODO(whb): This check can be removed once the runtime-v2 migration is
         // complete.
-        let is_runtime_v2 = template.shard.labels.as_ref().is_some_and(|set| {
-            set.labels
-                .iter()
-                .any(|label| label.name == labels::RUNTIME_V2_FLAG && label.value == "true")
-        });
+        let is_runtime_v2 = activate::non_zero_shards_are_stateless(template.shard);
         anyhow::ensure!(
             is_runtime_v2,
             "task {task_name} is not running the V2 runtime (its shards lack the \

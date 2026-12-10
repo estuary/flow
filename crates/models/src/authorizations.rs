@@ -24,13 +24,18 @@ pub struct ControlClaims {
     pub email: Option<String>,
     // Capability bundles limiting which granted capabilities the token may use.
     // Omitted or null means no mask; an empty list means identity only.
-    // Bundles are unioned, and unknown names are ignored so that tokens minted
-    // by a newer service still verify. Only capability bits are masked; a
-    // grant's legacy `capability` value is not attenuated.
+    // Bundles are unioned, and the token may exercise only the capability bits
+    // of that union.
+    //
+    // A verifier rejects a token naming a bundle it doesn't know. Bundle names
+    // are stable, and a new bundle is accepted by every replica before any
+    // minter may name it, so a verifier never legitimately meets an unknown
+    // name. Clients decode these as strings, so they needn't know every bundle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability_mask: Option<Vec<String>>,
     /// Limits the user's reachable authority to the union of these prefixes.
     /// Omitted or null is unrestricted; an empty list denies all access.
+    /// A verifier rejects a token with a prefix that isn't a catalog prefix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix_mask: Option<Vec<String>>,
 }
@@ -41,39 +46,23 @@ impl ControlClaims {
         self.capability_mask.is_some() || self.prefix_mask.is_some()
     }
 
-    /// Converts these claims into the authorization subject used by grant evaluation.
-    pub fn subject(&self) -> crate::authz::Subject {
-        use serde::{Deserialize, de::value};
-        crate::authz::Subject {
+    /// Parses these claims into the authorization subject used by grant
+    /// evaluation. A mask with an unknown bundle or an invalid prefix is an
+    /// error: the token is malformed, and is not narrowed to its valid parts.
+    pub fn parse_subject(&self) -> Result<authz::Subject, String> {
+        Ok(authz::Subject {
             user_id: self.sub,
-            prefix_mask: self.prefix_mask.as_ref().map(|prefixes| {
-                let mut prefixes: Vec<String> = prefixes
-                    .iter()
-                    .map(|prefix| {
-                        let mut prefix = prefix.clone();
-                        if !prefix.ends_with('/') {
-                            prefix.push('/');
-                        }
-                        prefix
-                    })
-                    .collect();
-                // Remove duplicates and child prefixes if their ancestor is in the list
-                prefixes.sort_unstable();
-                prefixes.dedup_by(|prefix, previous| prefix.starts_with(previous.as_str()));
-                prefixes
-            }),
-            capability_mask: self.capability_mask.as_ref().map(|mask| {
-                mask.iter()
-                    .filter_map(|name| {
-                        authz::CapabilityBundle::deserialize(
-                            value::StrDeserializer::<value::Error>::new(name),
-                        )
-                        .ok()
-                    })
-                    .map(|bundle| bundle.capabilities())
-                    .fold(authz::CapabilitySet::empty(), |set, bits| set | bits)
-            }),
-        }
+            capability_mask: self
+                .capability_mask
+                .as_deref()
+                .map(authz::parse_capability_mask)
+                .transpose()?,
+            prefix_mask: self
+                .prefix_mask
+                .as_deref()
+                .map(authz::parse_prefix_mask)
+                .transpose()?,
+        })
     }
 
     pub fn time_remaining(&self) -> time::Duration {
@@ -127,9 +116,14 @@ pub struct UserCollectionAuthorizationRequest {
     /// # Collection name to be authorized.
     #[validate(nested)]
     pub collection: crate::Collection,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: crate::Capability,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// If this is non-zero, it lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -153,7 +147,7 @@ pub struct UserCollectionAuthorization {
     pub broker_address: String,
     /// # JWT token which has been authorized for use with brokers.
     /// The token is authorized for journal operations of the
-    /// requested collection and capability.
+    /// requested collection and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub broker_token: String,
     /// # Prefix of collection Journal names.
@@ -176,9 +170,14 @@ pub struct UserPrefixAuthorizationRequest {
     /// # Name of the data-plane to be authorized.
     #[validate(nested)]
     pub data_plane: crate::Name,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: crate::Capability,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// This timestamp lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -196,7 +195,7 @@ pub struct UserPrefixAuthorization {
     pub broker_address: String,
     /// # JWT token which has been authorized for use with brokers.
     /// The token is authorized for journal operations over the
-    /// requested prefix and capability.
+    /// requested prefix and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub broker_token: String,
     /// # Address of Reactors for the issued token.
@@ -204,7 +203,7 @@ pub struct UserPrefixAuthorization {
     pub reactor_address: String,
     /// # JWT token which has been authorized for use with reactors.
     /// The token is authorized for shard operations over the
-    /// requested prefix and capability.
+    /// requested prefix and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reactor_token: String,
     /// # Number of milliseconds to wait before retrying the request.
@@ -220,9 +219,14 @@ pub struct UserTaskAuthorizationRequest {
     /// # Task name to be authorized.
     #[validate(nested)]
     pub task: crate::Name,
-    /// # Requested capability level of the authorization.
-    #[serde(default = "capability_read")]
-    pub capability: crate::Capability,
+    /// # Requested capability bundle of the authorization.
+    #[serde(
+        default = "requested_bundle_default",
+        deserialize_with = "deserialize_requested_bundle",
+        rename = "capability"
+    )]
+    #[schemars(schema_with = "requested_bundle_schema")]
+    pub capability_bundle: authz::CapabilityBundle,
     /// # Unix timestamp, in seconds, at which the operation started.
     /// If this is non-zero, it lower-bounds the time of an authorization
     /// snapshot required to definitively reject an authorization.
@@ -257,7 +261,7 @@ pub struct UserTaskAuthorization {
     pub reactor_address: String,
     /// # JWT token which has been authorized for use with reactors.
     /// The token is authorized for shard operations of the
-    /// requested task and capability.
+    /// requested task and capability bundle.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reactor_token: String,
     /// # Number of milliseconds to wait before retrying the request.
@@ -441,19 +445,212 @@ pub struct TaskUpdateConfig {
     pub retry_millis: u64,
 }
 
-const fn capability_read() -> crate::Capability {
-    crate::Capability::Read
+const fn requested_bundle_default() -> authz::CapabilityBundle {
+    authz::CapabilityBundle::Viewer
+}
+
+// Deployed clients request a legacy tier (`read`, `write`, or `admin`),
+// which names its equivalent bundle (`authz::LegacyTier::bundle`). `none` has
+// no equivalent, and is refused as an unknown bundle. Only these requests
+// accept tiers. A token capability mask rejects them
+// (`authz::parse_capability_mask`).
+fn deserialize_requested_bundle<'de, D>(
+    deserializer: D,
+) -> Result<authz::CapabilityBundle, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let name = <String as serde::Deserialize>::deserialize(deserializer)?;
+
+    let tier: Result<authz::LegacyTier, serde::de::value::Error> = serde::Deserialize::deserialize(
+        serde::de::IntoDeserializer::into_deserializer(name.as_str()),
+    );
+    if let Some(bundle) = tier.ok().and_then(authz::LegacyTier::bundle) {
+        return Ok(bundle);
+    }
+    authz::parse_capability_bundle(&name).map_err(serde::de::Error::custom)
+}
+
+fn requested_bundle_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let names: Vec<&str> = authz::public_bundles()
+        .map(<&str>::from)
+        .chain(["read", "write", "admin"])
+        .collect();
+
+    serde_json::from_value(serde_json::json!({
+        "type": "string",
+        "enum": names,
+        "description": "Name of a capability bundle. The legacy tiers `read`, \
+            `write`, and `admin` are deprecated names of `Viewer`, `Writer`, \
+            and `Admin`.",
+    }))
+    .unwrap()
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::authz::{Capability, CapabilityBundle, CapabilitySet, Subject};
+    use crate::authz::{CapabilityBit, CapabilityBits, CapabilityBundle, Subject};
+
+    #[test]
+    fn user_authorization_request_capability_bundles() {
+        let mut results = Vec::new();
+        for name in [
+            None,
+            Some("read"),
+            Some("write"),
+            Some("admin"),
+            Some("Viewer"),
+            Some("Editor"),
+            Some("Billing"),
+            Some("Admin"),
+            Some("none"),
+            Some("viewer"),
+        ] {
+            let mut request = serde_json::json!({
+                "collection": "acmeCo/anvils",
+                "prefix": "acmeCo/",
+                "dataPlane": "ops/dp/public/plane-one",
+                "task": "acmeCo/source-anvils",
+                "startedUnix": 0,
+            });
+            if let Some(name) = name {
+                request["capability"] = name.into();
+            }
+            let collection =
+                serde_json::from_value::<UserCollectionAuthorizationRequest>(request.clone())
+                    .map(|request| request.capability_bundle);
+            let prefix = serde_json::from_value::<UserPrefixAuthorizationRequest>(request.clone())
+                .map(|request| request.capability_bundle);
+            let task = serde_json::from_value::<UserTaskAuthorizationRequest>(request)
+                .map(|request| request.capability_bundle);
+
+            assert_eq!(
+                (prefix.as_ref().ok(), task.as_ref().ok()),
+                (collection.as_ref().ok(), collection.as_ref().ok()),
+                "requests parse {name:?} alike",
+            );
+            results.push((name, collection.map_err(|err| err.to_string())));
+        }
+        insta::assert_json_snapshot!(results, @r#"
+        [
+          [
+            null,
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "read",
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "write",
+            {
+              "Ok": "Writer"
+            }
+          ],
+          [
+            "admin",
+            {
+              "Ok": "Admin"
+            }
+          ],
+          [
+            "Viewer",
+            {
+              "Ok": "Viewer"
+            }
+          ],
+          [
+            "Editor",
+            {
+              "Ok": "Editor"
+            }
+          ],
+          [
+            "Billing",
+            {
+              "Ok": "Billing"
+            }
+          ],
+          [
+            "Admin",
+            {
+              "Ok": "Admin"
+            }
+          ],
+          [
+            "none",
+            {
+              "Err": "Unknown capability bundle \"none\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            }
+          ],
+          [
+            "viewer",
+            {
+              "Err": "Unknown capability bundle \"viewer\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+            }
+          ]
+        ]
+        "#);
+
+        // New clients send the bundle's own name.
+        let request = UserCollectionAuthorizationRequest {
+            collection: crate::Collection::new("acmeCo/anvils"),
+            capability_bundle: CapabilityBundle::Writer,
+            started_unix: 0,
+        };
+        insta::assert_json_snapshot!(request, @r#"
+        {
+          "collection": "acmeCo/anvils",
+          "capability": "Writer",
+          "startedUnix": 0
+        }
+        "#);
+    }
+
+    #[test]
+    fn user_authorization_request_schema() {
+        let schema = schemars::schema_for!(UserCollectionAuthorizationRequest);
+        insta::assert_json_snapshot!(schema.as_value()["properties"]["capability"], @r#"
+        {
+          "default": "Viewer",
+          "description": "Name of a capability bundle. The legacy tiers `read`, `write`, and `admin` are deprecated names of `Viewer`, `Writer`, and `Admin`.",
+          "enum": [
+            "Viewer",
+            "Writer",
+            "Editor",
+            "Admin",
+            "Billing",
+            "TeamAdmin",
+            "ManageServiceAccounts",
+            "ManageDataPlane",
+            "CreateSandbox",
+            "Delegate",
+            "Assume",
+            "ViewBilling",
+            "EditBilling",
+            "EditSecret",
+            "ViewDataPlanePrivateNetworking",
+            "ModifyDataPlanePrivateNetworking",
+            "CatalogRead",
+            "read",
+            "write",
+            "admin"
+          ],
+          "title": "Requested capability bundle of the authorization.",
+          "type": "string"
+        }
+        "#);
+    }
 
     #[test]
     fn restricted_token_masks() {
         let mut results = Vec::new();
-        for capability_mask in [None, Some(vec![]), Some(vec!["viewer"])] {
+        for capability_mask in [None, Some(vec![]), Some(vec!["Viewer"])] {
             for prefix_mask in [None, Some(vec![]), Some(vec!["acmeCo/"])] {
                 let claims: ControlClaims = serde_json::from_value(serde_json::json!({
                     "aud": "authenticated", "iat": 0, "exp": 0,
@@ -488,7 +685,8 @@ mod test {
         assert!(
             serde_json::from_value::<ControlClaims>(payload.clone())
                 .unwrap()
-                .subject()
+                .parse_subject()
+                .unwrap()
                 .prefix_mask
                 .is_none()
         );
@@ -496,41 +694,59 @@ mod test {
         for prefix_mask in [
             serde_json::Value::Null,
             serde_json::json!([]),
-            serde_json::json!([""]),
-            serde_json::json!(["acmeCo/team", "otherCo/", "acmeCo/team/"]),
+            serde_json::json!(["acmeCo/team/", "otherCo/"]),
             serde_json::json!(["acmeCo/team/", "acmeCo/", "acmeCo/team/"]),
-            serde_json::json!([
-                "acmeCo/teammate/",
-                "acmeCo/team/nested/",
-                "acmeCo/team",
-                "acmeCo/team/"
-            ]),
+            serde_json::json!(["acmeCo/teammate/", "acmeCo/team/nested/", "acmeCo/team/"]),
+            // Any invalid prefix fails the whole mask.
+            serde_json::json!([""]),
+            serde_json::json!(["acmeCo/team", "otherCo/"]),
+            serde_json::json!(["otherCo/", "/"]),
+            serde_json::json!(["otherCo/", "acme Co/"]),
         ] {
             payload["prefix_mask"] = prefix_mask;
             let claims: ControlClaims = serde_json::from_value(payload.clone()).unwrap();
-            results.push(claims.subject().prefix_mask.clone());
+            results.push(claims.parse_subject().map(|subject| subject.prefix_mask));
             let round_trip: ControlClaims =
                 serde_json::from_value(serde_json::to_value(&claims).unwrap()).unwrap();
-            assert_eq!(round_trip.subject(), claims.subject());
+            assert_eq!(round_trip.parse_subject(), claims.parse_subject());
         }
         insta::assert_json_snapshot!(results, @r#"
         [
-          null,
-          [],
-          [
-            "/"
-          ],
-          [
-            "acmeCo/team/",
-            "otherCo/"
-          ],
-          [
-            "acmeCo/"
-          ],
-          [
-            "acmeCo/team/",
-            "acmeCo/teammate/"
-          ]
+          {
+            "Ok": null
+          },
+          {
+            "Ok": []
+          },
+          {
+            "Ok": [
+              "acmeCo/team/",
+              "otherCo/"
+            ]
+          },
+          {
+            "Ok": [
+              "acmeCo/"
+            ]
+          },
+          {
+            "Ok": [
+              "acmeCo/team/",
+              "acmeCo/teammate/"
+            ]
+          },
+          {
+            "Err": "Invalid prefix \"\": use a nonempty catalog prefix ending in '/'."
+          },
+          {
+            "Err": "Invalid prefix \"acmeCo/team\": use a nonempty catalog prefix ending in '/'."
+          },
+          {
+            "Err": "Invalid prefix \"/\": use a nonempty catalog prefix ending in '/'."
+          },
+          {
+            "Err": "Invalid prefix \"acme Co/\": use a nonempty catalog prefix ending in '/'."
+          }
         ]
         "#);
         for malformed in [
@@ -547,9 +763,9 @@ mod test {
     #[test]
     fn subject_from_deserialized_token_payload() {
         let user_id = uuid::Uuid::parse_str("d4b7c5a0-9e2f-4c1b-8a3d-6f5e4d3c2b1a").unwrap();
-        let viewer = CapabilityBundle::Viewer.capabilities();
+        let viewer = CapabilityBundle::Viewer.bits();
 
-        let cases: &[(&str, Option<CapabilitySet>)] = &[
+        let cases: &[(&str, Option<CapabilityBits>)] = &[
             // No claim at all: unmasked.
             (
                 r#"{
@@ -584,7 +800,19 @@ mod test {
                     "role": "authenticated",
                     "capability_mask": []
                 }"#,
-                Some(CapabilitySet::empty()),
+                Some(CapabilityBits::empty()),
+            ),
+            // Bundles are unioned.
+            (
+                r#"{
+                    "aud": "authenticated",
+                    "iat": 1700000000,
+                    "exp": 1700003600,
+                    "sub": "d4b7c5a0-9e2f-4c1b-8a3d-6f5e4d3c2b1a",
+                    "role": "authenticated",
+                    "capability_mask": ["Viewer", "Delegate"]
+                }"#,
+                Some(viewer | CapabilityBit::Delegate),
             ),
             (
                 r#"{
@@ -593,33 +821,9 @@ mod test {
                     "exp": 1700003600,
                     "sub": "d4b7c5a0-9e2f-4c1b-8a3d-6f5e4d3c2b1a",
                     "role": "authenticated",
-                    "capability_mask": ["future_bundle"]
+                    "capability_mask": ["CreateSandbox"]
                 }"#,
-                Some(CapabilitySet::empty()),
-            ),
-            // Known bundles are unioned; unknown names from a newer minter
-            // are ignored rather than failing deserialization.
-            (
-                r#"{
-                    "aud": "authenticated",
-                    "iat": 1700000000,
-                    "exp": 1700003600,
-                    "sub": "d4b7c5a0-9e2f-4c1b-8a3d-6f5e4d3c2b1a",
-                    "role": "authenticated",
-                    "capability_mask": ["viewer", "delegate", "future_bundle"]
-                }"#,
-                Some(viewer | Capability::Delegate),
-            ),
-            (
-                r#"{
-                    "aud": "authenticated",
-                    "iat": 1700000000,
-                    "exp": 1700003600,
-                    "sub": "d4b7c5a0-9e2f-4c1b-8a3d-6f5e4d3c2b1a",
-                    "role": "authenticated",
-                    "capability_mask": ["create_sandbox"]
-                }"#,
-                Some(Capability::CreateSandbox.into()),
+                Some(CapabilityBit::CreateSandbox.into()),
             ),
             // Unrelated claims that we don't model are tolerated.
             (
@@ -631,9 +835,9 @@ mod test {
                     "role": "authenticated",
                     "session_id": "6c0e1f2a-3b4c-4d5e-8f60-718293a4b5c6",
                     "app_metadata": {"provider": "google"},
-                    "capability_mask": ["team_admin"]
+                    "capability_mask": ["TeamAdmin"]
                 }"#,
-                Some(CapabilityBundle::TeamAdmin.capabilities()),
+                Some(CapabilityBundle::TeamAdmin.bits()),
             ),
             // Verifying deduplication
             (
@@ -645,24 +849,60 @@ mod test {
                     "role": "authenticated",
                     "session_id": "6c0e1f2a-3b4c-4d5e-8f60-718293a4b5c6",
                     "app_metadata": {"provider": "google"},
-                    "capability_mask": ["team_admin", "team_admin"]
+                    "capability_mask": ["TeamAdmin", "TeamAdmin"]
                 }"#,
-                Some(CapabilityBundle::TeamAdmin.capabilities()),
+                Some(CapabilityBundle::TeamAdmin.bits()),
             ),
         ];
 
         for (payload, expected_mask) in cases {
             let claims: ControlClaims = serde_json::from_str(payload).unwrap();
             assert_eq!(
-                claims.subject(),
-                Subject {
+                claims.parse_subject(),
+                Ok(Subject {
                     user_id,
                     capability_mask: *expected_mask,
                     prefix_mask: None,
-                },
+                }),
                 "{payload}"
             );
         }
+
+        // An unknown name fails the whole mask, even alongside known names.
+        // So do names in any other spelling, such as Postgres's `team_admin`.
+        let mut rejections = Vec::new();
+        for mask in [
+            serde_json::json!(["FutureBundle"]),
+            serde_json::json!(["Viewer", "Delegate", "FutureBundle"]),
+            serde_json::json!(["team_admin"]),
+        ] {
+            let claims: ControlClaims = serde_json::from_value(serde_json::json!({
+                "aud": "authenticated", "iat": 0, "exp": 0,
+                "sub": user_id, "role": "authenticated", "capability_mask": mask,
+            }))
+            .unwrap();
+            rejections.push(claims.parse_subject().unwrap_err());
+        }
+        insta::assert_json_snapshot!(rejections, @r#"
+        [
+          "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+          "Unknown capability bundle \"FutureBundle\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+          "Unknown capability bundle \"team_admin\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+        ]
+        "#);
+
+        // Legacy tiers, which user authorization requests accept, are not
+        // bundle names.
+        let rejections: Vec<_> = ["read", "write"]
+            .into_iter()
+            .map(|name| authz::parse_capability_mask(&[name.to_string()]).unwrap_err())
+            .collect();
+        insta::assert_json_snapshot!(rejections, @r#"
+        [
+          "Unknown capability bundle \"read\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead.",
+          "Unknown capability bundle \"write\": use any of Viewer, Writer, Editor, Admin, Billing, TeamAdmin, ManageServiceAccounts, ManageDataPlane, CreateSandbox, Delegate, Assume, ViewBilling, EditBilling, EditSecret, ViewDataPlanePrivateNetworking, ModifyDataPlanePrivateNetworking, CatalogRead."
+        ]
+        "#);
 
         // A mask that isn't a list of strings is a malformed token.
         let malformed = r#"{

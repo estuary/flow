@@ -308,6 +308,11 @@ async fn serve_shard<E: Envelope>(
             shards: shards.to_vec(),
             ..join
         }))?;
+
+        match response_rx.recv().await {
+            Some(response) => _ = response.map_err(runtime_next::status_to_anyhow)?,
+            None => anyhow::bail!("the shard ended its responses before Joined"),
+        }
         () = send(E::task(proto::Task {
             spec: spec.clone(),
             max_transactions: transactions,

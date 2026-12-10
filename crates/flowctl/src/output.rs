@@ -42,7 +42,12 @@ pub trait CliOutput: Serialize {
 pub fn print_yaml(items: impl IntoIterator<Item = impl CliOutput>) -> anyhow::Result<()> {
     let mut stdout = io::stdout().lock();
     for item in items {
-        serde_yaml::to_writer(&mut stdout, &item)?;
+        // serde_yaml can't serialize an embedded `RawValue`, so transcode from JSON.
+        let json = serde_json::to_vec(&item)?;
+        serde_transcode::transcode(
+            &mut serde_json::Deserializer::from_slice(&json),
+            &mut serde_yaml::Serializer::new(&mut stdout),
+        )?;
         stdout.write_all(b"\n")?;
     }
     Ok(())

@@ -141,6 +141,8 @@ async fn walk_capture(
         redact_salt: model_redact_salt,
         secrets,
         persistent_disk,
+        vmm,
+        egress,
         shards,
         expect_pub_id: _,
         delete: _,
@@ -150,6 +152,17 @@ async fn walk_capture(
     indexed::walk_catalog_name(scope, "capture", capture, models::Capture::regex(), errors);
 
     let indirect_specs = super::indirect_specs_flag(scope, &shards.flags, errors);
+    let execution = super::walk_execution(
+        scope,
+        "capture",
+        capture,
+        models::CatalogType::Capture,
+        vmm,
+        persistent_disk.is_some(),
+        egress.as_ref(),
+        &shards,
+        errors,
+    );
 
     let max_bindings = crate::max_bindings(indirect_specs);
 
@@ -178,7 +191,7 @@ async fn walk_capture(
             Error::RequireRuntimeV2 {
                 entity: "capture",
                 name: capture.to_string(),
-                capability: "python",
+                feature: "python",
                 flag: models::ENABLE_RUNTIME_V2,
             }
             .push(scope, errors);
@@ -317,6 +330,7 @@ async fn walk_capture(
         no_op,
         data_plane_id,
         shards.log_level.as_deref(),
+        execution.clone(),
         connector::request::Kind::Capture(capture::Request {
             kind: Some(capture::request::Kind::Validate(Box::new(validate_request))),
             ..Default::default()
@@ -337,12 +351,20 @@ async fn walk_capture(
         _ => network_ports,
     };
 
+    let declared = match &endpoint {
+        models::CaptureEndpoint::Python(python) if noop_captures => {
+            python.spec.config_schema.as_ref()
+        }
+        _ => None,
+    };
     crate::secrets::walk_plaintext(
         scope,
         "capture",
         capture,
         &secrets_ctx,
-        &connector_spec.config_schema_json,
+        declared.map_or(&connector_spec.config_schema_json[..], |schema| {
+            schema.get().as_bytes()
+        }),
         errors,
     );
 
@@ -557,6 +579,7 @@ async fn walk_capture(
         linked_collections: Vec::new(),
         secrets: secrets_spec,
         connector_spec: (!no_op).then(|| Box::new(connector_spec)),
+        execution,
     };
     linked::install_capture_spec(&mut spec, interner, indirect_specs);
 
@@ -568,6 +591,8 @@ async fn walk_capture(
         redact_salt: model_redact_salt,
         secrets,
         persistent_disk,
+        vmm,
+        egress,
         shards,
         expect_pub_id: None,
         delete: false,

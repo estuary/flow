@@ -2,8 +2,8 @@ use crate::graphql::*;
 use anyhow::Context;
 use proto_flow::flow;
 
-/// Load and validate sources and derivation connectors (only).
-/// Capture and materialization connectors are not validated.
+/// Load and validate sources, and the connectors of derivations (only).
+/// Capture and materialization connectors are not run.
 pub(crate) async fn load_and_validate(
     ctx: &crate::CliContext,
     source: &str,
@@ -29,25 +29,28 @@ pub(crate) async fn load_and_validate_task(
     Ok((task, surface_errors(output.into_result())?))
 }
 
-/// Select the task named `task`, or else the draft's only task.
-/// Every other task is disabled, so that validation doesn't run its connector.
-/// A connector Validate may reach out to its endpoint, and a user who means
-/// one task shouldn't wait on, or see errors from, all the others.
+/// Select the task named `task`, or else the draft's only task, to run its
+/// connector locally. Every other task is disabled, so that validation
+/// doesn't run its connector. A connector Validate may reach out to its
+/// endpoint, and a user who means one task shouldn't wait on, or see errors
+/// from, all the others.
 pub(crate) fn select_task(
     draft: &mut tables::DraftCatalog,
     task: Option<&str>,
 ) -> anyhow::Result<String> {
-    let captures = draft.captures.iter_mut().filter_map(|row| {
-        let model = row.model.as_mut()?;
-        Some((row.capture.as_str(), &mut model.shards))
-    });
+    let captures = draft
+        .captures
+        .iter_mut()
+        .filter_map(|row| Some((row.capture.as_str(), &mut row.model.as_mut()?.shards)));
     let derivations = draft.collections.iter_mut().filter_map(|row| {
         let derive = row.model.as_mut()?.derive.as_mut()?;
         Some((row.collection.as_str(), &mut derive.shards))
     });
     let materializations = draft.materializations.iter_mut().filter_map(|row| {
-        let model = row.model.as_mut()?;
-        Some((row.materialization.as_str(), &mut model.shards))
+        Some((
+            row.materialization.as_str(),
+            &mut row.model.as_mut()?.shards,
+        ))
     });
     let mut tasks: Vec<(&str, &mut models::ShardTemplate)> = captures
         .chain(derivations)
@@ -81,10 +84,18 @@ pub(crate) async fn generate_files(
     ctx: &crate::CliContext,
     sources: tables::DraftCatalog,
 ) -> anyhow::Result<()> {
-    let build::Output {
-        mut draft, built, ..
-    } = validate(ctx, false, false, false, sources, ops::tracing_log_handler).await;
+    let output = validate(ctx, false, false, false, sources, ops::tracing_log_handler).await;
+    write_generated_files(output)
+}
 
+/// Write the files which connectors generated as they validated `output`.
+/// Errors of the specifications are logged, as files may be generated
+/// despite them.
+fn write_generated_files(
+    build::Output {
+        mut draft, built, ..
+    }: build::Output,
+) -> anyhow::Result<()> {
     build::generate_files(&draft.fetches[0].resource, &built)?;
 
     draft.errors = draft
@@ -332,7 +343,7 @@ impl Resolver {
                     .edges
                     .into_iter()
                     .filter(|edge| {
-                        edge.node.capabilities.iter().any(|bundle| {
+                        edge.node.capability_bundles.iter().any(|bundle| {
                             use resolve_readable_prefixes::CapabilityBundle;
                             matches!(bundle, CapabilityBundle::CatalogRead)
                         })
@@ -583,7 +594,7 @@ mod test {
                                     serde_json::json!({
                                         "node": {
                                             "prefix": format!("acmeCo/{name}/"),
-                                            "capabilities": bundles,
+                                            "capabilityBundles": bundles,
                                         }
                                     })
                                 });

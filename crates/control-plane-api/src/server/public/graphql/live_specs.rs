@@ -137,6 +137,15 @@ impl LiveSpec {
         Ok(Some(conn))
     }
 
+    /// Name of the data-plane of `dataPlaneId`.
+    async fn data_plane_name(&self, ctx: &Context<'_>) -> async_graphql::Result<Option<String>> {
+        let env = ctx.data::<crate::Envelope>()?;
+        Ok(env
+            .snapshot()
+            .data_plane_by_id(self.data_plane_id)
+            .map(|data_plane| data_plane.data_plane_name.clone()))
+    }
+
     /// The fully-resolved effective alert config for this task, merging all
     /// ancestor prefix layers and controller defaults.
     async fn effective_alert_config(

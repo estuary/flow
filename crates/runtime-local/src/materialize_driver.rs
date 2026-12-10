@@ -156,6 +156,14 @@ async fn drive_one_shard<P: PublisherFactory, L: LoggerFactory>(
                 }))
                 .map_err(|_| anyhow::anyhow!("serve task closed before Join"))?;
 
+            let verify = runtime_next::verify("Materialize", "Joined", "shard");
+            match verify.not_eof(response_rx.recv().await)? {
+                proto::Materialize {
+                    joined: Some(_), ..
+                } => tracing::debug!(session_index, "session joined"),
+                msg => return Err(verify.fail_msg(msg)),
+            }
+
             // All shards receive Task. Shard zero alone forwards to the leader.
             tracing::info!(
                 session = session_index,
@@ -206,7 +214,7 @@ async fn drive_session_responses(
     stop_token: &CancellationToken,
     drain: bool,
 ) -> anyhow::Result<bytes::Bytes> {
-    let verify = runtime_next::verify("Materialize", "Joined, Opened, or Stopped", "shard");
+    let verify = runtime_next::verify("Materialize", "Opened or Stopped", "shard");
 
     let mut requested_stop = false;
     loop {
@@ -224,9 +232,7 @@ async fn drive_session_responses(
             msg = response_rx.recv() => {
                 let msg = verify.not_eof(msg)?;
 
-                if let Some(proto::Joined { max_etcd_revision }) = msg.joined {
-                    tracing::debug!(session_index, max_etcd_revision, "session joined");
-                } else if let Some(proto::materialize::Opened { container, .. }) = &msg.opened {
+                if let Some(proto::materialize::Opened { container, .. }) = &msg.opened {
                     tracing::debug!(session_index, ?container, "session opened");
 
                     // A drain session runs no transactions: request a graceful

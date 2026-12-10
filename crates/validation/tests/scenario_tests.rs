@@ -1910,7 +1910,6 @@ test://example/db-views:
       bindings: []
       shards:
         flags: { enable-runtime-v2: "true" }
-    # Python materializations run only on the V2 runtime.
     testing/materialize-other:
       endpoint:
         python:

@@ -248,6 +248,8 @@ async fn walk_derivation(
         redact_salt: model_redact_salt,
         secrets,
         persistent_disk,
+        vmm,
+        egress,
         shards,
     } = model;
 
@@ -265,7 +267,7 @@ async fn walk_derivation(
             Error::RequireRuntimeV2 {
                 entity: "derivation",
                 name: collection.to_string(),
-                capability: "files",
+                feature: "files",
                 flag: models::ENABLE_RUNTIME_V2,
             }
             .push(scope.push_prop("files"), errors);
@@ -282,6 +284,18 @@ async fn walk_derivation(
 
     let project_root = super::project_root(&scope.flatten());
     let indirect_specs = super::indirect_specs_flag(scope, &shards.flags, errors);
+    let execution = super::walk_execution(
+        scope,
+        "derivation",
+        collection,
+        models::CatalogType::Collection,
+        vmm,
+        persistent_disk.is_some(),
+        egress.as_ref(),
+        &shards,
+        errors,
+    );
+
     let max_bindings = crate::max_bindings(indirect_specs);
 
     if !shards.disable && transforms_model.len() > max_bindings {
@@ -525,6 +539,7 @@ async fn walk_derivation(
         no_op,
         data_plane_id,
         shards.log_level.as_deref(),
+        execution.clone(),
         connector::request::Kind::Derive(derive::Request {
             kind: Some(derive::request::Kind::Validate(Box::new(validate_request))),
             ..Default::default()
@@ -545,12 +560,21 @@ async fn walk_derivation(
         _ => network_ports,
     };
 
+    // No-op validation has no connector schema for the plaintext secret check.
+    let declared = match &using {
+        models::DeriveUsing::Python(python) if noop_derivations => {
+            python.spec.config_schema.as_ref()
+        }
+        _ => None,
+    };
     crate::secrets::walk_plaintext(
         scope,
         "derivation",
         collection,
         &secrets_ctx,
-        &connector_spec.config_schema_json,
+        declared.map_or(&connector_spec.config_schema_json[..], |schema| {
+            schema.get().as_bytes()
+        }),
         errors,
     );
 
@@ -796,6 +820,7 @@ async fn walk_derivation(
         secrets: secrets_spec,
         connector_spec: (!no_op && !frozen_image).then(|| Box::new(connector_spec)),
         disk_journal_template,
+        execution,
     };
     linked::install_derivation(&mut spec, interner, indirect_specs);
 
@@ -806,6 +831,8 @@ async fn walk_derivation(
         redact_salt: model_redact_salt,
         secrets,
         persistent_disk,
+        vmm,
+        egress,
         shards,
     };
 

@@ -157,8 +157,13 @@ pub struct DataPlane {
     pub fqdn: String,
     /// Address of reactors within the data-plane.
     pub reactor_address: String,
-    /// The current user's capability to this data plane's name prefix.
-    pub user_capability: models::Capability,
+    /// The highest legacy tier whose capability bits the current user holds
+    /// at this data plane's name.
+    #[graphql(
+        name = "userCapability",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    pub user_legacy_tier: models::authz::LegacyTier,
     /// Cloud provider where this data-plane is hosted.
     pub cloud_provider: DataPlaneCloudProvider,
     /// Cloud region where this data-plane is hosted.
@@ -192,11 +197,12 @@ pub struct DataPlane {
 }
 
 impl DataPlane {
-    /// Builds a DataPlane from its snapshot row and optional database details.
+    /// Builds a DataPlane from its snapshot row, the bits the user holds at
+    /// its name, and optional database details.
     /// Returns None if the data plane's name cannot be parsed.
     pub(crate) fn build(
         dp: &crate::snapshot::DataPlane,
-        user_capability: models::Capability,
+        user_bits: models::authz::CapabilityBits,
         details: Option<&DataPlaneDetails>,
     ) -> Option<Self> {
         let (cloud_provider, region, tag, is_public) = parse_data_plane_name(&dp.data_plane_name)?;
@@ -207,7 +213,7 @@ impl DataPlane {
             name: dp.data_plane_name.clone(),
             fqdn: dp.data_plane_fqdn.clone(),
             reactor_address: dp.reactor_address.clone(),
-            user_capability,
+            user_legacy_tier: models::authz::LegacyTier::tier_of(user_bits),
             cloud_provider,
             region,
             tag,
@@ -231,7 +237,7 @@ impl DataPlane {
     /// controller-observed provisioning status. Mutating links (via
     /// `addDataPlanePrivateLink` and friends) triggers reconvergence by the
     /// data-plane controller. Returns an empty list to callers that lack the
-    /// `ViewDataPlanePrivateNetworking` capability on this data plane.
+    /// `ViewDataPlanePrivateNetworking` capability bit on this data plane.
     async fn private_links(
         &self,
         ctx: &Context<'_>,
@@ -239,7 +245,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -260,7 +266,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -281,7 +287,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -302,7 +308,7 @@ impl DataPlane {
         if !super::may_access(
             ctx,
             &self.name,
-            models::authz::Capability::ViewDataPlanePrivateNetworking,
+            models::authz::CapabilityBit::ViewDataPlanePrivateNetworking,
         )? {
             return Ok(Vec::new());
         }
@@ -468,6 +474,8 @@ pub struct PublicDataPlane {
     /// Cloud region where this data-plane is hosted.
     /// For example: "us-east-1" (AWS), "us-central1" (GCP), "eastus" (Azure).
     pub region: String,
+    /// Tag (cluster) identifier within the region.
+    pub tag: String,
 }
 
 pub type PaginatedDataPlanes = Connection<
@@ -493,6 +501,8 @@ pub type PaginatedPublicDataPlanes = Connection<
 /// Applies cursor pagination over `sorted`, which must already be ordered by
 /// the unique `name` key that also serves as the cursor. Returns the page of
 /// rows plus has-previous-page / has-next-page indicators.
+/// Without `first` or `last`, takes `DEFAULT_PAGE_SIZE` rows, counting back from
+/// `before` when it is given.
 fn paginate_by_name<T>(
     sorted: Vec<T>,
     name: impl Fn(&T) -> &str,
@@ -501,32 +511,19 @@ fn paginate_by_name<T>(
     first: Option<usize>,
     last: Option<usize>,
 ) -> (Vec<T>, bool, bool) {
-    let limit = first.or(last).unwrap_or(DEFAULT_PAGE_SIZE);
-    if limit == 0 {
-        return (Vec::new(), false, false);
-    }
-
-    let total = sorted.len();
-
-    if before.is_some() || last.is_some() {
-        // Backward: the window ends at the first row not before the cursor.
-        let end = match before.as_ref() {
-            Some(b) => sorted.partition_point(|t| name(t) < b.as_str()),
-            None => total,
-        };
-        let skip = end.saturating_sub(limit);
-        let rows: Vec<T> = sorted.into_iter().take(end).skip(skip).collect();
-        (rows, skip > 0, end < total)
-    } else {
-        // Forward: the window starts just past the cursor.
-        let start = match after.as_ref() {
-            Some(a) => sorted.partition_point(|t| name(t) <= a.as_str()),
-            None => 0,
-        };
-        let rows: Vec<T> = sorted.into_iter().skip(start).take(limit).collect();
-        let has_next = (total - start) > limit;
-        (rows, start > 0, has_next)
-    }
+    let (first, last) = match (first, last) {
+        (None, None) if before.is_some() => (None, Some(DEFAULT_PAGE_SIZE)),
+        (None, None) => (Some(DEFAULT_PAGE_SIZE), None),
+        limits => limits,
+    };
+    crate::paginate(
+        sorted,
+        |row| name(row).to_string(),
+        after,
+        before,
+        first,
+        last,
+    )
 }
 
 #[derive(Debug, Default)]
@@ -537,7 +534,8 @@ impl DataPlanesQuery {
     /// Returns data planes accessible to the current user.
     ///
     /// Results are paginated and sorted by data_plane_name.
-    /// Only data planes the user has at least read capability to are returned.
+    /// Only data planes where the user holds the capability bits of the
+    /// `Viewer` bundle are returned.
     ///
     /// `filter.closed.eq` restricts results to data planes whose `closed`
     /// flag matches it; omitting it returns both open and closed planes.
@@ -553,7 +551,7 @@ impl DataPlanesQuery {
         last: Option<i32>,
     ) -> async_graphql::Result<PaginatedDataPlanes> {
         let env = ctx.data::<crate::Envelope>()?;
-        let subject = env.claims()?.subject();
+        let subject = env.subject()?;
         let snapshot = env.snapshot();
 
         let DataPlanesFilter {
@@ -608,13 +606,14 @@ impl DataPlanesQuery {
                         return false;
                     }
                 }
-                tables::UserGrant::is_authorized(
-                        &snapshot.role_grants,
-                        &snapshot.user_grants,
-                        &subject,
-                        &dp.data_plane_name,
-                        models::Capability::Read,
-                    )
+                // TODO: no capability bit means "may use this data plane", so this
+                // requires the `Viewer` bundle. Such a bit would authorize deploying
+                // tasks into the data plane, and operating on them there.
+                snapshot.is_user_authorized(
+                    subject,
+                    &dp.data_plane_name,
+                    models::authz::CapabilityBundle::Viewer,
+                )
             })
             .collect();
         accessible_data_planes.sort_by(|a, b| a.data_plane_name.cmp(&b.data_plane_name));
@@ -654,12 +653,9 @@ impl DataPlanesQuery {
         let edges = rows
             .into_iter()
             .map(|dp| {
-                let user_capability = snapshot
-                    .user_capability(&subject, &dp.data_plane_name)
-                    .expect("capability guaranteed by pre-filter");
-                let node =
-                    DataPlane::build(dp, user_capability, details_map.get(&dp.data_plane_name))
-                        .expect("name validated by pre-filter");
+                let user_bits = snapshot.user_capability_bits_at(subject, &dp.data_plane_name);
+                let node = DataPlane::build(dp, user_bits, details_map.get(&dp.data_plane_name))
+                    .expect("name validated by pre-filter");
                 connection::Edge::new(dp.data_plane_name.clone(), node)
             })
             .collect();
@@ -671,9 +667,9 @@ impl DataPlanesQuery {
 
     /// Returns all public data planes.
     ///
-    /// This query requires no authentication. It exposes only the name, cloud
-    /// provider, and region of public data planes, so that account-creation
-    /// flows can offer a data-plane selection before the user has signed up.
+    /// This query requires no authentication. It exposes only the
+    /// `PublicDataPlane` fields that account-creation flows need to offer a
+    /// data-plane selection before the user has signed up.
     /// Closed planes are always excluded: this query drives new selection,
     /// which is exactly what closing a plane retires it from.
     ///
@@ -692,7 +688,7 @@ impl DataPlanesQuery {
             .snapshot()
             .data_planes()
             .filter_map(|dp| {
-                let (cloud_provider, region, _tag, is_public) =
+                let (cloud_provider, region, tag, is_public) =
                     parse_data_plane_name(&dp.data_plane_name)?;
 
                 // Surface public planes which are ready for use.
@@ -700,6 +696,7 @@ impl DataPlanesQuery {
                     name: dp.data_plane_name.clone(),
                     cloud_provider,
                     region,
+                    tag,
                 })
             })
             .collect();
@@ -797,7 +794,7 @@ async fn resolve_modifiable_link(
     if !super::may_access(
         ctx,
         &row.data_plane_name,
-        models::authz::Capability::ModifyDataPlanePrivateNetworking,
+        models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
     )? {
         return Err(not_found());
     }
@@ -821,8 +818,8 @@ impl DataPlanesMutation {
         require_private_dp_name(&data_plane_name)?;
         super::verify_authorization(
             env,
-            &data_plane_name,
-            models::authz::Capability::ModifyDataPlanePrivateNetworking,
+            [&data_plane_name],
+            models::authz::CapabilityBit::ModifyDataPlanePrivateNetworking,
         )
         .await?;
 
@@ -1067,14 +1064,14 @@ mod tests {
         );
 
         // A `LiveSpec`'s `dataPlaneId` resolves to its data plane via the
-        // id filter.
+        // id filter, and agrees with its `dataPlaneName`.
         let spec: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
                     "query": r#"
                     query {
                         liveSpecs(by: { names: ["aliceCo/data/foo"] }) {
-                            edges { node { liveSpec { dataPlaneId } } } }
+                            edges { node { liveSpec { dataPlaneId dataPlaneName } } } }
                     }
                     "#
                 }),
@@ -1085,10 +1082,11 @@ mod tests {
             spec.get("errors").is_none(),
             "unexpected errors resolving live spec: {spec}"
         );
-        let data_plane_id =
-            spec["data"]["liveSpecs"]["edges"][0]["node"]["liveSpec"]["dataPlaneId"]
-                .as_str()
-                .expect("live spec dataPlaneId");
+        let live_spec = &spec["data"]["liveSpecs"]["edges"][0]["node"]["liveSpec"];
+        let data_plane_id = live_spec["dataPlaneId"]
+            .as_str()
+            .expect("live spec dataPlaneId");
+        assert_eq!(live_spec["dataPlaneName"], "ops/dp/public/aws-us-west-2-c1");
 
         let resolved = ids_and_names(
             &server,
@@ -1135,6 +1133,7 @@ mod tests {
                                     name
                                     cloudProvider
                                     region
+                                    tag
                                 }
                             }
                         }
@@ -1723,7 +1722,7 @@ mod tests {
             .await;
         assert_eq!(
             first_error_message(&denied),
-            "PermissionDenied: alice@example.test is not authorized to access prefix or name 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Requires capabilities: modify_data_plane_private_networking or manage_data_plane or admin",
+            "PermissionDenied: the presented credential (user: alice@example.test) lacks the capability bits required for this operation against 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Retry with one of: ModifyDataPlanePrivateNetworking, ManageDataPlane, Admin",
         );
     }
 
@@ -1972,7 +1971,7 @@ mod tests {
             .await;
         assert_eq!(
             first_error_message(&bob_denied),
-            "PermissionDenied: bob@example.test is not authorized to access prefix or name 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Requires capabilities: modify_data_plane_private_networking or manage_data_plane or admin",
+            "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation against 'ops/dp/private/aliceCo/aws-us-east-1-c1'. Retry with one of: ModifyDataPlanePrivateNetworking, ManageDataPlane, Admin",
         );
 
         // An id-addressed mutation on a link Bob may not modify must return the
@@ -2040,82 +2039,6 @@ mod tests {
             first_error_message(&response),
             "data plane 'ops/dp/private/aliceCo/aws-us-east-2-c9' not found",
         );
-    }
-
-    // Covers both directions of the shared cursor helper, including the
-    // forward over-report of has-next when a page ends exactly at the last
-    // row (no +1 lookahead; the follow-up fetch comes back empty).
-    #[test]
-    fn paginates_by_name() {
-        fn page(
-            after: Option<&str>,
-            before: Option<&str>,
-            first: Option<usize>,
-            last: Option<usize>,
-        ) -> (Vec<&'static str>, bool, bool) {
-            paginate_by_name(
-                vec!["a", "b", "c", "d"],
-                |n| *n,
-                after.map(String::from),
-                before.map(String::from),
-                first,
-                last,
-            )
-        }
-
-        // Forward pagination: (rows, has_previous, has_next).
-        assert_eq!(
-            page(None, None, Some(2), None),
-            (vec!["a", "b"], false, true)
-        );
-        assert_eq!(
-            page(Some("b"), None, Some(2), None),
-            (vec!["c", "d"], true, false)
-        );
-        assert_eq!(
-            page(Some("b"), None, Some(10), None),
-            (vec!["c", "d"], true, false)
-        );
-        assert_eq!(page(Some("d"), None, Some(2), None), (vec![], true, false));
-
-        // Backward pagination.
-        assert_eq!(
-            page(None, None, None, Some(2)),
-            (vec!["c", "d"], true, false)
-        );
-        assert_eq!(
-            page(None, Some("d"), None, Some(2)),
-            (vec!["b", "c"], true, true)
-        );
-        assert_eq!(
-            page(None, Some("c"), None, Some(10)),
-            (vec!["a", "b"], false, true)
-        );
-
-        // Zero and default limits.
-        assert_eq!(page(None, None, Some(0), None), (vec![], false, false));
-        assert_eq!(
-            page(None, None, None, None),
-            (vec!["a", "b", "c", "d"], false, false)
-        );
-
-        // empty `after` cursor should return the first page
-        assert_eq!(
-            page(Some(""), None, Some(10), None),
-            (vec!["a", "b", "c", "d"], false, false)
-        );
-        // `after` cursor that is before the first element should return the first page
-        assert_eq!(
-            page(Some("0"), None, Some(2), None),
-            (vec!["a", "b"], false, true)
-        );
-        // a `before` cursor past the last row excludes nothing
-        assert_eq!(
-            page(None, Some("z"), None, Some(2)),
-            (vec!["c", "d"], true, false)
-        );
-        // empty `before` cursor should exclude all results
-        assert_eq!(page(None, Some(""), None, Some(2)), (vec![], false, true));
     }
 
     #[test]

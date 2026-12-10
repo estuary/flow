@@ -16,8 +16,9 @@ pub async fn handle_get_metrics(
 
     let policy_result = crate::evaluate_names_authorization(
         env.snapshot(),
-        env.claims()?,
-        models::Capability::Read,
+        env.subject()?,
+        env.claims()?.email.as_deref(),
+        models::authz::CapabilityBit::CatalogRead,
         [&prefix],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;
@@ -551,7 +552,7 @@ const GAUGE: &str = "gauge";
 #[cfg(test)]
 mod tests {
     use crate::test_server;
-    use chrono::TimeZone as _;
+    use chrono::{Datelike as _, TimeZone as _};
 
     fn docs_and_bytes(docs: u64, bytes: u64) -> ops::stats::DocsAndBytes {
         ops::stats::DocsAndBytes {
@@ -560,20 +561,31 @@ mod tests {
         }
     }
 
+    /// Monthly stats of the month `month_offset` from the current one, which
+    /// the route serves.
     fn stats(
         name: String,
-        month: u32,
+        month_offset: i32,
         stats_summary: catalog_stats::StatsSummary,
         task_stats: catalog_stats::TaskStats,
     ) -> (catalog_stats::Grain, catalog_stats::CatalogStats) {
+        let now = tokens::now();
+        let month = chrono::Utc
+            .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
+            .unwrap();
+        let months = chrono::Months::new(month_offset.unsigned_abs());
+        let ts = if month_offset < 0 {
+            month.checked_sub_months(months)
+        } else {
+            month.checked_add_months(months)
+        };
+
         let stats = catalog_stats::CatalogStats {
             meta: ops::Meta {
                 uuid: "00000000-0000-0000-0000-000000000000".to_string(),
             },
             catalog_name: name,
-            ts: chrono::Utc
-                .with_ymd_and_hms(2026, month, 1, 0, 0, 0)
-                .unwrap(),
+            ts: ts.unwrap(),
             stats_summary,
             task_stats,
         };
@@ -584,7 +596,6 @@ mod tests {
         server: &test_server::TestServer,
         prefix: &str,
         token: &str,
-        started: &str,
     ) -> (u16, String) {
         let url = server
             .base_url()
@@ -592,7 +603,6 @@ mod tests {
             .unwrap();
         let response = reqwest::Client::new()
             .get(url)
-            .query(&[("started", started)])
             .bearer_auth(token)
             .send()
             .await
@@ -644,7 +654,7 @@ mod tests {
             // The prefix rollup is not encoded.
             stats(
                 prefix.to_string(),
-                5,
+                0,
                 catalog_stats::StatsSummary {
                     written_by_me: docs_and_bytes(9, 900),
                     ..Default::default()
@@ -653,7 +663,7 @@ mod tests {
             ),
             stats(
                 format!("{prefix}in/capture"),
-                5,
+                0,
                 catalog_stats::StatsSummary {
                     written_by_me: docs_and_bytes(2, 180),
                     usage_seconds: 3600,
@@ -669,7 +679,7 @@ mod tests {
             // Exercise both month boundaries for the same task.
             stats(
                 format!("{prefix}in/capture"),
-                4,
+                -1,
                 catalog_stats::StatsSummary {
                     written_by_me: docs_and_bytes(7, 700),
                     ..Default::default()
@@ -678,7 +688,7 @@ mod tests {
             ),
             stats(
                 format!("{prefix}in/capture"),
-                6,
+                1,
                 catalog_stats::StatsSummary {
                     written_by_me: docs_and_bytes(8, 800),
                     ..Default::default()
@@ -687,7 +697,7 @@ mod tests {
             ),
             stats(
                 format!("{prefix}data/events"),
-                5,
+                0,
                 catalog_stats::StatsSummary {
                     written_to_me: docs_and_bytes(2, 180),
                     read_from_me: docs_and_bytes(3, 270),
@@ -697,7 +707,7 @@ mod tests {
             ),
             stats(
                 format!("{prefix}out/materialize"),
-                5,
+                0,
                 catalog_stats::StatsSummary {
                     read_by_me: docs_and_bytes(2, 180),
                     usage_seconds: 1800,
@@ -714,21 +724,21 @@ mod tests {
             .await
             .unwrap();
 
-        let server = test_server::TestServer::start_with_catalog_stats(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool, false).await,
-            client,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
 
-        let (status, body) = get_metrics(&server, prefix, &token, "2026-05-05T18:00:00Z").await;
+        let (status, body) = get_metrics(&server, prefix, &token).await;
         assert_eq!(status, 200, "{body}");
         assert!(body.ends_with("# EOF\n"));
         insta::assert_snapshot!(body);
-
-        let (status, body) = get_metrics(&server, prefix, &token, "+262142-12-01T00:00:00Z").await;
-        insta::assert_snapshot!(format!("{status}: {body}"), @"400: started month is out of range");
     }
 
     #[sqlx::test(
@@ -742,7 +752,7 @@ mod tests {
                 .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
 
-        let (status, body) = get_metrics(&server, "aliceCo/", &token, "2026-05-05T18:00:00Z").await;
+        let (status, body) = get_metrics(&server, "aliceCo/", &token).await;
         insta::assert_snapshot!(format!("{status}: {body}"), @"500: catalog stats are not configured");
     }
 
@@ -755,15 +765,18 @@ mod tests {
         let client = std::sync::Arc::new(
             catalog_stats::test_util::connect_emulator("ctest-open-metrics-missing").await,
         );
-        let server = test_server::TestServer::start_with_catalog_stats(
+        let server = test_server::TestServer::start_with(
             pool.clone(),
             test_server::snapshot(pool, false).await,
-            client,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
         )
         .await;
         let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
 
-        let (status, body) = get_metrics(&server, "aliceCo/", &token, "2026-05-05T18:00:00Z").await;
+        let (status, body) = get_metrics(&server, "aliceCo/", &token).await;
         assert_eq!(status, 503, "{body}");
         assert!(body.starts_with("reading catalog stats:"), "{body}");
         assert!(

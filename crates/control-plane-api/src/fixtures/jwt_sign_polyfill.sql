@@ -4,7 +4,7 @@
 -- and `sign()` comes from the pgjwt extension, and `00_polyfill.sql` stubs
 -- neither (see the coverage note in `graphql/refresh_tokens.rs`).
 --
--- The secret must match the harness key `TestServer::start_with_config` hands
+-- The secret must match the harness key `TestServer::start_with` hands
 -- the App, so that SQL-minted tokens verify against real Envelope extraction.
 -- `sign()` is a minimal HS256 implementation over pgcrypto's `hmac()`
 -- (already installed into `public` by `00_polyfill.sql`); its correctness is

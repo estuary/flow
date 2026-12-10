@@ -171,7 +171,7 @@ impl DerivationSession {
         let spec_bytes: bytes::Bytes = spec.encode_to_vec().into();
         let join_shards = runtime_local::shards::build_derive_join_shards(n_shards, &spec)?;
 
-        // Spawn each shard and drive SessionLoop / Join / Task.
+        // Spawn each shard and drive SessionLoop / Join.
         let mut shards = Vec::with_capacity(n_shards as usize);
 
         for i in 0..n_shards {
@@ -212,18 +212,6 @@ impl DerivationSession {
                     }),
                     ..Default::default()
                 },
-                proto::Derive {
-                    task: Some(proto::Task {
-                        spec: spec_bytes.clone(),
-                        max_transactions: 0, // Unbounded: the session is resident.
-                        // Empty → derive-sqlite runs `:memory:` and reports no
-                        // checkpoint, which is what permits multi-shard
-                        // sessions; see crate README.
-                        sqlite_vfs_uri: String::new(),
-                        publisher_id: Default::default(),
-                    }),
-                    ..Default::default()
-                },
             ] {
                 // Sends are best-effort. Errors surface on read.
                 _ = request_tx.send(Ok(msg));
@@ -236,11 +224,20 @@ impl DerivationSession {
             });
         }
 
+        let task = proto::Task {
+            spec: spec_bytes,
+            max_transactions: 0, // Unbounded: the session is resident.
+            // Empty → derive-sqlite runs `:memory:` and reports no checkpoint,
+            // which is what permits multi-shard sessions; see crate README.
+            sqlite_vfs_uri: String::new(),
+            publisher_id: Default::default(),
+        };
+
         // Await each shard's Joined and Opened, then consume the leader's
         // session-startup commit signal (see the `publish` module docs), which
         // the first read would otherwise take for its own.
         let started = async {
-            () = recv_opened(&mut shards).await?;
+            () = open_sessions(&mut shards, &task).await?;
             await_commit(&mut shards, &mut commit_rx, "startup").await
         }
         .await;
@@ -468,7 +465,7 @@ async fn stop_shards(shards: &mut [Shard]) -> anyhow::Result<()> {
 }
 
 /// Await each shard's `Joined` and then its `Opened`.
-async fn recv_opened(shards: &mut [Shard]) -> anyhow::Result<()> {
+async fn open_sessions(shards: &mut [Shard], task: &proto::Task) -> anyhow::Result<()> {
     _ = futures::future::try_join_all(shards.iter_mut().map(|shard| async move {
         let verify = runtime_next::verify("Derive", "Joined", &shard.peer);
         match verify.not_eof(shard.response_rx.recv().await)? {
@@ -476,6 +473,12 @@ async fn recv_opened(shards: &mut [Shard]) -> anyhow::Result<()> {
                 joined: Some(_), ..
             } => (),
             other => return Err(verify.fail_msg(other)),
+        }
+        if let Some(request_tx) = &shard.request_tx {
+            _ = request_tx.send(Ok(proto::Derive {
+                task: Some(task.clone()),
+                ..Default::default()
+            }));
         }
 
         let verify = runtime_next::verify("Derive", "Opened", &shard.peer);

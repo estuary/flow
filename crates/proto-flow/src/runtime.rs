@@ -473,8 +473,8 @@ pub struct Joined {
     pub max_etcd_revision: i64,
 }
 /// Task which is being processed by the runtime.
-/// Sent from Controller to Shard, and from Shard zero (only) to Leader
-/// after Joined. Other shards do not forward Task.
+/// Sent from Controller to Shard after a consensus Joined, and then from
+/// Shard zero (only) to Leader. Other shards do not forward Task.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Task {
     /// Task specification (protobuf-encoded bytes).
@@ -795,8 +795,9 @@ pub struct Open {
         ::prost::bytes::Bytes,
     >,
 }
-/// CloseNow is sent Controller → Shard → Leader, as a request to
-/// immediately close a transaction being held open by policy.
+/// The leader decides when to close each transaction. CloseNow asks it to
+/// close the open transaction as soon as it can, instead of waiting.
+/// A controller sends it through its shard, or a shard sends its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CloseNow {
     /// Monotonic sequence of this request within its sending controller.
@@ -810,7 +811,7 @@ pub struct CloseNow {
 /// Synced reports a materialization leader's transaction-acknowledgement
 /// progress. The leader broadcasts it Leader → Shards → Controllers, and
 /// shards relay it unmodified. Broadcasts are demand-driven: the leader is
-/// silent until it receives a session's first CloseNow, and thereafter
+/// silent until it receives a CloseNow with a non-zero `seq`, and thereafter
 /// re-broadcasts whenever its counts change.
 ///
 /// Synced is the answer half of CloseNow, and together they form a commit
@@ -851,6 +852,8 @@ pub struct Synced {
     pub close_request_seq: u64,
 }
 /// Stop is sent Controller → Shard → Leader to request graceful shutdown.
+/// A Stop which reaches a shard awaiting Joined instead abandons its Join:
+/// the shard drops its leader stream and answers with a non-zero Joined.
 /// A shard may also originate Stop to shed resources held by its session.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Stop {}
@@ -1033,13 +1036,13 @@ pub struct Materialize {
     /// Shard zero → Leader. State is durable.
     #[prost(message, optional, tag = "51")]
     pub persisted: ::core::option::Option<Persisted>,
-    /// Controller → Shard → Leader. Request immediate close of the
-    /// currently-open transaction.
+    /// Controller → Shard → Leader, or Shard → Leader. Request immediate close
+    /// of the currently-open transaction.
     #[prost(message, optional, tag = "52")]
     pub close_now: ::core::option::Option<CloseNow>,
     /// Leader → Shards → Controllers. Transaction acknowledgement progress,
-    /// sent after a session's first CloseNow and whenever its counts change
-    /// thereafter. Shards relay it unmodified.
+    /// sent after a session's first non-zero `CloseNow.seq` and whenever its
+    /// counts change thereafter. Shards relay it unmodified.
     #[prost(message, optional, tag = "53")]
     pub synced: ::core::option::Option<Synced>,
     /// Controller → Shard → Leader. Graceful shutdown request.

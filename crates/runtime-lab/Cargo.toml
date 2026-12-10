@@ -42,7 +42,6 @@ futures = { workspace = true }
 humantime = { workspace = true }
 hyper-util = { workspace = true, features = ["tokio"] }
 libc = { workspace = true }
-postgrest = { workspace = true }
 prost = { workspace = true }
 reqwest = { workspace = true }
 rustls = { version = "0.23", features = ["aws_lc_rs"] }

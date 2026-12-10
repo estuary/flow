@@ -240,6 +240,7 @@ where
         log_level: log_level as i32,
         sqlite_vfs_uri: String::new(),
         volume: None, // Apply doesn't get a disk
+        execution: spec.execution.clone(),
     };
     let binding_state_keys: Vec<String> =
         spec.bindings.iter().map(|b| b.state_key.clone()).collect();
@@ -567,6 +568,7 @@ mod test {
         let registry = service_kit::Registry::new();
         let (_connector_svc, connector_router) = ::connector::Service::new_local(
             String::new(),
+            None,
             registry.clone(),
             std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
         );

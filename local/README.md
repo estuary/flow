@@ -319,8 +319,9 @@ preserve state, delete the sentinel beforehand or don't restart.
 - **`super-secret-jwt-token-with-at-least-32-characters-long`** — the Supabase
   JWT secret. The pre-minted `SYSTEM_USER_TOKEN` in `plane-link-*.env` is a JWT
   signed with it for the `support@estuary.dev` system user.
-- **`AGE-SECRET-KEY-1UX6ZHA…`** — SOPS age key used by reactor and dekaf; its
-  public counterpart `age1z2qskpk…` is the config-encryption `KMS_KEY`.
+- **`AGE-SECRET-KEY-1UX6ZHA…`** — SOPS age key used by reactor, runtime
+  sidecar, and dekaf; its public counterpart `age1z2qskpk…` is the
+  config-encryption `KMS_KEY`.
 - **`AGE-SECRET-KEY-15HVSX9…`** — the second SOPS age key, which wraps
   first-class secrets. Only config-encryption holds it (as `SOPS_AGE_KEY` in
   its own env file); its public counterpart `age1x4kj9xj…` is `SECRETS_KMS_KEY`.
@@ -446,6 +447,21 @@ regardless of the agent's own config. A connector endpoint config can therefore
 point straight at this stack's Supabase Postgres (`db:5432` inside the network
 — the container-internal port is always 5432 regardless of the host-published port);
 other services must be `docker network connect supabase_network_<stack>`'d first.
+
+## Connector VMMs are opt-in
+
+`local:stack` never configures VMM execution: its reactor has no
+`CONNECTOR_VMM_*` settings, so a task selecting `vmm: true` is refused there,
+and nothing in it needs KVM, rootful podman or sudo. The one way to run VMM
+tasks on a stack is `mise run ci:connector-vmm-kvm --platform`, which needs all
+three. It refuses while this stack is running, then starts it with a drop-in,
+`flow-reactor@<dp>-<port>.service.d/connector-vmm.conf`, adding the VMM
+settings to the reactor's environment. It discovers, tests and publishes
+Python tasks through the control plane, whose reactor runs them in VMMs, then
+stops the stack.
+See [`crates/connector-vmm-tests`](../crates/connector-vmm-tests/README.md#tests),
+and [`docs/connector-vmm/operating.md`](../docs/connector-vmm/operating.md)
+for what a production host needs instead.
 
 ## Provisioning tenant credentials
 

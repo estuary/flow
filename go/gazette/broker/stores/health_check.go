@@ -90,7 +90,8 @@ func (s *ActiveStore) CheckDelete(ctx context.Context, prefix string) error {
 	}
 
 	const probeContent = "gazette-delete-probe\n"
-	var probePath = prefix + ".gazette-delete-probe"
+	// Unique per call, so concurrent checks of one store can't remove each other's probe.
+	var probePath = fmt.Sprintf("%s.gazette-delete-probe-%016x", prefix, rand.Uint64())
 
 	if err := s.Store.Put(ctx, probePath, strings.NewReader(probeContent), int64(len(probeContent)), ""); err != nil {
 		return fmt.Errorf("delete-probe PUT failed: %w", err)

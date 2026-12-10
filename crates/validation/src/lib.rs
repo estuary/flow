@@ -84,6 +84,8 @@ pub async fn validate(
     noop_derivations: bool,
     noop_materializations: bool,
     init_vector: &[u8],
+    // Fragment store URLs of Estuary trial storage.
+    trial_stores: &std::collections::BTreeSet<String>,
 ) -> tables::Validations {
     let mut errors = tables::Errors::new();
 
@@ -191,6 +193,7 @@ pub async fn validate(
         &dependencies,
         noop_materializations,
         &live.storage_mappings,
+        trial_stores,
         &mut materialize_errors,
     );
 
@@ -846,6 +849,60 @@ mod test {
         assert!(connector_spec_errors(&valid).is_empty());
     }
 
+    #[test]
+    fn walk_execution_limits_egress_lists() {
+        let resource =
+            url::Url::parse("test://example/catalog.yaml#/captures/acmeCo~1capture").unwrap();
+        let cases: [(Vec<&str>, Vec<&str>); 3] = [
+            (vec!["api.acmeco.example"; 1024], vec!["0.0.0.0/0"; 1024]),
+            (vec!["api.acmeco.example"; 1025], vec!["0.0.0.0/0"; 1025]),
+            (vec!["api.acmeco.example"; 1025], vec!["fd00::/8"]),
+        ];
+
+        let mut rows = Vec::new();
+        for (hosts, cidrs) in cases {
+            let egress = models::Egress {
+                hosts: hosts.iter().map(ToString::to_string).collect(),
+                cidrs: cidrs.iter().map(ToString::to_string).collect(),
+            };
+            let mut errors = tables::Errors::default();
+            let execution = walk_execution(
+                Scope::new(&resource),
+                "capture",
+                "acmeCo/capture",
+                models::CatalogType::Capture,
+                true,
+                false,
+                Some(&egress),
+                &models::ShardTemplate::default(),
+                &mut errors,
+            );
+            let execution = match execution.as_deref().and_then(|e| e.egress.as_ref()) {
+                Some(egress) => {
+                    format!("hosts={} cidrs={}", egress.hosts.len(), egress.cidrs.len())
+                }
+                None => "none".to_string(),
+            };
+            rows.push(format!(
+                "{} hosts, {} cidrs => execution {execution}",
+                hosts.len(),
+                cidrs.len()
+            ));
+            for error in errors.iter() {
+                rows.push(format!("  {}: {:#}", error.scope, error.error));
+            }
+        }
+
+        insta::assert_snapshot!(rows.join("\n"), @"
+        1024 hosts, 1024 cidrs => execution hosts=1024 cidrs=1024
+        1025 hosts, 1025 cidrs => execution none
+          test://example/catalog.yaml#/captures/acmeCo~1capture/egress/hosts: capture acmeCo/capture declares too many egress entries: egress.hosts has 1025 entries, which exceeds the maximum of 1024; repeated entries count toward it
+          test://example/catalog.yaml#/captures/acmeCo~1capture/egress/cidrs: capture acmeCo/capture declares too many egress entries: egress.cidrs has 1025 entries, which exceeds the maximum of 1024; repeated entries count toward it
+        1025 hosts, 1 cidrs => execution none
+          test://example/catalog.yaml#/captures/acmeCo~1capture/egress/hosts: capture acmeCo/capture declares too many egress entries: egress.hosts has 1025 entries, which exceeds the maximum of 1024; repeated entries count toward it
+        ");
+    }
+
     fn prefix_fixture() -> tables::StorageMappings {
         let mut storage_mappings = tables::StorageMappings::new();
         storage_mappings.insert_row(
@@ -864,6 +921,93 @@ fn is_valid_network_port(port: u32) -> bool {
     port != 0 && port <= u16::MAX as u32 && port != models::CONNECTOR_INIT_PORT as u32
 }
 
+/// Reject VMM execution on V1, and declared egress which no execution of the
+/// task could enforce or which names invalid hosts or CIDRs, while preserving
+/// both for the connector service. Whether the data plane accepts CIDRs is
+/// the connector service's to decide.
+fn walk_execution(
+    scope: Scope,
+    entity: &'static str,
+    name: &str,
+    task_type: models::CatalogType,
+    vmm: bool,
+    has_persistent_disk: bool,
+    egress: Option<&models::Egress>,
+    shards: &models::ShardTemplate,
+    errors: &mut tables::Errors,
+) -> Option<Box<proto_flow::flow::ConnectorExecution>> {
+    if vmm && has_persistent_disk {
+        Error::VmmPersistentDisk.push(scope.push_prop("persistentDisk"), errors);
+    }
+    if vmm && !shards.uses_runtime_v2(task_type) {
+        Error::VmmRequiresRuntimeV2 {
+            entity,
+            name: name.to_string(),
+            flag: models::ENABLE_RUNTIME_V2,
+        }
+        .push(scope.push_prop("vmm"), errors);
+    }
+    if let Some(models::Egress { hosts, cidrs }) = egress {
+        let scope = scope.push_prop("egress");
+
+        if !vmm {
+            Error::EgressRequiresEnforcement {
+                entity,
+                name: name.to_string(),
+            }
+            .push(scope, errors);
+        }
+        // Assembly copies both lists into the execution.
+        let counts = [
+            (
+                "hosts",
+                models::egress::check_count("egress.hosts", hosts.len(), models::egress::MAX_HOSTS),
+            ),
+            (
+                "cidrs",
+                models::egress::check_count("egress.cidrs", cidrs.len(), models::egress::MAX_CIDRS),
+            ),
+        ];
+        if counts.iter().any(|(_, count)| count.is_err()) {
+            for (prop, count) in counts {
+                if let Err(detail) = count {
+                    Error::TooManyEgressEntries {
+                        entity,
+                        name: name.to_string(),
+                        detail,
+                    }
+                    .push(scope.push_prop(prop), errors);
+                }
+            }
+            return None;
+        }
+        // Each host and CIDR on its own, so that every invalid one is reported.
+        let hosts_scope = scope.push_prop("hosts");
+        for (index, host) in hosts.iter().enumerate() {
+            if let Err(detail) = models::egress::hosts("egress.hosts", std::slice::from_ref(host)) {
+                Error::InvalidEgressHost {
+                    entity,
+                    name: name.to_string(),
+                    detail,
+                }
+                .push(hosts_scope.push_item(index), errors);
+            }
+        }
+        let cidrs_scope = scope.push_prop("cidrs");
+        for (index, cidr) in cidrs.iter().enumerate() {
+            if let Err(detail) = models::egress::cidrs("egress.cidrs", std::slice::from_ref(cidr)) {
+                Error::InvalidEgressCidr {
+                    entity,
+                    name: name.to_string(),
+                    detail,
+                }
+                .push(cidrs_scope.push_item(index), errors);
+            }
+        }
+    }
+    assemble::connector_execution(vmm, egress).map(Box::new)
+}
+
 /// Issue a unary Validate `kind` to the task's connector (or to the permissive
 /// no-op connector when `no_op`). Errors are pushed to `errors` under `scope`.
 /// Returns the Validated response, network ports, and the ConnectorSpec.
@@ -873,6 +1017,7 @@ async fn validate_connector<V>(
     no_op: bool,
     data_plane_id: models::Id,
     log_level: Option<&str>,
+    execution: Option<Box<proto_flow::flow::ConnectorExecution>>,
     kind: proto_flow::connector::request::Kind,
     unwrap_validated: fn(proto_flow::connector::response::Kind) -> Option<V>,
     errors: &mut tables::Errors,
@@ -893,6 +1038,7 @@ async fn validate_connector<V>(
             log_level: log_level
                 .and_then(proto_flow::ops::log::Level::from_str_name)
                 .unwrap_or_default() as i32,
+            execution,
             ..Default::default()
         }),
         kind: Some(kind),

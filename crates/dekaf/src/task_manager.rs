@@ -168,7 +168,7 @@ pub struct TaskManager {
         >,
     >,
     interval: Duration,
-    timeout: Duration,
+    pub(crate) timeout: Duration,
     spec_ttl: Duration,
     client: flow_client::Client,
     data_plane_fqdn: String,
@@ -812,7 +812,7 @@ async fn get_or_refresh_dekaf_auth(
 }
 
 #[tracing::instrument(skip(client, data_plane_signer), err)]
-async fn fetch_dekaf_task_auth(
+pub(crate) async fn fetch_dekaf_task_auth(
     client: &flow_client::Client,
     shard_template_id: &str,
     data_plane_fqdn: &str,

@@ -75,57 +75,40 @@ pub struct TestServer {
     _shutdown_tx: tokio::sync::oneshot::Sender<()>,
 }
 
+/// Dependencies of a TestServer's App which tests may replace.
+pub struct Options {
+    pub billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
+    /// A BigTable catalog stats client, for tests against the emulator.
+    pub catalog_stats: Option<Arc<catalog_stats::Client>>,
+    pub alert_config_defaults: models::AlertConfig,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            billing_provider: Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
+            catalog_stats: None,
+            alert_config_defaults: models::AlertConfig::default(),
+        }
+    }
+}
+
 impl TestServer {
     pub async fn start(pg_pool: sqlx::PgPool, snapshot: Arc<dyn tokens::Watch<Snapshot>>) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            None,
-            models::AlertConfig::default(),
-        )
-        .await
+        Self::start_with(pg_pool, snapshot, Options::default()).await
     }
 
-    pub async fn start_with_alert_defaults(
+    pub async fn start_with(
         pg_pool: sqlx::PgPool,
         snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        alert_config_defaults: models::AlertConfig,
+        options: Options,
     ) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            None,
+        let Options {
+            billing_provider,
+            catalog_stats,
             alert_config_defaults,
-        )
-        .await
-    }
+        } = options;
 
-    /// Starts a server wired to a BigTable catalog stats client, for the tests
-    /// that exercise the `catalogStats` query against the emulator.
-    pub async fn start_with_catalog_stats(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        catalog_stats: Arc<catalog_stats::Client>,
-    ) -> Self {
-        Self::start_with_config(
-            pg_pool,
-            snapshot,
-            Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
-            Some(catalog_stats),
-            models::AlertConfig::default(),
-        )
-        .await
-    }
-
-    pub async fn start_with_config(
-        pg_pool: sqlx::PgPool,
-        snapshot: Arc<dyn tokens::Watch<Snapshot>>,
-        billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
-        catalog_stats: Option<Arc<catalog_stats::Client>>,
-        alert_config_defaults: models::AlertConfig,
-    ) -> Self {
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
         // TODO(johnny): Aggregate into a sink?
         let (logs_tx, _logs_rx) = tokio::sync::mpsc::channel(1);
@@ -302,34 +285,34 @@ impl crate::publications::builds::Builder for NoopBuilder {
     }
 }
 
-/// Build grant tables from compact (subject, object, capability) tuples,
+/// Build grant tables from compact (subject, object, bundle) tuples,
 /// shared by tests which pin grant-walk authorization semantics.
 pub fn make_grants(
-    user_grants: &[(uuid::Uuid, &str, models::Capability)],
-    role_grants: &[(&str, &str, models::Capability)],
+    user_grants: &[(uuid::Uuid, &str, models::authz::CapabilityBundle)],
+    role_grants: &[(&str, &str, models::authz::CapabilityBundle)],
 ) -> (tables::UserGrants, tables::RoleGrants) {
-    let user_grants =
-        tables::UserGrants::from_iter(user_grants.iter().map(|(id, obj, cap)| tables::UserGrant {
+    let user_grants = tables::UserGrants::from_iter(user_grants.iter().map(|(id, obj, bundle)| {
+        tables::UserGrant {
             user_id: *id,
             object_role: models::Prefix::new(*obj),
-            capability: *cap,
-            bundles: Vec::new(),
-        }));
-    let role_grants = tables::RoleGrants::from_iter(role_grants.iter().map(|(sub, obj, cap)| {
-        tables::RoleGrant {
-            subject_role: models::Prefix::new(*sub),
-            object_role: models::Prefix::new(*obj),
-            capability: *cap,
-            bundles: Vec::new(),
+            capability_bits: bundle.bits(),
         }
     }));
+    let role_grants =
+        tables::RoleGrants::from_iter(role_grants.iter().map(|(sub, obj, bundle)| {
+            tables::RoleGrant {
+                subject_role: models::Prefix::new(*sub),
+                object_role: models::Prefix::new(*obj),
+                capability_bits: bundle.bits(),
+            }
+        }));
     (user_grants, role_grants)
 }
 
 /// Build a Snapshot holding only the given user and role grants.
 pub fn snapshot_of_grants(
-    user_grants: &[(uuid::Uuid, &str, models::Capability)],
-    role_grants: &[(&str, &str, models::Capability)],
+    user_grants: &[(uuid::Uuid, &str, models::authz::CapabilityBundle)],
+    role_grants: &[(&str, &str, models::authz::CapabilityBundle)],
 ) -> Snapshot {
     let (user_grants, role_grants) = make_grants(user_grants, role_grants);
     let mut snapshot = Snapshot::empty();

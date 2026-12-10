@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Build the sops binary from the version pinned in go.mod"
+
+# sops is a `tool` dependency of our Go module rather than a downloaded
+# release. Its dependencies then resolve against ours, and it builds with our
+# Go toolchain, so the Trivy scan of go.mod covers what we ship in images.
+# Upstream release binaries lag on both.
+
+# GOBIN is per-stack (from stack-env). mise is mandatory: fail rather than
+# silently writing to a shared ~/go/bin that this stack's units can't see and
+# that other worktrees would clobber.
+GOBIN="${GOBIN:?GOBIN is unset: run via 'mise run', direct execution is unsupported}"
+mkdir -p "${GOBIN}"
+
+# Static, as upstream releases are: images copy this binary in alone.
+# Stripped of symbol and DWARF tables, also as upstream releases are.
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "${GOBIN}/sops" github.com/getsops/sops/v3/cmd/sops

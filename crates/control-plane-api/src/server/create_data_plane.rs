@@ -66,10 +66,14 @@ pub async fn create_data_plane(
 ) -> Result<axum::Json<Response>, crate::server::error::ApiError> {
     let claims = env.claims()?;
 
+    // TODO: no capability bit means "may provision data planes", so this
+    // requires the `Admin` bundle on `ops/`. Such a bit would authorize
+    // creating data planes and their grants.
     let policy_result = super::evaluate_names_authorization(
         env.snapshot(),
-        claims,
-        models::Capability::Admin,
+        env.subject()?,
+        claims.email.as_deref(),
+        models::authz::CapabilityBundle::Admin,
         ["ops/"],
     );
     let (_expiry, ()) = env.authorization_outcome(policy_result).await?;
@@ -286,7 +290,7 @@ pub async fn create_data_plane(
     }
 
     let publication = DraftPublication {
-        subject: claims.subject(),
+        subject: env.subject()?.clone(),
         logs_token: insert.logs_token,
         draft,
         dry_run: false,
@@ -426,7 +430,7 @@ mod test {
 
         let text = response.text().await.unwrap();
         assert!(
-            text.contains("alice@example.com is not authorized to access prefix or name 'ops/'"),
+            text.contains("the presented credential (user: alice@example.com) lacks the capability bits required for this operation against 'ops/'"),
             "unexpected denial body: {text}"
         );
     }

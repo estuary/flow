@@ -149,7 +149,8 @@ where
     let mut start = connector::proto::request::Start {
         log_level: log_level as i32,
         sqlite_vfs_uri: String::new(),
-        volume: None, // Apply doesn't get a disk
+        volume: None,    // Apply doesn't get a disk
+        execution: None, // Each request carries its spec's execution
     };
 
     // Read and execute L:Apply and L:Persist from the leader until L:Open.
@@ -234,6 +235,7 @@ where
 
     let spec =
         flow::MaterializationSpec::decode(spec.as_ref()).context("invalid current Apply spec")?;
+    let execution = spec.execution.clone();
 
     start.volume = service
         .disks
@@ -271,7 +273,7 @@ where
         &*service.connector_router,
         logger,
         &labeling.task_name,
-        start,
+        connector::proto::request::Start { execution, ..start },
         connector::proto::request::Kind::Materialize(initial),
     )
     .await?;

@@ -580,6 +580,7 @@ impl Collection {
             client
                 .from("registered_avro_schemas")
                 .eq("avro_schema_md5", &schema_md5)
+                .eq("catalog_name", catalog_name)
                 .select("registry_id"),
         )
         .await

@@ -2,7 +2,7 @@ use async_graphql::{Context, Result, SimpleObject};
 use unicode_normalization::UnicodeNormalization;
 use validator::Validate;
 
-mod storage;
+pub(crate) mod storage;
 
 const TENANT_UNAVAILABLE_MESSAGE: &str = "The organization name is already in use, \
     please choose a different one or contact support@estuary.dev.";
@@ -16,8 +16,12 @@ impl TenantQuery {
         let env = ctx.data::<crate::Envelope>()?;
         let tenant = validate_tenant_name(&name)?;
 
-        super::verify_authorization(env, tenant.as_str(), models::authz::Capability::CatalogRead)
-            .await?;
+        super::verify_authorization(
+            env,
+            [tenant.as_str()],
+            models::authz::CapabilityBit::CatalogRead,
+        )
+        .await?;
 
         let Some(sensitive) = sqlx::query_scalar!(
             r#"SELECT sensitive FROM tenants WHERE tenant = $1"#,
@@ -661,11 +665,11 @@ mod test {
         assert_eq!(unauth["errors"][0]["message"], "Authentication is required");
         for (capability_mask, prefix_mask) in [
             (Some(vec![]), None),
-            (Some(vec!["admin".to_string()]), None),
+            (Some(vec!["Admin".to_string()]), None),
             (None, Some(vec!["acmeCo/".to_string()])),
             (None, Some(vec![])),
             (
-                Some(vec!["admin".to_string()]),
+                Some(vec!["Admin".to_string()]),
                 Some(vec!["acmeCo/".to_string()]),
             ),
         ] {

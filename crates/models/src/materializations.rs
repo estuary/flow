@@ -101,12 +101,12 @@ pub struct MaterializationDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_naming: Option<TargetNamingStrategy>,
     /// # Default handling of schema changes that are incompatible with the target resource.
-    /// This can be overridden on a per-binding basis.
-    #[serde(
-        default,
-        skip_serializing_if = "OnIncompatibleSchemaChange::is_default"
-    )]
-    pub on_incompatible_schema_change: OnIncompatibleSchemaChange,
+    /// A binding's setting takes precedence. If neither is set, bindings whose
+    /// source collection's primary store is Estuary trial storage are disabled.
+    /// Other bindings are backfilled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "OnIncompatibleSchemaChange")]
+    pub on_incompatible_schema_change: Option<OnIncompatibleSchemaChange>,
     /// # Endpoint to materialize into.
     pub endpoint: MaterializationEndpoint,
     /// # Secrets which are merged into the endpoint configuration.
@@ -122,6 +122,24 @@ pub struct MaterializationDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "PersistentDiskDef")]
     pub persistent_disk: Option<PersistentDiskDef>,
+    /// # Run this materialization's connector within a VMM.
+    /// When true, every invocation of the connector runs within a VMM rather
+    /// than an ordinary container. Only connectors which are eligible for VMM
+    /// execution may request it, and only with declared `egress`. A data plane
+    /// which cannot run the connector within a VMM fails the invocation: it
+    /// never falls back to an ordinary container.
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub vmm: bool,
+    /// # Egress this materialization's connector is held to.
+    /// Required with `vmm: true`. The connector may reach only the hosts and
+    /// address ranges listed: neither it nor its image adds any, and empty
+    /// egress (`{}`) permits no external destination.
+    /// Only an execution which enforces egress, such as VMM execution
+    /// (`vmm: true`), may run a task which declares it; any other fails the
+    /// task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "super::Egress")]
+    pub egress: Option<super::Egress>,
     /// # Bound collections to materialize into the endpoint.
     pub bindings: Vec<MaterializationBinding>,
     /// # Template for shards of this materialization task.
@@ -207,10 +225,10 @@ pub struct MaterializationBinding {
     pub backfill: u32,
 
     /// # Action to take when a schema change is rejected due to incompatibility.
-    /// This setting is used to determine the action to take when a schema change
-    /// is rejected due to incompatibility with the target resource. By default,
-    /// the binding will have its `backfill` counter incremented, causing it to
-    /// be re-materialized from the source collection.
+    /// Overrides the materialization's `onIncompatibleSchemaChange`. If neither
+    /// is set, the binding is disabled when its source collection's primary store
+    /// is Estuary trial storage, which retains only recent data. Otherwise the
+    /// binding is backfilled from its source collection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "OnIncompatibleSchemaChange")]
     pub on_incompatible_schema_change: Option<OnIncompatibleSchemaChange>,
@@ -278,6 +296,8 @@ impl MaterializationDef {
             endpoint: MaterializationEndpoint::Connector(ConnectorConfig::example()),
             secrets: BTreeMap::new(),
             persistent_disk: None,
+            vmm: false,
+            egress: None,
             bindings: vec![MaterializationBinding::example()],
             shards: ShardTemplate::default(),
             expect_pub_id: None,
@@ -285,7 +305,7 @@ impl MaterializationDef {
             sync_schedule: None,
             delete: false,
             reset: false,
-            on_incompatible_schema_change: OnIncompatibleSchemaChange::default(),
+            on_incompatible_schema_change: None,
         }
     }
 }
@@ -371,6 +391,18 @@ impl super::ModelDef for MaterializationDef {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn explicit_backfill_policy_round_trips() {
+        // An explicit `backfill` differs from an unset policy, so it is serialized.
+        let fixture = json!({
+            "endpoint": {"connector": {"image": "an/image", "config": {}}},
+            "onIncompatibleSchemaChange": "backfill",
+            "bindings": [],
+        });
+        let model: MaterializationDef = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&model).unwrap(), fixture);
+    }
 
     #[test]
     fn secrets_stanza_round_trips() {

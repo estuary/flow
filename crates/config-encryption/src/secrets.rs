@@ -255,6 +255,7 @@ async fn unwrap(
     document: &serde_json::Value,
 ) -> Result<serde_json::Value, Error> {
     let input = serde_json::to_vec(document).expect("serialization of a Value is infallible");
+    unseal::validate_key_services(&input).map_err(Error::SopsMetadata)?;
     let stdout = invoke_sops(None, &["--decrypt"], &input).await?;
 
     #[derive(serde::Deserialize)]
@@ -444,6 +445,16 @@ mod test {
 
         // The consequence: sops verifies the re-ordered document anyway.
         assert_eq!(unwrap(&name, &sealed).await.unwrap(), json!("hunter2"));
+    }
+
+    #[tokio::test]
+    async fn unwrap_rejects_unsupported_recipients() {
+        let document = json!({"sops": {"key_groups": [{"pgp": [{}]}]}});
+        let err = unwrap(&name("acmeCo/db/password"), &document)
+            .await
+            .unwrap_err();
+        insta::assert_snapshot!(format!("{:#}", anyhow::Error::new(err)),
+            @"invalid `sops` metadata: unsupported SOPS field `key_groups`");
     }
 
     #[tokio::test]
@@ -637,9 +648,11 @@ mod test {
 
     #[tokio::test]
     async fn test_decrypt_routes_to_the_control_plane() {
-        let document = wrap(&keychain(), &name("acmeCo/db/password"), json!("hunter2"))
+        let mut document = wrap(&keychain(), &name("acmeCo/db/password"), json!("hunter2"))
             .await
             .unwrap();
+        document["sops"]["pgp"] = json!([]);
+        document["sops"]["key_groups"] = json!(null);
 
         let authorized = serde_json::json!({
             "document": document,

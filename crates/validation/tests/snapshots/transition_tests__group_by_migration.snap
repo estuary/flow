@@ -7,7 +7,7 @@ expression: "(&outcome.built_materializations[0].model,\n&outcome.built_material
         MaterializationDef {
             source: None,
             target_naming: None,
-            on_incompatible_schema_change: Backfill,
+            on_incompatible_schema_change: None,
             endpoint: Connector(
                 ConnectorConfig {
                     image: "other/image",
@@ -18,6 +18,8 @@ expression: "(&outcome.built_materializations[0].model,\n&outcome.built_material
             ),
             secrets: {},
             persistent_disk: None,
+            vmm: false,
+            egress: None,
             bindings: [
                 MaterializationBinding {
                     resource: RawValue(

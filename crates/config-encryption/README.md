@@ -63,5 +63,6 @@ whether that caller may have it. See [issue #3366](https://github.com/estuary/fl
   back for; the control plane's own status otherwise passes through as ours.
 - **`sops` is invoked as a subprocess** over stdin, and finds its decryption
   keys through this process' ambient environment (`SOPS_AGE_KEY`, or cloud
-  credentials for AWS/GCP KMS). `--secrets-kms-key` names only the *recipient*
-  of a new wrapping.
+  credentials for AWS/GCP KMS). `unseal::validate_key_services` rejects documents
+  that populate unsupported `sops` fields. `--secrets-kms-key` names only the
+  *recipient* of a new wrapping.

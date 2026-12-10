@@ -1,22 +1,37 @@
 use std::sync::Arc;
 
-/// MaybeControlClaims wraps an optional Verified<ControlClaims> and represents
-/// the presence or absence of a verified control-plane bearer token.
+/// MaybeControlClaims represents the presence or absence of a verified
+/// control-plane bearer token. When present, it holds the token's claims and
+/// the authorization Subject parsed from them.
 #[derive(Debug)]
-pub struct MaybeControlClaims(Option<tokens::jwt::Verified<crate::ControlClaims>>);
+pub struct MaybeControlClaims(
+    Option<(
+        tokens::jwt::Verified<crate::ControlClaims>,
+        models::authz::Subject,
+    )>,
+);
 
 impl MaybeControlClaims {
-    pub fn with_verified(verified: tokens::jwt::Verified<crate::ControlClaims>) -> Self {
-        Self(Some(verified))
+    /// Parses the Subject of verified claims. Claims whose masks don't parse
+    /// are an authentication failure: the token is rejected whole.
+    pub fn with_verified(
+        verified: tokens::jwt::Verified<crate::ControlClaims>,
+    ) -> tonic::Result<Self> {
+        let subject = verified.claims().parse_subject().map_err(|err| {
+            tonic::Status::unauthenticated(format!(
+                "authorization bearer has an invalid mask: {err}"
+            ))
+        })?;
+        Ok(Self(Some((verified, subject))))
     }
 
     pub fn with_unauthenticated() -> Self {
         Self(None)
     }
 
-    pub fn result(&self) -> tonic::Result<&crate::ControlClaims> {
+    pub fn result(&self) -> tonic::Result<(&crate::ControlClaims, &models::authz::Subject)> {
         match &self.0 {
-            Some(verified) => Ok(verified.claims()),
+            Some((verified, subject)) => Ok((verified.claims(), subject)),
             None => Err(tonic::Status::unauthenticated(
                 "This is an authenticated API but the request is missing a required Authorization: Bearer token",
             )),
@@ -56,11 +71,14 @@ pub struct Envelope {
     pub retry_after: tokens::DateTime,
     /// The Snapshot Refresh to use throughout request processing.
     pub refresh: Arc<tokens::Refresh<crate::Snapshot>>,
+    /// When the server received the request, by its own clock.
+    pub received: tokens::DateTime,
     /// If provided, the `started` query parameter attached to the request.
     /// This establishes the logical start time of the request operation and is
     /// used to resolve causal ordering with respect to `refresh`.
     ///
-    /// If absent, it's set to the current time.
+    /// If absent, it's `received`. Clients supply it, so it's bounded by
+    /// `bound_started`: assign it only through `set_started`.
     pub started: tokens::DateTime,
     /// Was `started` provided on the request?
     pub started_set: bool,
@@ -73,9 +91,19 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// Sets the logical start of the request, as `bound_started` bounds it.
+    pub fn set_started(&mut self, started: tokens::DateTime) {
+        self.started = bound_started(started, self.received);
+    }
+
     /// Returns verified ControlClaims or an unauthenticated error.
     pub fn claims(&self) -> tonic::Result<&crate::ControlClaims> {
-        self.maybe_claims.result()
+        Ok(self.maybe_claims.result()?.0)
+    }
+
+    /// Returns the Subject of verified ControlClaims or an unauthenticated error.
+    pub fn subject(&self) -> tonic::Result<&models::authz::Subject> {
+        Ok(self.maybe_claims.result()?.1)
     }
 
     /// Returns the request's associated Snapshot.
@@ -174,6 +202,29 @@ impl Envelope {
     }
 }
 
+/// How far `Envelope::started` may precede `Envelope::received`. It spans a
+/// client's retries while it awaits an authoritative Snapshot. Retries that
+/// outlast it, as under a long cordon, see `started` advance with `received`.
+pub const MAX_STARTED_AGE: chrono::TimeDelta = crate::Snapshot::MAX_REFRESH_INTERVAL;
+
+/// Clamps a client-supplied `started` to within `MAX_STARTED_AGE` before
+/// `received`.
+///
+/// Clamping, rather than rejecting, keeps a client with a skewed clock or a
+/// long retry loop working. A later `started` is the conservative direction
+/// for each use:
+/// - A Snapshot must be newer to be authoritative (`Snapshot::taken_after`).
+/// - A cordoned authorization is more often held for retry, rather than
+///   issued until its cordon (`Envelope::authorization_outcome`).
+/// - An expiry check runs as of a later time.
+///
+/// The upper bound keeps a caller from choosing a future time, such as the
+/// anchor of a token's expiry. The lower bound keeps an expiry check from
+/// running as of a long-past time.
+pub fn bound_started(started: tokens::DateTime, received: tokens::DateTime) -> tokens::DateTime {
+    started.clamp(received - MAX_STARTED_AGE, received)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Rejection {
     #[error(transparent)]
@@ -202,6 +253,8 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
         state: &Arc<crate::App>,
     ) -> impl std::future::Future<Output = Result<Self, Self::Rejection>> + Send {
         async move {
+            let received = tokens::now();
+
             // Extract the original request URI.
             // This may not equal `parts.uri` if an outer service unwrapped
             // prefixes of the path, so we use the OriginalUri extractor.
@@ -234,6 +287,9 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                 Option::<TypedHeader<Authorization<Bearer>>>::from_request_parts(parts, state)
                     .await?;
 
+            let refresh = state.snapshot.token();
+            let snapshot = refresh.result().expect("Snapshot refresh never fails");
+
             let maybe_claims = match maybe_bearer {
                 Some(TypedHeader(auth)) => {
                     let mut token = auth.token();
@@ -260,7 +316,17 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                         .into());
                     }
 
-                    MaybeControlClaims::with_verified(verified)
+                    // A banned or deleted user's access tokens stay validly
+                    // signed until they expire, so refuse them here. The
+                    // Snapshot learns of a ban within MAX_REFRESH_INTERVAL.
+                    if snapshot.is_user_disabled(verified.claims().sub, tokens::now()) {
+                        return Err(tonic::Status::unauthenticated(
+                            "invalid, expired, or unknown credential",
+                        )
+                        .into());
+                    }
+
+                    MaybeControlClaims::with_verified(verified)?
                 }
                 None => MaybeControlClaims::with_unauthenticated(),
             };
@@ -274,9 +340,10 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
             Ok(Envelope {
                 maybe_claims,
                 retry_after: retry_after.unwrap_or(tokens::DateTime::UNIX_EPOCH),
-                refresh: state.snapshot.token(),
+                refresh,
+                received,
                 started_set: started.is_some(),
-                started: started.unwrap_or_else(|| tokens::now()),
+                started: bound_started(started.unwrap_or(received), received),
                 pg_pool: state.pg_pool.clone(),
                 original_uri,
                 locale,
@@ -288,3 +355,109 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
 // Empty impl allows aide to generate OpenAPI specs for handlers using this extractor.
 // The extractor is an internal detail and doesn't appear in the API documentation.
 impl aide::operation::OperationInput for Envelope {}
+
+#[cfg(test)]
+mod test {
+    use crate::test_server;
+
+    #[test]
+    fn bound_started_clamps_to_the_window_before_received() {
+        let received: tokens::DateTime = "2026-12-07T12:00:00Z".parse().unwrap();
+
+        let cases = [
+            "2026-12-07T12:00:00Z", // At receipt.
+            "2026-12-07T11:57:30Z", // Within the window.
+            "2026-12-07T11:55:00Z", // At the window's start.
+            "2026-12-07T11:54:59Z", // Just before it.
+            "2026-12-07T12:00:01Z", // A skewed client clock.
+            "2100-01-01T00:00:00Z", // Far future.
+            "1960-01-01T00:00:00Z", // Before the Unix epoch.
+        ]
+        .map(|started| {
+            let bound = super::bound_started(started.parse().unwrap(), received);
+            format!("{started} => {}", bound.to_rfc3339())
+        });
+
+        insta::assert_debug_snapshot!(cases, @r#"
+        [
+            "2026-12-07T12:00:00Z => 2026-12-07T12:00:00+00:00",
+            "2026-12-07T11:57:30Z => 2026-12-07T11:57:30+00:00",
+            "2026-12-07T11:55:00Z => 2026-12-07T11:55:00+00:00",
+            "2026-12-07T11:54:59Z => 2026-12-07T11:55:00+00:00",
+            "2026-12-07T12:00:01Z => 2026-12-07T12:00:00+00:00",
+            "2100-01-01T00:00:00Z => 2026-12-07T12:00:00+00:00",
+            "1960-01-01T00:00:00Z => 2026-12-07T11:55:00+00:00",
+        ]
+        "#);
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn test_disabled_user_tokens_are_refused(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        // Alice is active. Bob is banned, Carol's ban has lapsed,
+        // and Dave is deleted.
+        sqlx::query(
+            r#"
+            insert into auth.users (id, email, banned_until, deleted_at) values
+              ('22222222-2222-2222-2222-222222222222', 'bob@example.test', now() + interval '1 day', null),
+              ('33333333-3333-3333-3333-333333333333', 'carol@example.test', now() - interval '1 day', null),
+              ('44444444-4444-4444-4444-444444444444', 'dave@example.test', null, now());
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), false).await,
+        )
+        .await;
+
+        let query = serde_json::json!({
+            "query": r#"query { liveSpecs(by: { prefix: "aliceCo/" }) { edges { node { catalogName } } } }"#,
+        });
+
+        let mut outcomes = Vec::new();
+        for (name, byte) in [
+            ("alice", 0x11),
+            ("bob", 0x22),
+            ("carol", 0x33),
+            ("dave", 0x44),
+        ] {
+            let token = server.make_access_token(uuid::Uuid::from_bytes([byte; 16]), None);
+            let response = server
+                .rest_client()
+                .post("/api/graphql", &query, Some(&token))
+                .send()
+                .await
+                .unwrap();
+            outcomes.push((name, response.status().as_u16()));
+        }
+
+        insta::assert_debug_snapshot!(outcomes, @r#"
+        [
+            (
+                "alice",
+                200,
+            ),
+            (
+                "bob",
+                401,
+            ),
+            (
+                "carol",
+                200,
+            ),
+            (
+                "dave",
+                401,
+            ),
+        ]
+        "#);
+    }
+}

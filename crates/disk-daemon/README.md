@@ -619,11 +619,14 @@ The daemon needs:
   nodes belong to root by default.
 - **The host's mount namespace**, so that clients see the filesystems it
   mounts.
-- **The host's devtmpfs at `/dev`.** The daemon opens `/dev/ublkcN` as soon as
-  it adds device N, and the client opens `/dev/ublkbN` after `Promoted`. Only
+- **The host's devtmpfs at `/dev`.** The daemon opens `/dev/ublkcN` after it
+  adds device N, and the client opens `/dev/ublkbN` after `Promoted`. Only
   the host's devtmpfs gains these nodes. A container with its own `/dev` sees
   only the nodes present when it started. Every daemon must also open the same
   `/dev/ublk-control` inode for the device-number locks to apply.
+- **Read access to udev's database (`/run/udev/data`)**, on a host that runs
+  udev. The daemon reads it to learn when udev has finished with each new
+  device node (`ublk::await_udev`).
 - **A seccomp profile that allows `io_uring_setup` and `io_uring_enter`.**
   Docker's default profile blocks them, and `--privileged` disables seccomp.
 - **The host's PID namespace, on Linux 6.17 and 6.18.** See [Kernel](#kernel).

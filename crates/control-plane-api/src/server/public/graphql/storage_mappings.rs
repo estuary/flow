@@ -208,15 +208,15 @@ impl StorageMappingsMutation {
         spec: async_graphql::Json<models::StorageDef>,
     ) -> async_graphql::Result<CreateStorageMappingResult> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
+        // Reject an unauthenticated caller before examining its inputs.
+        env.claims()?;
         let snapshot = env.snapshot();
         let async_graphql::Json(spec) = spec;
 
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -318,7 +318,6 @@ impl StorageMappingsMutation {
                 catalog_prefix,
                 detail,
                 spec: async_graphql::Json(collection_spec),
-                user_capability: models::Capability::Admin,
             },
         })
     }
@@ -347,8 +346,7 @@ impl StorageMappingsMutation {
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -465,7 +463,6 @@ impl StorageMappingsMutation {
                 catalog_prefix,
                 detail,
                 spec: async_graphql::Json(collection_spec),
-                user_capability: models::Capability::Admin,
             },
             republish,
         })
@@ -485,15 +482,15 @@ impl StorageMappingsMutation {
         spec: async_graphql::Json<models::StorageDef>,
     ) -> async_graphql::Result<ConnectionHealthTestResult> {
         let env = ctx.data::<crate::Envelope>()?;
-        let claims = env.claims()?;
+        // Reject an unauthenticated caller before examining its inputs.
+        env.claims()?;
         let snapshot = env.snapshot();
         let async_graphql::Json(spec) = spec;
 
         // Do basic input validation checks first.
         validate_inputs(&catalog_prefix, &spec)?;
 
-        // Verify user has admin capability to the catalog prefix and read capability to named data planes.
-        evaluate_authorization(env, claims, &catalog_prefix, &spec.data_planes).await?;
+        verify_authorization(env, &catalog_prefix, &spec.data_planes).await?;
 
         let data_planes = resolve_data_planes(&snapshot, &spec.data_planes)?;
 
@@ -507,57 +504,47 @@ impl StorageMappingsMutation {
     }
 }
 
-async fn evaluate_authorization(
+/// Verifies that the caller administers `catalog_prefix`, and that
+/// `catalog_prefix` may use each of `data_plane_names`.
+async fn verify_authorization(
     env: &crate::Envelope,
-    claims: &crate::ControlClaims,
     catalog_prefix: &models::Prefix,
     data_plane_names: &[String],
-) -> Result<(), crate::ApiError> {
-    let policy_result =
-        check_authorization(&env.snapshot(), claims, catalog_prefix, data_plane_names);
+) -> async_graphql::Result<()> {
+    // TODO: no capability bit means "may manage storage mappings of this
+    // prefix", so this requires the `Admin` bundle. Such a bit would authorize
+    // creating and changing where the prefix's collections are stored.
+    super::verify_authorization(
+        env,
+        [catalog_prefix],
+        models::authz::CapabilityBundle::Admin,
+    )
+    .await?;
+
+    let policy_result = evaluate_data_planes(env.snapshot(), catalog_prefix, data_plane_names);
     env.authorization_outcome(policy_result).await?;
     Ok(())
 }
 
-fn check_authorization(
+fn evaluate_data_planes(
     snapshot: &crate::Snapshot,
-    claims: &crate::ControlClaims,
     catalog_prefix: &models::Prefix,
     data_plane_names: &[String],
 ) -> crate::AuthZResult<()> {
-    let subject = claims.subject();
-    let models::authorizations::ControlClaims {
-        email: user_email, ..
-    } = claims;
-    let user_email = user_email.as_ref().map(String::as_str).unwrap_or("user");
-
-    // Verify the User admins `catalog_prefix`.
-    if !tables::UserGrant::is_authorized(
-        &snapshot.role_grants,
-        &snapshot.user_grants,
-        &subject,
-        catalog_prefix,
-        models::Capability::Admin,
-    ) {
-        return Err(tonic::Status::permission_denied(format!(
-            "{user_email} is not an authorized as an Admin of catalog prefix '{catalog_prefix}'",
-        )));
-    }
-
     for data_plane_name in data_plane_names {
-        // Verify `catalog_prefix` is authorized to access the data-plane for Read.
-        if !tables::RoleGrant::is_authorized(
-            &snapshot.role_grants,
+        // TODO: no capability bit means "may use this data plane", so this
+        // requires the `Viewer` bundle. Such a bit would authorize deploying
+        // tasks into the data plane, and operating on them there.
+        if !snapshot.is_role_authorized(
             catalog_prefix,
             data_plane_name,
-            models::Capability::Read,
+            models::authz::CapabilityBundle::Viewer,
         ) {
             return Err(tonic::Status::permission_denied(format!(
-                "'{catalog_prefix}' is not authorized to data plane '{data_plane_name}' for Read",
+                "catalog prefix '{catalog_prefix}' may not use data plane '{data_plane_name}'",
             )));
         }
     }
-
     Ok((None, ()))
 }
 
@@ -642,19 +629,33 @@ pub struct StorageMapping {
     /// The storage definition containing stores and data plane assignments.
     #[graphql(deprecation = "Deprecated in favor of `dataPlanes` and `fragmentStores` fields.")]
     pub spec: async_graphql::Json<models::StorageDef>,
-    /// The current user's capability to this storage mapping's prefix.
-    pub user_capability: models::Capability,
 }
 
 #[async_graphql::ComplexObject]
 impl StorageMapping {
+    /// The highest legacy tier whose capability bits the current user holds
+    /// at this storage mapping's prefix.
+    #[graphql(
+        name = "userCapability",
+        deprecation = "Use `PrefixRef.capabilityBundles` instead."
+    )]
+    async fn user_legacy_tier(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<models::authz::LegacyTier> {
+        let env = ctx.data::<crate::Envelope>()?;
+        let snapshot = env.snapshot();
+        let bits = snapshot.user_capability_bits_at(env.subject()?, &self.catalog_prefix);
+        Ok(models::authz::LegacyTier::tier_of(bits))
+    }
+
     /// Data planes which may be used by tasks or collections under this mapping.
     async fn data_planes(
         &self,
         ctx: &Context<'_>,
     ) -> async_graphql::Result<Vec<super::data_planes::DataPlane>> {
         let env = ctx.data::<crate::Envelope>()?;
-        let subject = env.claims()?.subject();
+        let subject = env.subject()?;
         let snapshot = env.snapshot();
 
         let data_plane_names = self.spec.data_planes.iter();
@@ -683,13 +684,10 @@ impl StorageMapping {
 
                 // users that have access to the storage mapping are assumed to have read access
                 // to the associated data planes, even if they don't have an explicit grant
-                let capability = snapshot
-                    .user_capability(&subject, name)
-                    .unwrap_or(models::Capability::None);
-
+                let user_bits = snapshot.user_capability_bits_at(subject, name);
                 let details = details_map.get(&key);
                 let data_plane =
-                    data_planes::DataPlane::build(snapshot_data_plane, capability, details);
+                    data_planes::DataPlane::build(snapshot_data_plane, user_bits, details);
 
                 if data_plane.is_none() {
                     tracing::warn!(
@@ -703,9 +701,28 @@ impl StorageMapping {
             .collect())
     }
 
-    /// Stores for journal fragments under this mapping.
-    async fn fragment_stores(&self) -> Vec<FragmentStore> {
-        self.spec.stores.iter().map(FragmentStore::from).collect()
+    /// Stores for journal fragments under this mapping. The first receives new
+    /// writes; later stores remain available for historical reads.
+    async fn fragment_stores(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Vec<FragmentStore>> {
+        let env = ctx.data::<crate::Envelope>()?;
+        let trial_stores = super::tenant::storage::trial_stores(
+            env.snapshot()
+                .data_planes()
+                .map(|plane| plane.data_plane_name.as_str()),
+        );
+
+        Ok(self
+            .spec
+            .stores
+            .iter()
+            .map(|store| {
+                let url = store.to_url(&self.catalog_prefix);
+                FragmentStore::new(store, trial_stores.contains(url.as_str()))
+            })
+            .collect())
     }
 }
 
@@ -728,6 +745,8 @@ pub struct FragmentStore {
     pub prefix: Option<String>,
     /// Bucket into which data is stored. Null for Azure stores.
     pub bucket: Option<String>,
+    /// Whether this store uses an Estuary trial bucket.
+    pub is_trial: bool,
     /// AWS region of the bucket. Null for GCS, Azure, and Custom stores.
     pub region: Option<String>,
     /// Azure storage account name. Null for non-Azure stores.
@@ -740,12 +759,13 @@ pub struct FragmentStore {
     pub endpoint: Option<String>,
 }
 
-impl From<&models::Store> for FragmentStore {
-    fn from(store: &models::Store) -> Self {
+impl FragmentStore {
+    fn new(store: &models::Store, is_trial: bool) -> Self {
         let prefix = |p: &Option<models::Prefix>| p.as_ref().map(|p| p.to_string());
 
         match store {
             models::Store::S3(cfg) => Self {
+                is_trial,
                 provider: FragmentStoreProvider::S3,
                 prefix: prefix(&cfg.prefix),
                 bucket: Some(cfg.bucket.clone()),
@@ -756,6 +776,7 @@ impl From<&models::Store> for FragmentStore {
                 endpoint: None,
             },
             models::Store::Gcs(cfg) => Self {
+                is_trial,
                 provider: FragmentStoreProvider::Gcs,
                 prefix: prefix(&cfg.prefix),
                 bucket: Some(cfg.bucket.clone()),
@@ -766,6 +787,7 @@ impl From<&models::Store> for FragmentStore {
                 endpoint: None,
             },
             models::Store::Azure(cfg) => Self {
+                is_trial,
                 provider: FragmentStoreProvider::Azure,
                 prefix: prefix(&cfg.prefix),
                 bucket: None,
@@ -776,6 +798,7 @@ impl From<&models::Store> for FragmentStore {
                 endpoint: None,
             },
             models::Store::Custom(cfg) => Self {
+                is_trial,
                 provider: FragmentStoreProvider::Custom,
                 prefix: prefix(&cfg.prefix),
                 bucket: Some(cfg.bucket.clone()),
@@ -808,8 +831,9 @@ const MAX_PREFIXES: usize = 20;
 impl StorageMappingsQuery {
     /// Returns storage mappings accessible to the current user.
     ///
-    /// Returns mappings under every prefix where the caller has catalog-read
-    /// capability. The optional `filter` narrows those authorized results.
+    /// Returns mappings under every prefix where the caller holds the
+    /// `CatalogRead` capability bit. The optional `filter` narrows those
+    /// authorized results.
     /// Results are paginated and sorted by catalog_prefix.
     pub async fn storage_mappings(
         &self,
@@ -850,10 +874,9 @@ impl StorageMappingsQuery {
         let snapshot = env.snapshot();
         let (read_prefixes, under_prefix, exact_prefixes) =
             super::authorized_prefixes::filtered_authorized_prefixes(
-                &snapshot.role_grants,
-                &snapshot.user_grants,
-                &env.claims()?.subject(),
-                models::authz::Capability::CatalogRead,
+                snapshot,
+                env.subject()?,
+                models::authz::CapabilityBit::CatalogRead,
                 prefix_filter,
                 "filter.catalogPrefix",
             )
@@ -915,35 +938,19 @@ impl StorageMappingsQuery {
             )
             .await?;
 
-        let snapshot = env.snapshot();
-        let claims = env.claims()?;
         let edges = rows
             .into_iter()
             .map(|row| {
-                let user_capability = tables::UserGrant::get_user_capability(
-                    &snapshot.role_grants,
-                    &snapshot.user_grants,
-                    &claims.subject(),
-                    &row.catalog_prefix,
-                )
-                .ok_or_else(|| {
-                    async_graphql::Error::new(format!(
-                        "missing capability for catalog prefix '{}'",
-                        row.catalog_prefix
-                    ))
-                })?;
-
-                Ok(connection::Edge::new(
+                connection::Edge::new(
                     row.catalog_prefix.clone(),
                     StorageMapping {
                         catalog_prefix: models::Prefix::new(row.catalog_prefix),
                         detail: row.detail,
                         spec: async_graphql::Json(row.spec),
-                        user_capability,
                     },
-                ))
+                )
             })
-            .collect::<Result<Vec<_>, async_graphql::Error>>()?;
+            .collect();
 
         let mut conn = PaginatedStorageMappings::new(has_prev, has_next);
         conn.edges = edges;
@@ -1076,7 +1083,7 @@ mod test {
             models::Store::Custom(models::CustomStore::example()),
         ]
         .iter()
-        .map(super::FragmentStore::from)
+        .map(|store| super::FragmentStore::new(store, false))
         .collect::<Vec<_>>();
 
         insta::assert_debug_snapshot!(fragment_stores);

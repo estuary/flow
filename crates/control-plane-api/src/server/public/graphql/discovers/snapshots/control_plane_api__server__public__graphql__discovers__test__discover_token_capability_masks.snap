@@ -1,0 +1,28 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/discovers/test.rs
+expression: outcomes
+---
+[
+  {
+    "error": "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'aliceCo/in/capture-foo'. Retry with one of: Editor, Admin",
+    "mask": [
+      "Viewer"
+    ],
+    "status": null
+  },
+  {
+    "error": "NotFound: data plane not found or unauthorized",
+    "mask": [
+      "Editor"
+    ],
+    "status": null
+  },
+  {
+    "error": null,
+    "mask": [
+      "Editor",
+      "Viewer"
+    ],
+    "status": "QUEUED"
+  }
+]

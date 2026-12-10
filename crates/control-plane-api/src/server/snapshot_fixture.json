@@ -168,6 +168,8 @@
       "bundles": []
     }
   ],
+  "banned_users": [],
+  "deleted_users": [],
   "tasks": [
     {
       "shard_template_id": "capture/acmeCo/source-pineapple/0011223344556677",
