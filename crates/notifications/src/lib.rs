@@ -689,28 +689,7 @@ mod tests {
         insta::assert_snapshot!("free_trial_ending_fired_without_cc_body", email.body);
     }
 
-    #[test]
-    fn test_free_trial_ending_resolved() {
-        expect_no_email(
-            AlertType::FreeTrialEnding,
-            "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": false,
-            }),
-            State::ResolvedWith(json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "has_credit_card": true,
-            })),
-        );
-    }
-
+    // `render_emails` returns no email at a stage without templates.
     #[test]
     fn test_free_trial_stalled_fired_sends_no_email() {
         expect_no_email(
@@ -721,37 +700,6 @@ mod tests {
                 "tenant": "acmeCo/",
                 "trial_start": "2024-01-15",
                 "trial_end": "2024-02-14",
-            }),
-            State::Fired,
-        );
-    }
-
-    #[test]
-    fn test_free_trial_stalled_resolved_sends_no_email() {
-        expect_no_email(
-            AlertType::FreeTrialStalled,
-            "acmeCo/",
-            json!({
-                "recipients": [user_a()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-            }),
-            State::Resolved,
-        );
-    }
-
-    #[test]
-    fn test_missing_payment_method_fired() {
-        expect_no_email(
-            AlertType::MissingPaymentMethod,
-            "acmeCo/",
-            json!({
-                "recipients": [user_b()],
-                "tenant": "acmeCo/",
-                "trial_start": "2024-01-15",
-                "trial_end": "2024-02-14",
-                "plan_state": "free_tier",
             }),
             State::Fired,
         );
@@ -992,21 +940,6 @@ mod tests {
     }
 
     #[test]
-    fn test_task_chronically_failing_resolved() {
-        expect_no_email(
-            AlertType::TaskChronicallyFailing,
-            "acmeCo/test/capture",
-            json!({
-                "recipients": [user_b()],
-                "spec_type": "capture",
-                "count": 42,
-                "disable_at": "2025-06-08",
-            }),
-            State::Resolved,
-        );
-    }
-
-    #[test]
     fn test_bindings_auto_disabled_fired() {
         let email = test_single_email(
             AlertType::BindingsAutoDisabled,
@@ -1046,18 +979,27 @@ mod tests {
     }
 
     #[test]
-    fn test_bindings_auto_disabled_resolved() {
-        expect_no_email(
-            AlertType::BindingsAutoDisabled,
-            "acmeCo/test/materialization",
-            json!({
-                "recipients": [user_a()],
-                "spec_type": "materialization",
-                "count": 1,
-                "bindings": [],
-            }),
-            State::Resolved,
-        );
+    fn test_notifications_of_each_alert_type() {
+        // An alert type sends a notification at a stage that has a subject
+        // template, which needs a body template.
+        let renderer = Renderer::try_new("http://dashboard.estuary.test/".to_string()).unwrap();
+        let sends = |alert_type, resolved| {
+            let (subject, body) = template_names(alert_type, resolved);
+            let sends = renderer.hb.get_template(&subject).is_some();
+            assert_eq!(sends, renderer.hb.get_template(&body).is_some(), "{body}");
+            sends
+        };
+        let notifications = AlertType::all()
+            .iter()
+            .map(|&alert_type| {
+                format!(
+                    "{alert_type}: fired={} resolved={}",
+                    sends(alert_type, false),
+                    sends(alert_type, true)
+                )
+            })
+            .collect::<Vec<_>>();
+        insta::assert_snapshot!(notifications.join("\n"));
     }
 
     #[test]
