@@ -188,11 +188,22 @@ class TestFlowctlTarget(unittest.TestCase):
         )
         self.assertFalse(self.verdict("crates/control-plane-api/src/lib.rs").ships)
 
-    def test_agent_image_inputs_do_not_apply(self):
-        # flowctl-release builds with plain cargo: no mise, no Go, no image.
+    def test_release_packaging_inputs_ship(self):
+        # A release packages sops, which go.mod pins and mise.toml's Go builds,
+        # and flow-connector-init, which is in flowctl's closure.
         for path in (
             "mise.toml",
             "go.mod",
+            "go.sum",
+            "mise/tasks/ci/flowctl-release",
+            "mise/tasks/build/lib.sh",
+            "crates/connector-init/src/main.rs",
+        ):
+            self.assertTrue(self.verdict(path).ships)
+
+    def test_agent_image_inputs_do_not_apply(self):
+        # The Go of flowctl-go and gazette, and the agent image's own inputs.
+        for path in (
             "go/flow/converge.go",
             "docker/control-plane-agent.Dockerfile",
             "crates/agent/src/main.rs",
