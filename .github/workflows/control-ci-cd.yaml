@@ -36,12 +36,22 @@ jobs:
       - name: Test Supabase Edge Functions
         run: deno test --allow-all supabase/functions/tests/
 
+  # The deploy token is a secret of the `production` environment, which only
+  # master may use. Runs on other branches and on PRs can't read it, so the
+  # deploy is a job of its own rather than a step of `build`.
+  deploy:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v3
+
       - uses: supabase/setup-cli@v1
         with:
           version: latest
 
       - name: Deploy Supabase Edge Functions
-        if: ${{ github.ref == 'refs/heads/master' }}
         id: deploy-supabase-fn
         # supabase/config.toml uses env() substitution (resolved from mise's
         # stack-env during local dev). This job runs the CLI outside mise, and
@@ -50,12 +60,11 @@ jobs:
         # remote target is selected by --project-ref, so the specific values are
         # irrelevant (they are NOT a canonical local stack — stacks are dynamic).
         env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_FUNCTIONS_DEPLOY_TOKEN }}
           FLOW_SUPABASE_PROJECT_ID: parse-only
           FLOW_PORT_SUPABASE_API: "5431"
           FLOW_PORT_SUPABASE_DB: "5432"
           FLOW_PORT_SUPABASE_STUDIO: "5433"
           FLOW_PORT_SUPABASE_MAILPIT: "5434"
           FLOW_SITE_URL: http://localhost:3000
-        run: |
-          echo ${{ secrets.SUPABASE_ACCESS_TOKEN }} | supabase login
-          supabase functions deploy oauth --project-ref eyrcnmuzzyriypdajwdk
+        run: supabase functions deploy oauth --project-ref eyrcnmuzzyriypdajwdk
