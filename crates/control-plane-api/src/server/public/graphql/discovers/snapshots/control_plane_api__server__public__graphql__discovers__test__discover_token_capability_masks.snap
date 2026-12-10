@@ -11,7 +11,7 @@ expression: outcomes
     "status": null
   },
   {
-    "error": "NotFound: data plane not found or unauthorized",
+    "error": "PermissionDenied: the presented credential lacks the capability bits required to use data plane 'ops/dp/public/aws-us-west-2-c1': it needs the Viewer bundle at a prefix covering it, such as 'ops/dp/public/'. Retry with one of: Viewer, Writer, Admin",
     "mask": [
       "Editor"
     ],

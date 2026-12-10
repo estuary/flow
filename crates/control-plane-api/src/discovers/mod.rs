@@ -120,19 +120,17 @@ pub async fn create(
             .inspect_err(|_| snapshot.request_refresh())?
             .to_owned()
     };
-    // TODO: no capability bit means "may use this data plane", so this
-    // requires the `Viewer` bundle. Such a bit would authorize deploying
-    // tasks into the data plane, and operating on them there.
-    snapshot
-        .is_user_authorized(
-            subject,
-            &data_plane_name,
-            models::authz::CapabilityBundle::Viewer,
-        )
-        .then(|| snapshot.data_plane_by_catalog_name(&data_plane_name))
-        .flatten()
-        .filter(|data_plane| data_plane.connector_route().is_ok())
-        .ok_or_else(data_plane_error)?;
+    // A refusal by the credential's masks passes up as itself, for the
+    // caller to report the bundle that the data plane requires.
+    match snapshot.usable_data_plane(subject, &data_plane_name) {
+        Ok(data_plane) if data_plane.connector_route().is_ok() => (),
+        Err(refusal @ crate::snapshot::DataPlaneRefusal::Masked { .. }) => {
+            anyhow::bail!(refusal)
+        }
+        Ok(_) | Err(crate::snapshot::DataPlaneRefusal::NotFound) => {
+            anyhow::bail!(data_plane_error())
+        }
+    }
 
     // A record of the capture's policy at creation. The executor derives its
     // options anew, from the drafted capture which it merges.

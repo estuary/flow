@@ -133,6 +133,18 @@ impl DiscoversMutation {
             // the capture, checked above, and `CatalogRead` to its binding
             // targets (`discovers::create`). A token retries with a bundle
             // holding both, whichever check denied it.
+            // The credential's masks exclude the data plane, which requires
+            // `Viewer` rather than the bits of the operation.
+            Err(error) if error.is::<crate::snapshot::DataPlaneRefusal>() => {
+                let status = tonic::Status::permission_denied(error.to_string());
+                return Err(async_graphql::Error::new_with_source(
+                    super::authorization::AuthorizationDenied {
+                        capability_bits: models::authz::CapabilityBundle::Viewer.into(),
+                        message: async_graphql::Error::from(crate::ApiError::Status(status))
+                            .message,
+                    },
+                ));
+            }
             Err(error) => match error.downcast::<tonic::Status>() {
                 Ok(status) => {
                     super::authorization::authorization_outcome(

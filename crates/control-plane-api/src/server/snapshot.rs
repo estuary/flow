@@ -140,6 +140,21 @@ pub struct SnapshotMigration {
     pub tgt_plane_id: models::Id,
 }
 
+/// Why `Snapshot::usable_data_plane` refused a data plane.
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum DataPlaneRefusal {
+    /// The data plane doesn't exist, or the user may not use it.
+    #[error("data plane not found or unauthorized")]
+    NotFound,
+    /// The user may use the data plane, but the credential's masks exclude it.
+    #[error(
+        "the presented credential lacks the capability bits required to use data plane '{name}': \
+         it needs the Viewer bundle at a prefix covering it, such as '{}'",
+        &name[..name.rfind('/').map_or(name.len(), |i| i + 1)]
+    )]
+    Masked { name: String },
+}
+
 /// Operational details of a data plane carried by an authorization Snapshot.
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct DataPlane {
@@ -520,6 +535,38 @@ impl Snapshot {
                 assert_eq!(data_plane.data_plane_name.as_str(), name);
                 data_plane
             })
+    }
+
+    /// Retrieve the data plane named `name`, if `subject` may use it.
+    ///
+    /// TODO: no capability bit means "may use this data plane", so this
+    /// requires the `Viewer` bundle. Such a bit would authorize deploying
+    /// tasks into the data plane, and operating on them there.
+    pub fn usable_data_plane<'s>(
+        &'s self,
+        subject: &models::authz::Subject,
+        name: &str,
+    ) -> Result<&'s DataPlane, DataPlaneRefusal> {
+        let data_plane = self
+            .data_plane_by_catalog_name(name)
+            .ok_or(DataPlaneRefusal::NotFound)?;
+        let required = models::authz::CapabilityBundle::Viewer;
+
+        if self.is_user_authorized(subject, name, required) {
+            return Ok(data_plane);
+        }
+        // The user may already read the data plane, so naming it discloses
+        // nothing. Only the credential's masks refused it.
+        if self.is_user_authorized(
+            &models::authz::Subject::unrestricted(subject.user_id),
+            name,
+            required,
+        ) {
+            return Err(DataPlaneRefusal::Masked {
+                name: name.to_string(),
+            });
+        }
+        Err(DataPlaneRefusal::NotFound)
     }
 
     /// Iterate over all data planes in control-ID order.

@@ -376,24 +376,11 @@ impl Publisher {
             .await?;
 
         // Resolve a data-plane name to its user-authorized Id.
-        // TODO: no capability bit means "may use this data plane", so this
-        // requires the `Viewer` bundle. Such a bit would authorize deploying
-        // tasks into the data plane, and operating on them there.
         let resolve = |data_plane_name: &str| {
-            if let Some(data_plane) = snapshot
-                .is_user_authorized(
-                    subject,
-                    data_plane_name,
-                    models::authz::CapabilityBundle::Viewer,
-                )
-                .then(|| snapshot.data_plane_by_catalog_name(data_plane_name))
-                .flatten()
-            {
-                Some(data_plane.control_id)
-            } else {
-                snapshot.request_refresh(); // Snapshot may be stale (unlikely).
-                None
-            }
+            snapshot
+                .usable_data_plane(subject, data_plane_name)
+                .map(|data_plane| data_plane.control_id)
+                .inspect_err(|_| snapshot.request_refresh()) // Snapshot may be stale (unlikely).
         };
 
         let placement_errors = placement::assign(

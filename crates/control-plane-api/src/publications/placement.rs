@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 /// `mapping_planes` holds the ordered data-plane names of each storage mapping
 /// in `live.storage_mappings`, where the first is the mapping's default.
 ///
-/// `resolve` maps a data-plane name to its ID, or None if the plane doesn't
-/// exist or the user may not read it. An explicit plane is always resolved,
+/// `resolve` maps a data-plane name to its ID, or the reason the user may not
+/// use it (`Snapshot::usable_data_plane`). An explicit plane is always resolved,
 /// because the user asked for it, whereas a mapping's default plane is resolved
 /// only if a created spec falls back to it.
 pub fn assign(
@@ -29,17 +29,17 @@ pub fn assign(
     live: &tables::LiveCatalog,
     mapping_planes: &BTreeMap<models::Prefix, Vec<String>>,
     explicit_plane_name: Option<&str>,
-    resolve: &dyn Fn(&str) -> Option<models::Id>,
+    resolve: &dyn Fn(&str) -> Result<models::Id, crate::snapshot::DataPlaneRefusal>,
 ) -> tables::Errors {
     let mut errors = tables::Errors::default();
 
     let explicit = match explicit_plane_name.map(|name| (name, resolve(name))) {
         None => None,
-        Some((name, Some(id))) => Some((name, id)),
-        Some((name, None)) => {
+        Some((name, Ok(id))) => Some((name, id)),
+        Some((name, Err(refusal))) => {
             errors.push(tables::Error {
                 scope: tables::synthetic_scope("dataPlane", name),
-                error: anyhow::anyhow!("data plane '{name}' was not found"),
+                error: refused(name, refusal),
             });
             return errors; // Every created spec would fail.
         }
@@ -76,16 +76,18 @@ pub fn assign(
             return id;
         }
 
-        let resolved = *defaults.entry(prefix).or_insert_with(|| {
-            let resolved = resolve(plane_name);
-            if resolved.is_none() {
-                errors.push(tables::Error {
-                    scope: mapping.scope(),
-                    error: anyhow::anyhow!("data plane '{plane_name}' was not found"),
-                });
-            }
-            resolved
-        });
+        let resolved = *defaults
+            .entry(prefix)
+            .or_insert_with(|| match resolve(plane_name) {
+                Ok(id) => Some(id),
+                Err(refusal) => {
+                    errors.push(tables::Error {
+                        scope: mapping.scope(),
+                        error: refused(plane_name, refusal),
+                    });
+                    None
+                }
+            });
         resolved.unwrap_or(models::Id::zero())
     };
 
@@ -109,6 +111,15 @@ pub fn assign(
     errors
 }
 
+fn refused(name: &str, refusal: crate::snapshot::DataPlaneRefusal) -> anyhow::Error {
+    match refusal {
+        crate::snapshot::DataPlaneRefusal::NotFound => {
+            anyhow::anyhow!("data plane '{name}' was not found")
+        }
+        masked => masked.into(),
+    }
+}
+
 #[cfg(test)]
 mod test {
     use std::collections::BTreeMap;
@@ -116,13 +127,17 @@ mod test {
     const PUBLIC_ONE: models::Id = models::Id::new([1; 8]);
     const PUBLIC_TWO: models::Id = models::Id::new([2; 8]);
 
-    // Resolves the public planes, and nothing else: `ops/dp/private/other`
-    // stands in for a plane which exists, but which the user may not read.
-    fn resolve(name: &str) -> Option<models::Id> {
+    // Resolves the public planes. `ops/dp/private/other` stands in for a
+    // plane which exists, but which the user may not read, and
+    // `ops/dp/private/acmeCo/masked` for one which the credential's masks exclude.
+    fn resolve(name: &str) -> Result<models::Id, crate::snapshot::DataPlaneRefusal> {
         match name {
-            "ops/dp/public/one" => Some(PUBLIC_ONE),
-            "ops/dp/public/two" => Some(PUBLIC_TWO),
-            _ => None,
+            "ops/dp/public/one" => Ok(PUBLIC_ONE),
+            "ops/dp/public/two" => Ok(PUBLIC_TWO),
+            "ops/dp/private/acmeCo/masked" => Err(crate::snapshot::DataPlaneRefusal::Masked {
+                name: name.to_string(),
+            }),
+            _ => Err(crate::snapshot::DataPlaneRefusal::NotFound),
         }
     }
 
@@ -244,6 +259,21 @@ mod test {
             ],
             [
                 "flow://dataPlane/ops/dp/private/other: data plane 'ops/dp/private/other' was not found",
+            ],
+        )
+        "#);
+    }
+
+    #[test]
+    fn test_masked_plane_names_the_required_bundle() {
+        insta::assert_debug_snapshot!(run(&[], Some("ops/dp/private/acmeCo/masked")), @r#"
+        (
+            [
+                "acmeCo/team-a/deleted => 0000000000000000",
+                "acmeCo/team-a/live => 0000000000000000",
+            ],
+            [
+                "flow://dataPlane/ops/dp/private/acmeCo/masked: the presented credential lacks the capability bits required to use data plane 'ops/dp/private/acmeCo/masked': it needs the Viewer bundle at a prefix covering it, such as 'ops/dp/private/acmeCo/'",
             ],
         )
         "#);
