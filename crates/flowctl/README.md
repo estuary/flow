@@ -56,6 +56,16 @@ Or, grab an access token from the Admin page and pass it in:
 flowctl auth develop --token your-access-token
 ```
 
+**Sealed profiles**
+
+A profile (`~/.config/flowctl/<profile>.json`, selected by `--profile` or
+`FLOWCTL_PROFILE`) may be a `sops` document which seals its access token as
+`user_access_token_sops`, as Estuary's MCP server returns to agents. flowctl
+unseals it on load by running `sops`, found beside flowctl or on `PATH`, which
+uses the age key in its default key file. While the token is unchanged,
+flowctl writes it back sealed. A restricted token, such as one an agent was
+approved for, is never refreshed: it expires, and is approved again.
+
 ### Usage
 
 Create a draft and publish specifications

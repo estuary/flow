@@ -40,6 +40,25 @@ pub struct Config {
     /// URL endpoint for the config encryption service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_encryption_url: Option<url::Url>,
+
+    // The sealed form of `user_access_token`, if the profile was loaded sealed.
+    #[serde(skip)]
+    sealed_access_token: Option<SealedAccessToken>,
+}
+
+/// A profile may be a sops document which seals its access token as
+/// `user_access_token_sops`, using `mac_only_encrypted` so that its plain
+/// fields may change. flowctl unseals it on load, and never encrypts. While the
+/// access token is unchanged, flowctl writes back its sealed value and `sops`
+/// stanza exactly as loaded, so the plain token is never written to disk.
+#[derive(Debug)]
+struct SealedAccessToken {
+    // Unsealed value of the access token.
+    access_token: String,
+    // Sealed value of `user_access_token_sops`.
+    sealed: serde_json::Value,
+    // The profile's `sops` stanza.
+    sops: serde_json::Value,
 }
 
 impl Config {
@@ -78,11 +97,14 @@ impl Config {
     /// This loads from:
     /// - $HOME/.config/flowctl/${profile}.json on linux
     /// - $HOME/Library/Application Support/flowctl/${profile}.json on macos
-    pub fn load(profile: &str) -> anyhow::Result<Config> {
+    ///
+    /// A sealed profile is unsealed by running `sops`, which finds its age key
+    /// in the default location (see `SealedAccessToken`).
+    pub async fn load(profile: &str) -> anyhow::Result<Config> {
         let config_file = Config::file_path(profile)?;
         let config = match std::fs::read(&config_file) {
             Ok(v) => {
-                let cfg = serde_json::from_slice(&v).with_context(|| {
+                let cfg = Config::parse(v).await.with_context(|| {
                     format!(
                         "failed to parse flowctl config at {}",
                         config_file.to_string_lossy(),
@@ -105,6 +127,50 @@ impl Config {
         };
 
         Ok(config)
+    }
+
+    async fn parse(content: Vec<u8>) -> anyhow::Result<Config> {
+        let doc: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&content)?;
+
+        let Some(sops) = doc.get("sops") else {
+            return Ok(serde_json::from_value(serde_json::Value::Object(doc))?);
+        };
+        let sealed = doc.get(SEALED_ACCESS_TOKEN).cloned();
+
+        let unsealed =
+            unseal::decrypt_sops(&models::RawValue::from_string(String::from_utf8(content)?)?)
+                .await
+                .context("failed to unseal profile")?;
+        let mut config: Config = serde_json::from_str(unsealed.get())?;
+
+        if let (Some(sealed), Some(access_token)) = (sealed, &config.user_access_token) {
+            config.sealed_access_token = Some(SealedAccessToken {
+                access_token: access_token.clone(),
+                sealed,
+                sops: sops.clone(),
+            });
+        }
+        Ok(config)
+    }
+
+    /// Serialize the config, sealing its access token if it's unchanged since
+    /// it was loaded sealed.
+    fn serialize(&self) -> anyhow::Result<Vec<u8>> {
+        let serde_json::Value::Object(mut doc) = serde_json::to_value(self)? else {
+            unreachable!("Config serializes as an object");
+        };
+        if let Some(SealedAccessToken {
+            access_token,
+            sealed,
+            sops,
+        }) = &self.sealed_access_token
+            && self.user_access_token.as_ref() == Some(access_token)
+        {
+            doc.remove("user_access_token");
+            doc.insert(SEALED_ACCESS_TOKEN.to_string(), sealed.clone());
+            doc.insert("sops".to_string(), sops.clone());
+        }
+        Ok(serde_json::to_vec_pretty(&doc)?)
     }
 
     /// Parse a `FLOW_AUTH_TOKEN` credential from the environment, if present.
@@ -140,7 +206,7 @@ impl Config {
     /// Write the config to the file corresponding to the given named `profile`.
     /// The file path is determined as documented in `load`.
     pub fn write(&self, profile: &str) -> anyhow::Result<()> {
-        let ser = serde_json::to_vec_pretty(self)?;
+        let ser = self.serialize()?;
         let dir = Config::config_dir()?;
         std::fs::create_dir_all(&dir).context("creating config dir")?;
 
@@ -180,11 +246,11 @@ impl Config {
     /// writer of token state during a run (startup bootstrap, the rotation
     /// observer, and `auth login`), so refresh-token rotations are durably
     /// captured as they happen rather than only at process exit.
-    pub fn persist_tokens(
+    pub async fn persist_tokens(
         profile: &str,
         tokens: &flow_client_next::user_auth::UserToken,
     ) -> anyhow::Result<()> {
-        let mut config = Config::load(profile)?;
+        let mut config = Config::load(profile).await?;
         config.user_access_token = tokens.access_token.clone();
         config.user_refresh_token = tokens.refresh_token.clone();
         config.write(profile)
@@ -203,6 +269,97 @@ impl Config {
     }
 }
 
+// Field of a sealed profile which holds its sealed access token. sops strips
+// the `_sops` suffix on unsealing.
+const SEALED_ACCESS_TOKEN: &str = "user_access_token_sops";
+
 // Environment variable inspected for an auth credential: either a JWT access
 // token, or a base64-encoded refresh token JSON.
 const FLOW_AUTH_TOKEN: &str = "FLOW_AUTH_TOKEN";
+
+#[cfg(test)]
+mod test {
+    use super::Config;
+
+    // Private half of the age recipient which sealed `testdata/sealed-profile.json`.
+    const TEST_AGE_KEY: &str =
+        "AGE-SECRET-KEY-15MFEDTF629Z9MFVZN2QJR3425M4NEFNFDUVJK6DA5C50YMTES9GSDAE005";
+
+    // The token sealed within `testdata/sealed-profile.json`.
+    const SEALED_TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJhdXRoZW50aWNhdGVkIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDE4MDAsInN1YiI6IjExMTExMTExLTExMTEtMTExMS0xMTExLTExMTExMTExMTExMSIsInJvbGUiOiJwb3N0Z3Jlc3RfY2FudF91c2VfdGhpc190b2tlbiIsImNhcGFiaWxpdHlfbWFzayI6WyJWaWV3ZXIiXSwicHJlZml4X21hc2siOlsiYWNtZUNvLyJdfQ.Vtm2LjF7fhOXVEyeUiGmxPWdKvnW-FioTpEWD4dqbgw";
+
+    #[tokio::test]
+    async fn sealed_profile_round_trip() {
+        // SAFETY: nextest runs each test in its own process, so no other
+        // thread reads the environment concurrently.
+        unsafe { std::env::set_var("SOPS_AGE_KEY", TEST_AGE_KEY) };
+
+        let fixture = include_bytes!("testdata/sealed-profile.json");
+        let fixture_doc: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+
+        let mut config = Config::parse(fixture.to_vec()).await.unwrap();
+        assert_eq!(config.user_access_token.as_deref(), Some(SEALED_TOKEN));
+        assert_eq!(
+            config.get_agent_url().as_str(),
+            "https://agent.example.test/"
+        );
+
+        // An unchanged token is written back sealed, exactly as loaded, while
+        // plain fields change.
+        config.draft = Some(models::Id::new([1, 2, 3, 4, 5, 6, 7, 8]));
+        let written = config.serialize().unwrap();
+        let written_doc: serde_json::Value = serde_json::from_slice(&written).unwrap();
+        assert_eq!(
+            written_doc["user_access_token_sops"],
+            fixture_doc["user_access_token_sops"]
+        );
+        assert_eq!(written_doc["sops"], fixture_doc["sops"]);
+        insta::assert_json_snapshot!(written_doc, {
+            ".user_access_token_sops" => "[sealed]",
+            ".sops" => "[sops]",
+        }, @r#"
+        {
+          "agent_url": "https://agent.example.test/",
+          "config_encryption_url": "https://config-encryption.example.test/",
+          "dashboard_url": "https://dashboard.example.test/",
+          "draft": "0102030405060708",
+          "sops": "[sops]",
+          "user_access_token_sops": "[sealed]"
+        }
+        "#);
+
+        // Because only the sealed token is MAC'd, the written profile still
+        // unseals.
+        let reloaded = Config::parse(written).await.unwrap();
+        assert_eq!(reloaded.user_access_token.as_deref(), Some(SEALED_TOKEN));
+        assert_eq!(reloaded.draft, config.draft);
+
+        // A changed token is written in plain text.
+        config.user_access_token = Some("a.rotated.token".to_string());
+        let written: serde_json::Value =
+            serde_json::from_slice(&config.serialize().unwrap()).unwrap();
+        insta::assert_json_snapshot!(written, @r#"
+        {
+          "agent_url": "https://agent.example.test/",
+          "config_encryption_url": "https://config-encryption.example.test/",
+          "dashboard_url": "https://dashboard.example.test/",
+          "draft": "0102030405060708",
+          "user_access_token": "a.rotated.token"
+        }
+        "#);
+    }
+
+    #[tokio::test]
+    async fn plain_profile_round_trip() {
+        let fixture = br#"{"draft":"0102030405060708","user_access_token":"a.plain.token"}"#;
+        let config = Config::parse(fixture.to_vec()).await.unwrap();
+        let written: serde_json::Value =
+            serde_json::from_slice(&config.serialize().unwrap()).unwrap();
+        insta::assert_json_snapshot!(written, @r#"
+        {
+          "draft": "0102030405060708",
+          "user_access_token": "a.plain.token"
+        }
+        "#);
+    }
+}

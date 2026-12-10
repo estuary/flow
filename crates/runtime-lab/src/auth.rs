@@ -21,7 +21,7 @@ pub struct Session {
 /// without an access token. A profile's still-valid access token defers the
 /// exchange, and so the check. Tokens which flowctl creates are multi-use.
 pub async fn start(profile: &str) -> anyhow::Result<Session> {
-    let config = flowctl::config::Config::load(profile)?;
+    let config = flowctl::config::Config::load(profile).await?;
 
     let initial = match flowctl::config::Config::env_user_token()? {
         Some(token) => token,
