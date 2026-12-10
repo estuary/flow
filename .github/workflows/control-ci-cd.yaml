@@ -47,9 +47,11 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      # The CLI reads supabase/config.toml, so use the version local dev pins in
+      # mise.toml. Newer CLIs reject settings that config.toml still uses.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.54.11
 
       - name: Deploy Supabase Edge Functions
         id: deploy-supabase-fn
