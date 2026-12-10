@@ -67,6 +67,7 @@ pub struct DbInvoiceRow {
     pub extra: serde_json::Value,
     pub invoice_type: InvoiceType,
     pub stripe_invoice_id: Option<String>,
+    pub preview: Option<billing_types::invoices::Preview>,
 }
 
 /// Fetch a page of the tenant's invoices, newest first, and whether invoices
@@ -119,6 +120,7 @@ pub async fn fetch_invoice_page(
             extra: serde_json::Value::Null,
             invoice_type: InvoiceType::Manual,
             stripe_invoice_id: bill.stripe_invoice_id,
+            preview: None,
         };
         ((bill.date_start, bill.date_end), row)
     })
@@ -137,7 +139,8 @@ pub async fn fetch_invoice_page(
         date_end: month_end(month),
         invoice_type,
     };
-    let previews = preview_months(created_at, Utc::now().date_naive())
+    let now = Utc::now();
+    let previews = preview_months(created_at, now.date_naive())
         .filter(|month| !frozen.contains_key(month))
         .map(|month| monthly(month, InvoiceType::Preview));
 
@@ -193,6 +196,7 @@ pub async fn fetch_invoice_page(
             extra: frozen.report,
             invoice_type: InvoiceType::Final,
             stripe_invoice_id: frozen.stripe_invoice_id,
+            preview: None,
         };
         Ok((month, row))
     })
@@ -203,7 +207,9 @@ pub async fn fetch_invoice_page(
         let row = match invoice.invoice_type {
             InvoiceType::Final => frozen_rows.remove(&invoice.date_start),
             InvoiceType::Manual => manual.remove(&(invoice.date_start, invoice.date_end)),
-            InvoiceType::Preview => Some(preview(pool, stats, tenant, invoice.date_start).await?),
+            InvoiceType::Preview => {
+                Some(preview(pool, stats, tenant, invoice.date_start, now).await?)
+            }
         };
         rows.push(row.context("a frozen invoice was removed while reading the page")?);
     }
@@ -234,17 +240,18 @@ async fn preview(
     stats: Option<&catalog_stats::Client>,
     tenant: &str,
     month: NaiveDate,
+    now: DateTime<Utc>,
 ) -> anyhow::Result<DbInvoiceRow> {
-    let invoice = billing_types::invoices::generate(
+    let preview = billing_types::invoices::Preview::load(
         pool,
         stats.context("catalog stats are not configured")?,
+        tenant,
         month.year(),
         chrono::Month::try_from(month.month() as u8)?,
-        Some(&[tenant.to_string()]),
+        now,
     )
-    .await?
-    .pop()
-    .context("no invoice was calculated for the tenant")?;
+    .await?;
+    let invoice = preview.invoice()?;
 
     let extra = serde_json::to_value(&invoice)?;
     Ok(DbInvoiceRow {
@@ -256,6 +263,7 @@ async fn preview(
         extra,
         invoice_type: InvoiceType::Preview,
         stripe_invoice_id: None,
+        preview: Some(preview),
     })
 }
 
