@@ -113,7 +113,12 @@ fn serve(
         // returns EINTR or, if this call also submitted the answer, its count as
         // though it had waited. Neither is a failure: this turn handles whatever
         // has completed, possibly nothing, and the next turn waits again.
-        if let Err(err) = ring.submit_and_wait(1)
+        let entered = ring.submitter().submit_with_args_and_flags(
+            1,
+            &io_uring::types::SubmitArgs::new(),
+            io_uring::EnterFlags::NO_IOWAIT, // Waiting for a request isn't iowait.
+        );
+        if let Err(err) = entered
             && err.kind() != std::io::ErrorKind::Interrupted
         {
             return Err(anyhow::Error::new(err).context("waiting for device requests"));
