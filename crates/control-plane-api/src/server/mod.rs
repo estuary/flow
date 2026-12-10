@@ -87,7 +87,7 @@ impl App {
 /// Wake a tenant's controller so it reconciles billing / tenant changes. The
 /// underlying SQL function lazily creates the controller task on first use.
 ///
-/// Shared by the billing GraphQL mutations and the Stripe webhook handler. The
+/// Shared by the billing GraphQL mutations, `updateAlertConfig`, and the Stripe webhook handler. The
 /// wake is gated on the tenant actually existing: the `WHERE EXISTS` keeps the
 /// volatile `wake_tenant_controller` function from being evaluated for an
 /// unknown tenant, which would otherwise create an orphan controller task (and
@@ -95,7 +95,7 @@ impl App {
 /// receive the tenant from an untrusted source (e.g. Stripe-provided metadata)
 /// rely on this guard, so a no-op for an unknown tenant is expected and fine.
 pub(crate) async fn wake_tenant_controller(
-    pool: &sqlx::PgPool,
+    db: impl sqlx::PgExecutor<'_>,
     tenant: &str,
 ) -> anyhow::Result<bool> {
     let res = sqlx::query!(
@@ -103,7 +103,7 @@ pub(crate) async fn wake_tenant_controller(
          WHERE EXISTS (SELECT 1 FROM tenants WHERE tenant = $1::TEXT)",
         tenant,
     )
-    .execute(pool)
+    .execute(db)
     .await?;
     Ok(res.rows_affected() > 0u64)
 }

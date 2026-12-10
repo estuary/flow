@@ -345,6 +345,13 @@ async fn fetch_recipients(
     alert_type: AlertType,
     txn: &mut sqlx::PgConnection,
 ) -> anyhow::Result<Vec<AlertRecipient>> {
+    // Tenant alerts use catalog names under `{tenant}alerts/`. A subscription
+    // to that sub-prefix should receive only the alerts of live specs there.
+    let prefix = if alert_type.is_tenant_alert() {
+        models::tenant_from(alert_catalog_name)
+    } else {
+        alert_catalog_name
+    };
     let rows = sqlx::query_as!(
         AlertRecipient,
         r#"select
@@ -357,7 +364,7 @@ async fn fetch_recipients(
         and asub.email is not null
         order by asub.email
         "#,
-        alert_catalog_name,
+        prefix,
         alert_type as AlertType,
     )
     .fetch_all(txn)

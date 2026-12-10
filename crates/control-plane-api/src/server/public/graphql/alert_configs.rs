@@ -248,6 +248,10 @@ impl AlertConfigsMutation {
     ///
     /// If `detail` is omitted or `null` on update, the existing `detail`
     /// value is preserved.
+    ///
+    /// `billingThresholdExceeded` is accepted only on a tenant prefix, since
+    /// invoices are per tenant. Its `condition.usdCents` is a positive integer
+    /// in US cents. The alert is enabled unless `enabled` is `false`.
     pub async fn update_alert_config(
         &self,
         ctx: &Context<'_>,
@@ -260,6 +264,13 @@ impl AlertConfigsMutation {
         let async_graphql::Json(config) = config;
 
         validate_prefix_or_name(&catalog_prefix_or_name)?;
+
+        let tenant = models::tenant_from(&catalog_prefix_or_name);
+        if config.billing_threshold_exceeded.is_some() && tenant != catalog_prefix_or_name {
+            return Err(async_graphql::Error::new(format!(
+                "billingThresholdExceeded can only be configured on the tenant prefix '{tenant}'",
+            )));
+        }
 
         let gov = governing_prefix(&catalog_prefix_or_name)?;
         super::verify_authorization(
@@ -287,8 +298,12 @@ impl AlertConfigsMutation {
 
         let config_json = sqlx::types::Json(&config);
 
+        let mut txn = env.pg_pool.begin().await?;
         let row = sqlx::query!(
             r#"
+            with previous as (
+                select config from alert_configs where catalog_prefix_or_name = $1
+            )
             insert into alert_configs (
                 catalog_prefix_or_name, config, detail, last_modified_by
             )
@@ -304,15 +319,28 @@ impl AlertConfigsMutation {
             -- two branches in one round trip without a separate probe query.
             returning
                 id as "id!: models::Id",
-                (xmax = 0) as "created!: bool"
+                (xmax = 0) as "created!: bool",
+                coalesce(
+                    (select config ? 'billingThresholdExceeded' from previous),
+                    false
+                ) as "had_billing_threshold!: bool"
             "#,
             catalog_prefix_or_name,
             config_json as sqlx::types::Json<&models::AlertConfig>,
             detail,
             claims.sub,
         )
-        .fetch_one(&env.pg_pool)
+        .fetch_one(&mut *txn)
         .await?;
+
+        // A write that includes or removes `billingThresholdExceeded` wakes the
+        // tenant controller, which evaluates the new config without waiting
+        // for its next check. The wake commits with the write, so neither
+        // happens without the other.
+        if config.billing_threshold_exceeded.is_some() || row.had_billing_threshold {
+            crate::server::wake_tenant_controller(&mut *txn, &catalog_prefix_or_name).await?;
+        }
+        txn.commit().await?;
 
         tracing::info!(
             catalog_prefix_or_name = %catalog_prefix_or_name,
@@ -505,10 +533,117 @@ mod test {
         migrations = "../../supabase/migrations",
         fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
     )]
+    async fn test_billing_threshold_writes(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+        sqlx::query("insert into tenants (tenant, recurring_usd_cents) values ('aliceCo/', 10000)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let woken = || {
+            sqlx::query_scalar::<_, bool>(
+                "select t.inbox is not null from tenants te join internal.tasks t on t.task_id = te.controller_task_id where te.tenant = 'aliceCo/'",
+            )
+            .fetch_one(&pool)
+        };
+        let consume_wake = || {
+            sqlx::query(
+                "update internal.tasks set inbox = null, inbox_next = null where task_id = (select controller_task_id from tenants where tenant = 'aliceCo/')",
+            )
+            .execute(&pool)
+        };
+        let persisted = || {
+            sqlx::query_scalar::<_, serde_json::Value>(
+                "select coalesce(jsonb_object_agg(catalog_prefix_or_name, config), '{}') from alert_configs",
+            )
+            .fetch_one(&pool)
+        };
+        assert!(!woken().await.unwrap());
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), true).await,
+        )
+        .await;
+        let token = server.make_access_token(
+            uuid::Uuid::from_bytes([0x11; 16]),
+            Some("alice@example.test"),
+        );
+
+        let threshold = |usd_cents: u32| {
+            serde_json::json!({
+                "billingThresholdExceeded": {"condition": {"usdCents": usd_cents}},
+            })
+        };
+        let shard_failed = serde_json::json!({"shardFailed": {"enabled": false}});
+        let mut results = Vec::new();
+        for (name, config) in [
+            ("aliceCo/nested/", threshold(10_000)),
+            ("aliceCo/in/capture-foo", threshold(10_000)),
+            ("aliceCo/", shard_failed.clone()),
+            ("aliceCo/", threshold(10_000)),
+            ("aliceCo/", threshold(5_000)),
+            (
+                "aliceCo/",
+                serde_json::json!({
+                    "billingThresholdExceeded": {"enabled": true, "condition": {"usdCents": 5_000}},
+                    "shardFailed": {"enabled": false},
+                }),
+            ),
+            (
+                "aliceCo/",
+                serde_json::json!({
+                    "billingThresholdExceeded": {"enabled": false, "condition": {"usdCents": 5_000}},
+                }),
+            ),
+            ("aliceCo/", serde_json::json!({})),
+            ("aliceCo/", shard_failed),
+        ] {
+            let response: serde_json::Value = server
+                .graphql(
+                    &serde_json::json!({
+                        "query": r#"
+                        mutation($name: String!, $config: JSON!) {
+                            updateAlertConfig(catalogPrefixOrName: $name, config: $config) {
+                                catalogPrefixOrName
+                            }
+                        }"#,
+                        "variables": {"name": name, "config": config},
+                    }),
+                    Some(&token),
+                )
+                .await;
+            let outcome = match response["errors"].as_array() {
+                Some(errors) => {
+                    assert_eq!(errors.len(), 1, "{response}");
+                    format!("error: {}", errors[0]["message"].as_str().unwrap())
+                }
+                None => {
+                    assert_eq!(
+                        response["data"]["updateAlertConfig"]["catalogPrefixOrName"],
+                        name
+                    );
+                    "ok".to_string()
+                }
+            };
+            results.push(format!(
+                "{name} {config} -> {outcome} | woken={} | persisted={}",
+                woken().await.unwrap(),
+                persisted().await.unwrap(),
+            ));
+            consume_wake().await.unwrap();
+        }
+        insta::assert_snapshot!(results.join("\n"));
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
+    )]
     async fn test_effective_alert_config_with_defaults(pool: sqlx::PgPool) {
         let _guard = test_server::init();
 
         let defaults = models::AlertConfig {
+            billing_threshold_exceeded: None,
             data_movement_stalled: None,
             shard_failed: Some(models::ShardFailedConfig {
                 enabled: Some(true),
@@ -892,6 +1027,7 @@ mod test {
         let _guard = test_server::init();
 
         let defaults = models::AlertConfig {
+            billing_threshold_exceeded: None,
             data_movement_stalled: None,
             shard_failed: Some(models::ShardFailedConfig {
                 enabled: Some(true),
@@ -938,7 +1074,7 @@ mod test {
             .await;
         insta::assert_json_snapshot!("query_effective_defaults_only", response);
 
-        // Insert a prefix override at aliceCo/.
+        // Insert a prefix override at aliceCo/, with a billing threshold.
         let _: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
@@ -946,7 +1082,10 @@ mod test {
                     mutation {
                         updateAlertConfig(
                             catalogPrefixOrName: "aliceCo/"
-                            config: { shardFailed: { condition: { failures: 5 } } }
+                            config: {
+                                shardFailed: { condition: { failures: 5 } }
+                                billingThresholdExceeded: { condition: { usdCents: 50000 } }
+                            }
                         ) { id }
                     }"#
                 }),
@@ -954,8 +1093,48 @@ mod test {
             )
             .await;
 
+        // The tenant prefix has its billing threshold.
+        let response: serde_json::Value = server
+            .graphql(
+                &serde_json::json!({
+                    "query": r#"
+                    query {
+                        effectiveAlertConfig(catalogPrefixOrName: "aliceCo/") {
+                            config
+                            provenance { path source }
+                        }
+                    }"#
+                }),
+                Some(&token),
+            )
+            .await;
+        // The nested prefix, below, covers the tenant's other fields.
+        let effective = &response["data"]["effectiveAlertConfig"];
+        let provenance = effective["provenance"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|field| {
+                field["path"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("billingThresholdExceeded")
+            })
+            .map(|field| field.to_string())
+            .collect::<Vec<_>>();
+        insta::assert_snapshot!(
+            "query_effective_tenant_prefix",
+            format!(
+                "{}\n{}",
+                effective["config"]["billingThresholdExceeded"],
+                provenance.join("\n")
+            )
+        );
+
         // The nested prefix inherits the aliceCo/ override merged over defaults,
         // with provenance attributing the overridden field to aliceCo/.
+        // It doesn't inherit the billing threshold, which applies only to the
+        // tenant prefix.
         let response: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
@@ -974,6 +1153,7 @@ mod test {
 
         // An exact catalog name (not a prefix) resolves through the exact-name
         // layer of ancestor_prefixes_and_name, inheriting the aliceCo/ override.
+        // It doesn't inherit the billing threshold.
         let response: serde_json::Value = server
             .graphql(
                 &serde_json::json!({

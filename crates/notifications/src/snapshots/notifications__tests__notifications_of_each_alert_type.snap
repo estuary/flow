@@ -15,3 +15,4 @@ free_trial_stalled: fired=false resolved=false
 missing_payment_method: fired=false resolved=true
 background_publication_failed: fired=true resolved=true
 bindings_auto_disabled: fired=true resolved=false
+billing_threshold_exceeded: fired=true resolved=false

@@ -282,7 +282,10 @@ fn observe_alerts(
                 Some(alert) => {
                     let arguments = models::status::alerts::to_arguments(alert);
                     match alert.state {
-                        AlertState::Firing => Observation::Firing { arguments },
+                        AlertState::Firing => Observation::Firing {
+                            arguments,
+                            period_start: None,
+                        },
                         AlertState::Resolved => Observation::Resolved {
                             arguments: Some(arguments),
                         },

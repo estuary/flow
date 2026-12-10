@@ -1,0 +1,13 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/alert_configs.rs
+expression: "results.join(\"\\n\")"
+---
+aliceCo/nested/ {"billingThresholdExceeded":{"condition":{"usdCents":10000}}} -> error: billingThresholdExceeded can only be configured on the tenant prefix 'aliceCo/' | woken=false | persisted={}
+aliceCo/in/capture-foo {"billingThresholdExceeded":{"condition":{"usdCents":10000}}} -> error: billingThresholdExceeded can only be configured on the tenant prefix 'aliceCo/' | woken=false | persisted={}
+aliceCo/ {"shardFailed":{"enabled":false}} -> ok | woken=false | persisted={"aliceCo/":{"shardFailed":{"enabled":false}}}
+aliceCo/ {"billingThresholdExceeded":{"condition":{"usdCents":10000}}} -> ok | woken=true | persisted={"aliceCo/":{"billingThresholdExceeded":{"condition":{"usdCents":10000}}}}
+aliceCo/ {"billingThresholdExceeded":{"condition":{"usdCents":5000}}} -> ok | woken=true | persisted={"aliceCo/":{"billingThresholdExceeded":{"condition":{"usdCents":5000}}}}
+aliceCo/ {"billingThresholdExceeded":{"condition":{"usdCents":5000},"enabled":true},"shardFailed":{"enabled":false}} -> ok | woken=true | persisted={"aliceCo/":{"billingThresholdExceeded":{"condition":{"usdCents":5000},"enabled":true},"shardFailed":{"enabled":false}}}
+aliceCo/ {"billingThresholdExceeded":{"condition":{"usdCents":5000},"enabled":false}} -> ok | woken=true | persisted={"aliceCo/":{"billingThresholdExceeded":{"condition":{"usdCents":5000},"enabled":false}}}
+aliceCo/ {} -> ok | woken=true | persisted={"aliceCo/":{}}
+aliceCo/ {"shardFailed":{"enabled":false}} -> ok | woken=false | persisted={"aliceCo/":{"shardFailed":{"enabled":false}}}
