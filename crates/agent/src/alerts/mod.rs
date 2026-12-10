@@ -20,6 +20,7 @@
 //! This module contains two submodules:
 //! - evaluator: code for comparing current alert conditions from both of the
 //!   above sources against open alerts, to determine which to fire or resolve.
+//!   Open alerts without an observation are left alone.
 //! - notifier: The automation task for sending alert notifications.
 //!
 //! These modules both link to `control_plane_api::alerts`, which has low-level
@@ -52,4 +53,4 @@ mod notifier;
 
 pub use self::notifier::{AlertNotifications, EmailSender, NotifierState, Sender};
 
-pub use evaluator::{AlertViewRow, evaluate_alert_actions};
+pub use evaluator::{Observation, evaluate_alert_actions};
