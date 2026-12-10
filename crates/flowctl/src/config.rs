@@ -44,16 +44,6 @@ pub struct Config {
     // Legacy API stanza, which is being phased out.
     #[serde(default, skip_serializing)]
     api: Option<DeprecatedAPISection>,
-
-    // Endpoints of the environment, which take precedence over the profile's
-    // and are never written to it. The control plane passes them to each
-    // sandbox command, whose workspace profile then holds only state.
-    #[serde(skip)]
-    env_agent_url: Option<url::Url>,
-    #[serde(skip)]
-    env_dashboard_url: Option<url::Url>,
-    #[serde(skip)]
-    env_config_encryption_url: Option<url::Url>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -73,14 +63,12 @@ impl Config {
     }
 
     pub fn get_agent_url(&self) -> &url::Url {
-        (self.env_agent_url.as_ref())
-            .or(self.agent_url.as_ref())
-            .unwrap_or(&DEFAULT_AGENT_URL)
+        self.agent_url.as_ref().unwrap_or(&DEFAULT_AGENT_URL)
     }
 
     pub fn get_dashboard_url(&self) -> &url::Url {
-        (self.env_dashboard_url.as_ref())
-            .or(self.dashboard_url.as_ref())
+        self.dashboard_url
+            .as_ref()
             .unwrap_or(&DEFAULT_DASHBOARD_URL)
     }
 
@@ -95,14 +83,13 @@ impl Config {
     }
 
     pub fn get_config_encryption_url(&self) -> &url::Url {
-        (self.env_config_encryption_url.as_ref())
-            .or(self.config_encryption_url.as_ref())
+        self.config_encryption_url
+            .as_ref()
             .unwrap_or(&DEFAULT_CONFIG_ENCRYPTION_URL)
     }
 
-    /// Loads the config corresponding to the given named `profile`, with the
-    /// endpoints of FLOW_AGENT_URL, FLOW_DASHBOARD_URL, and
-    /// FLOW_CONFIG_ENCRYPTION_URL in place of its own. This loads from:
+    /// Loads the config corresponding to the given named `profile`.
+    /// This loads from:
     /// - $HOME/.config/flowctl/${profile}.json on linux
     /// - $HOME/Library/Application Support/flowctl/${profile}.json on macos
     pub fn load(profile: &str) -> anyhow::Result<Config> {
@@ -142,10 +129,6 @@ impl Config {
             config.user_access_token = Some(access_token);
             config.user_refresh_token = refresh_token;
         }
-
-        config.env_agent_url = env_url(FLOW_AGENT_URL)?;
-        config.env_dashboard_url = env_url(FLOW_DASHBOARD_URL)?;
-        config.env_config_encryption_url = env_url(FLOW_CONFIG_ENCRYPTION_URL)?;
 
         Ok(config)
     }
@@ -245,20 +228,6 @@ impl Config {
         Ok(path)
     }
 }
-
-/// Parse URL environment variable `name`, if it's set.
-fn env_url(name: &str) -> anyhow::Result<Option<url::Url>> {
-    let Ok(value) = std::env::var(name) else {
-        return Ok(None);
-    };
-    let url = url::Url::parse(&value).with_context(|| format!("{name} is not a URL"))?;
-    Ok(Some(url))
-}
-
-// Environment variables naming endpoints, in place of the profile's.
-const FLOW_AGENT_URL: &str = "FLOW_AGENT_URL";
-const FLOW_DASHBOARD_URL: &str = "FLOW_DASHBOARD_URL";
-const FLOW_CONFIG_ENCRYPTION_URL: &str = "FLOW_CONFIG_ENCRYPTION_URL";
 
 // Environment variable inspected for an auth credential: either a JWT access
 // token, or a base64-encoded refresh token JSON.
