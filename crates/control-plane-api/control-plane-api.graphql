@@ -2155,6 +2155,30 @@ type MutationRoot {
 	"""
 	revokeRefreshToken(id: Id!): Boolean!
 	"""
+	Mint an access token which acts for the authenticated user with
+	narrowed authority. Its capability bits are those of the user's grants
+	which `capabilityBundles` also contain, at only those prefixes under
+	`prefixes`.
+	
+	The token cannot be refreshed, and cannot mint other tokens. Only an
+	unrestricted user session may mint one: a restricted token or a service
+	account may not.
+	"""
+	createRestrictedToken(
+		"""
+		Capability bundles of the token's capability mask; at least one
+		"""
+		capabilityBundles: [CapabilityBundle!]!,
+		"""
+		Catalog prefixes of the token's prefix mask; at least one
+		"""
+		prefixes: [String!]!,
+		"""
+		ISO 8601 duration of token validity (e.g. PT30M); must be greater than zero and at most one hour
+		"""
+		validFor: String! = "PT1H"
+	): RestrictedToken!
+	"""
 	Create a service account homed at the specified catalog name, seeded
 	with the given user_grants.
 	
@@ -2992,6 +3016,22 @@ type RepublishRequested {
 	and complete.
 	"""
 	lastBuildId: Id!
+}
+
+type RestrictedToken {
+	"""
+	Bearer access token carrying the requested masks.
+	"""
+	accessToken: Sensitive!
+	"""
+	Capability bundles of the token's capability mask, each named once.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
+	"""
+	Catalog prefixes of the token's prefix mask.
+	"""
+	prefixes: [String!]!
+	expiresAt: DateTime!
 }
 
 """
