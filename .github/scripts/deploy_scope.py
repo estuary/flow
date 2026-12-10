@@ -44,8 +44,10 @@ from dataclasses import dataclass, field
 # ops-catalog bundles are include_str!'d by control-plane-api, which links
 # into the agent binary.
 #
-# flowctl: the released CLI binary, built by flowctl-release.yaml with plain
-# cargo (no mise, no Go, no Dockerfile). It include_str!'s the ops-task
+# flowctl: the released CLI, which task ci:flowctl-release builds and packages
+# with flow-connector-init and sops. go.mod / go.sum pin sops, and mise.toml
+# pins its Go toolchain. connector-init is in flowctl's own closure. flowctl
+# include_str!'s the ops-task
 # bundle, which is deliberately absent from the agent target: the Rust
 # flowctl binary is not in the agent image. It also compiles its GraphQL
 # queries against control-plane-api's checked-in SDL, and embeds it, though
@@ -79,11 +81,16 @@ TARGETS = {
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
+            "mise.toml",
             ".cargo/config.toml",
+            "go.mod",
+            "go.sum",
         },
         "input_prefixes": (
             ".github/workflows/flowctl-release.yaml",
-            ".sqlx/",  # offline query metadata; the release builds with SQLX_OFFLINE=1
+            "mise/tasks/ci/flowctl-release",
+            "mise/tasks/build/lib.sh",  # package_flowctl_release
+            ".sqlx/",  # offline query metadata; the release builds with SQLX_OFFLINE=true
             "ops-catalog/ops-task-template.bundle.json",
             "crates/control-plane-api/control-plane-api.graphql",
         ),

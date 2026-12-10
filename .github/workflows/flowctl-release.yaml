@@ -5,8 +5,8 @@ on:
   release:
     types: [published]
 
-# `actions/upload-release-asset` writes the built binaries back to the release,
-# which needs contents:write. Everything else the org-wide write-all default
+# `gh release upload` writes the built assets back to the release, which
+# needs contents:write. Everything else the org-wide write-all default
 # would grant is dropped.
 permissions:
   contents: write
@@ -14,41 +14,34 @@ permissions:
 jobs:
   release_binaries:
     name: Release binaries
-    runs-on: ${{ matrix.config.os }} # we run a build per os
+    runs-on: ${{ matrix.os }}
     env:
-      ASSET_NAME: ${{ matrix.config.assetName }}
-      # build.rs reads this env variable and uses to set the value that's printed by flowctl --version
       FLOW_VERSION: ${{ github.event.release.tag_name }}
-      SQLX_OFFLINE: "1"
     strategy:
       fail-fast: false
       matrix:
-        config:
-          # Use the oldest ubuntu version because it'll have an old glibc. Programs built against
-          # an old glibc can link to a newer version, but not the other way around.
-          - os: ubuntu-22.04
-            assetName: flowctl-x86_64-linux
-          # On mac, it's the opposite. Programs built on the latest macos can run on older versions,
-          # but not the other way around.
-          - os: macos-latest
-            assetName: flowctl-multiarch-macos
+        # Use the oldest ubuntu version because it'll have an old glibc. Programs built against
+        # an old glibc can link to a newer version, but not the other way around.
+        # On mac, it's the opposite. Programs built on the latest macos can run on older versions,
+        # but not the other way around.
+        os: [ubuntu-22.04, macos-latest]
     steps:
       - name: Checkout code
         uses: actions/checkout@v2
       - uses: dtolnay/rust-toolchain@stable
+      # mise sources mise/tasks/local/stack-env for every command, and it locks
+      # with flock, which macOS lacks.
+      - name: Install flock
+        if: runner.os == 'macOS'
+        run: brew install flock
+      - name: Install build tools
+        uses: jdx/mise-action@9dc7d5dd454262207dea3ab5a06a3df6afc8ff26 # v3.4.1
+        with:
+          # Of mise's tools, a release needs only Go, which builds sops.
+          install_args: go
 
-      # Linux build steps:
-      - name: Build Linux
-        if: matrix.config.os == 'ubuntu-22.04'
-        env:
-          CC: clang
-          CXX: clang++
-        run: |-
-          cargo build -p flowctl --release && mv target/release/flowctl ${ASSET_NAME}
-
-      # Mac build steps:
       - name: Setup mac signing certificate
-        if: matrix.config.os == 'macos-latest'
+        if: runner.os == 'macOS'
         env:
           MAC_SIGNING_CERTIFICATE_BASE64: ${{ secrets.MAC_SIGNING_CERTIFICATE_BASE64 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
@@ -76,32 +69,12 @@ jobs:
           # https://localazy.com/blog/how-to-automatically-sign-macos-apps-using-github-actions
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
-      # This one mac build runs on both intel and macs
-      - name: Build Mac
-        if: matrix.config.os == 'macos-latest'
+      - name: Build release assets
         env:
           MAC_CERTIFICATE_IDENTITY: ${{ secrets.MAC_CERTIFICATE_IDENTITY }}
-        # The toolchain action always gives you the default target, but we always need both
-        # the x86_64 and aarch64 targets. I couldn't find anything in github's docs that actually
-        # says that macos runners are on intel cpus, so we just always add both targets since it's a
-        # fast no-op if it's already installed.
-        # Also note that the Apple docs say that it doesn't matter which architecture we build on,
-        # as we can cross compile either direction.
-        run: |
-          rustup target add aarch64-apple-darwin
-          rustup target add x86_64-apple-darwin
-          cargo build -p flowctl --release --target x86_64-apple-darwin
-          cargo build -p flowctl --release --target aarch64-apple-darwin
-          lipo -create -output ${ASSET_NAME} target/x86_64-apple-darwin/release/flowctl target/aarch64-apple-darwin/release/flowctl
-          /usr/bin/codesign --force -s "$MAC_CERTIFICATE_IDENTITY" "$ASSET_NAME" -v
-
-      # This step applies to all platforms
-      - name: Upload release asset
-        uses: actions/upload-release-asset@v1
+        run: mise run ci:flowctl-release
+      - name: Upload release assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_name: ${{ matrix.config.assetName }}
-          asset_path: ./${{ matrix.config.assetName }}
-          asset_content_type: application/octet-stream
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "${TAG}" ~/flowctl-release/*
