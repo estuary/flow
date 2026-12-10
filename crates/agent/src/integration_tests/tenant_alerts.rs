@@ -204,7 +204,16 @@ async fn test_claimed_notification_after_silent_close() {
     assert_eq!(state, (true, false));
 }
 
+/// Wakes and runs the tenant controller. Each test step changes state that a
+/// wake message, or the tenant's next daily check, would have it evaluate.
 async fn run_tenant_controller(task_id: models::Id, harness: &mut TestHarness) {
+    sqlx::query(
+        "select internal.wake_tenant_controller(tenant) from tenants where controller_task_id = $1",
+    )
+    .bind(task_id)
+    .execute(&harness.pool)
+    .await
+    .expect("failed to wake the tenant controller");
     harness.set_min_task_wake_at(task_id).await;
     assert_eq!(
         Some(task_id),

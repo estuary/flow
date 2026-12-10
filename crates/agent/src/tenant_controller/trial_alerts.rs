@@ -1,5 +1,5 @@
 use super::alerts;
-use super::{Outcome, TaskStatus, Tenant, free_trial, retry_backoff};
+use super::{CheckStatus, Outcome, Tenant, free_trial};
 use crate::alerts::Observation;
 use control_plane_api::billing;
 use models::status::AlertType;
@@ -19,27 +19,19 @@ const TRIAL_STALLED_DAYS: i64 = 5;
 /// `customer` is the tenant's Stripe customer as retrieved by this poll. Without
 /// a billing provider, alerts that need payment-method state are left unchanged.
 pub async fn evaluate(
-    status: &mut TaskStatus,
+    status: &mut CheckStatus,
     pool: &sqlx::PgPool,
     tenant: &Tenant,
     customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Outcome> {
     match do_evaluate(pool, tenant, customer, now).await {
-        Ok(()) => {
-            *status = TaskStatus::default();
-            Ok(match next_evaluation(tenant, now) {
-                Some(at) => Outcome::Sleep((at - now).to_std().unwrap_or_default()),
-                None => Outcome::Idle,
-            })
-        }
+        Ok(()) => Ok(status.succeeded(next_evaluation(tenant, now), now)),
         Err(err) => {
-            status.failures += 1;
-            let backoff = retry_backoff(status.failures);
-            status.last_error = Some(format!("{err:#}"));
+            let backoff = status.task_status.failed(&err, now);
             tracing::warn!(
                 tenant = %tenant.tenant,
-                failures = status.failures,
+                failures = status.task_status.failures,
                 ?backoff,
                 "tenant alert evaluation failed: {err:#}",
             );
@@ -149,7 +141,8 @@ fn observe(
 
 /// When the tenant's alerts are next evaluated: at the next boundary of its
 /// trial, or at its daily check time, since its payment method may be added or
-/// removed at any time. A tenant that needs no payment method has no alerts.
+/// removed at any time. A tenant that needs no payment method has none of these
+/// alerts.
 fn next_evaluation(
     tenant: &Tenant,
     now: chrono::DateTime<chrono::Utc>,
@@ -360,7 +353,7 @@ mod tests {
 
         let self_serve = tenant(PlanKind::SelfServe, None);
         let contract = tenant(PlanKind::Contract, None);
-        let mut status = TaskStatus::default();
+        let mut status = CheckStatus::default();
         let now = at(1, 2, (0, 0, 0));
         let mut results = Vec::new();
         for (case, tenant, customer) in [

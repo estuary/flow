@@ -1,4 +1,4 @@
-use super::{Outcome, PlanKind, TaskStatus, Tenant, retry_backoff};
+use super::{CheckStatus, Outcome, PlanKind, Tenant};
 use anyhow::Context;
 use chrono::Datelike as _;
 
@@ -12,15 +12,6 @@ const MAX_MONTHLY_BYTES: u64 = 10_000_000_000;
 const DAILY_LOOKBACK_DAYS: i64 = 7;
 
 const SECONDS_PER_DAY: i64 = 86_400;
-
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
-pub struct FreeTrialStatus {
-    /// When the tenant's next daily check is due.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_check: Option<chrono::DateTime<chrono::Utc>>,
-    #[serde(default)]
-    pub task_status: TaskStatus,
-}
 
 /// Usage of a tenant over the windows to which free tier limits apply.
 #[derive(Debug)]
@@ -45,7 +36,7 @@ impl Usage {
 /// tier, checking once a day at a time of day fixed for the tenant. A started
 /// trial is recorded in `tenant`.
 pub async fn check(
-    status: &mut FreeTrialStatus,
+    status: &mut CheckStatus,
     pool: &sqlx::PgPool,
     tenant: &mut Tenant,
     client: &catalog_stats::Client,
@@ -55,15 +46,8 @@ pub async fn check(
         return Ok(Outcome::Idle);
     }
 
-    if let Some(next_retry) = status.task_status.next_retry.filter(|at| *at > now) {
-        return Ok(Outcome::Sleep(
-            (next_retry - now).to_std().unwrap_or_default(),
-        ));
-    }
-    if let Some(next_check) = status.next_check.filter(|at| *at > now) {
-        return Ok(Outcome::Sleep(
-            (next_check - now).to_std().unwrap_or_default(),
-        ));
+    if let Some(wait) = status.wait(now) {
+        return Ok(Outcome::Sleep(wait));
     }
 
     // Other plans keep their daily check without reading usage, so a tenant
@@ -79,18 +63,10 @@ pub async fn check(
             if started {
                 tenant.trial_start = Some(now.date_naive());
             }
-            let next_check = next_check_after(&tenant.tenant, now);
-            status.next_check = Some(next_check);
-            status.task_status = TaskStatus::default();
-            Ok(Outcome::Sleep(
-                (next_check - now).to_std().unwrap_or_default(),
-            ))
+            Ok(status.succeeded(Some(next_check_after(&tenant.tenant, now)), now))
         }
         Err(err) => {
-            status.task_status.failures += 1;
-            let backoff = retry_backoff(status.task_status.failures);
-            status.task_status.next_retry = Some(now + chrono::Duration::from_std(backoff)?);
-            status.task_status.last_error = Some(format!("{err:#}"));
+            let backoff = status.task_status.failed(&err, now);
             tracing::warn!(
                 tenant = %tenant.tenant,
                 failures = status.task_status.failures,
@@ -214,7 +190,7 @@ pub(super) fn next_check_after(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use chrono::TimeZone as _;
     use std::sync::Arc;
@@ -249,7 +225,7 @@ mod tests {
     }
 
     /// Bytes read and written count together, so `bytes` is split between them.
-    fn stats(
+    pub(in crate::tenant_controller) fn stats(
         name: &str,
         ts: chrono::DateTime<chrono::Utc>,
         usage_seconds: u64,
@@ -350,7 +326,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            let mut status = FreeTrialStatus::default();
+            let mut status = CheckStatus::default();
             check(&mut status, &pool, &mut row, &client, now)
                 .await
                 .unwrap();

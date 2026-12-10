@@ -16,7 +16,9 @@ expression: results
         "acmeCo/alerts/missing_payment_method"
       ]
     ],
-    "status": {},
+    "status": {
+      "next_check": "2026-01-02T18:59:26Z"
+    },
     "waitSeconds": 68366
   },
   {
@@ -28,7 +30,9 @@ expression: results
         "acmeCo/alerts/missing_payment_method"
       ]
     ],
-    "status": {},
+    "status": {
+      "next_check": "2026-01-02T18:59:26Z"
+    },
     "waitSeconds": 68366
   },
   {
@@ -44,7 +48,9 @@ expression: results
         "acmeCo/alerts/missing_payment_method"
       ]
     ],
-    "status": {},
+    "status": {
+      "next_check": "2026-01-02T18:59:26Z"
+    },
     "waitSeconds": 68366
   },
   {
@@ -61,8 +67,12 @@ expression: results
       ]
     ],
     "status": {
-      "failures": 1,
-      "last_error": "Stripe is unavailable"
+      "next_check": "2026-01-02T18:59:26Z",
+      "task_status": {
+        "failures": 1,
+        "last_error": "Stripe is unavailable",
+        "next_retry": "2026-01-02T00:01:00Z"
+      }
     },
     "waitSeconds": 60
   },
@@ -79,7 +89,9 @@ expression: results
         "acmeCo/alerts/missing_payment_method"
       ]
     ],
-    "status": {},
+    "status": {
+      "next_check": "2026-01-02T18:59:26Z"
+    },
     "waitSeconds": 68366
   },
   {
