@@ -46,6 +46,7 @@ mod prefixes;
 mod publication_history;
 mod publications;
 mod refresh_tokens;
+mod restricted_tokens;
 mod scalars;
 mod secrets;
 mod service_accounts;
@@ -125,6 +126,7 @@ pub struct MutationRoot(
     invite_links::InviteLinksMutation,
     data_planes::DataPlanesMutation,
     refresh_tokens::RefreshTokensMutation,
+    restricted_tokens::RestrictedTokensMutation,
     service_accounts::ServiceAccountsMutation,
     secrets::SecretsMutation,
     drafts::DraftsMutation,
