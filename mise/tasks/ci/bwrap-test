@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#MISE description="Run a connector under flowctl's bubblewrap runtime"
+
+set -euo pipefail
+
+# CI installs bubblewrap and permits unprivileged user namespaces. A
+# developer's machine may not, and is then skipped.
+if [[ -z "${CI:-}" ]] && ! command -v bwrap >/dev/null; then
+    echo "bwrap is not on the PATH; skipping"
+    exit 0
+fi
+
+cargo build --quiet --locked -p flowctl
+
+WORK=$(mktemp -d)
+trap 'rm -rf "${WORK}"' EXIT
+cat >"${WORK}/flow.yaml" <<'YAML'
+captures:
+  acmeCo/hello/source-hello-world:
+    endpoint:
+      connector:
+        image: ghcr.io/estuary/source-hello-world:dev
+        config:
+          rate: 10
+    bindings: []
+YAML
+
+spec=$(DOCKER_CLI=bwrap XDG_CACHE_HOME="${WORK}/cache" \
+    "${CARGO_TARGET_DIR:-target}/debug/flowctl" raw spec --source "${WORK}/flow.yaml")
+grep -q configSchema <<<"${spec}"
+echo "bubblewrap ran ghcr.io/estuary/source-hello-world:dev"

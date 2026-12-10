@@ -409,7 +409,7 @@ fn unique_container_name() -> String {
     format!("fc_{:016x}", rand::random::<u64>())
 }
 
-fn docker_cli() -> String {
+pub(crate) fn docker_cli() -> String {
     std::env::var("DOCKER_CLI")
         .ok()
         .unwrap_or_else(|| "docker".to_string())

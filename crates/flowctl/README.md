@@ -22,6 +22,16 @@ mv ~/Downloads/flowctl-multiarch-macos /usr/local/bin/flowctl
 
 Verify that it's working by running `flowctl --version`.
 
+**Running connectors locally**
+
+Commands such as `flowctl preview`, `raw spec`, and `raw discover` run
+connector images on your machine using Docker. Sandboxes without Docker, such
+as an agent's on Linux, can set `DOCKER_CLI=bwrap` to run them under
+[bubblewrap](https://github.com/containers/bubblewrap) instead, which you can
+install with `apt-get install bubblewrap`. Connectors then share the host's
+network, `/proc`, and `/dev`, and aren't isolated from the host. `--network`
+is ignored.
+
 ### Use the `flowctl` CLI:
 
 **Authentication to Estuary**
