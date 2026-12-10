@@ -1,8 +1,9 @@
 use super::alerts;
 use super::{Outcome, TaskStatus, Tenant, free_trial, retry_backoff};
 use crate::alerts::Observation;
-use control_plane_api::{alerts::ArgsObject, billing};
+use control_plane_api::billing;
 use models::status::AlertType;
+use models::status::alerts::{PlanState, TrialAlertArguments, to_arguments};
 use std::collections::BTreeMap;
 
 /// `free_trial_ending` fires this many days before the trial ends.
@@ -111,21 +112,18 @@ fn observe(
         }
     };
     let plan_state = match trial_end {
-        None => "free_tier",
-        Some(end) if now < midnight(end) => "free_trial",
-        Some(_) => "paid",
+        None => PlanState::FreeTier,
+        Some(end) if now < midnight(end) => PlanState::FreeTrial,
+        Some(_) => PlanState::Paid,
     };
 
-    let arguments: ArgsObject = [
-        ("tenant", serde_json::json!(tenant)),
-        ("trial_start", serde_json::json!(trial_start)),
-        ("trial_end", serde_json::json!(trial_end)),
-        ("has_credit_card", serde_json::json!(has_payment_info)),
-        ("plan_state", serde_json::json!(plan_state)),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_string(), value))
-    .collect();
+    let arguments = to_arguments(&TrialAlertArguments {
+        tenant: tenant.to_string(),
+        trial_start,
+        trial_end,
+        has_credit_card: has_payment_info,
+        plan_state,
+    });
 
     let observation = |firing, resolved_arguments| match firing {
         true => Observation::Firing {

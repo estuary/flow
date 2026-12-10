@@ -15,6 +15,7 @@ use models::{
     MaterializationEndpoint, ModelDef, SourceType,
     status::{
         AlertType, Alerts,
+        alerts::BindingsAutoDisabledArguments,
         connector::ConfigUpdate,
         materialization::{AutoDisabledBinding, MaterializationStatus, SourceCaptureStatus},
         publications::PublicationStatus,
@@ -22,10 +23,6 @@ use models::{
 };
 use std::collections::BTreeSet;
 use tables::{LiveRow, utils::pointer_for_schema};
-
-/// Key of the alert `extra` field which holds the auto-disabled bindings,
-/// read by the notification template as `arguments.bindings`.
-const EXTRA_BINDINGS: &str = "bindings";
 
 pub async fn update<C: ControlPlane>(
     status: &mut MaterializationStatus,
@@ -250,12 +247,12 @@ pub fn update_auto_disabled_bindings(
         new_bindings.len() as u32,
         models::CatalogType::Materialization,
     );
-    let bindings = serde_json::to_value(&new_bindings).expect("auto-disabled bindings serialize");
     alert_events
         .get_mut(&AlertType::BindingsAutoDisabled)
         .expect("alert is firing")
-        .extra
-        .insert(EXTRA_BINDINGS.to_string(), bindings);
+        .set_extra(&BindingsAutoDisabledArguments {
+            bindings: new_bindings,
+        });
 }
 
 async fn source_capture_update<C: ControlPlane>(
@@ -588,16 +585,16 @@ mod test {
         assert_eq!(status.auto_disabled_bindings[0].detail, "publication 3");
         let event = &events[&AlertType::BindingsAutoDisabled];
         assert_eq!(event.count, 4);
-        let bindings = event.extra[EXTRA_BINDINGS].as_array().unwrap();
+        let BindingsAutoDisabledArguments { bindings } = event.extra_as().unwrap();
         assert_eq!(
             bindings
                 .iter()
-                .map(|b| b["resource_path"][0].as_str().unwrap())
+                .map(|b| b.resource_path[0].as_str())
                 .collect::<Vec<_>>(),
             ["b", "a", "c", "d"]
         );
-        assert_eq!(bindings[0]["detail"], "publication 2");
-        assert_eq!(bindings[1]["detail"], "publication 3");
+        assert_eq!(bindings[0].detail, "publication 2");
+        assert_eq!(bindings[1].detail, "publication 3");
 
         events.clear();
         update_auto_disabled_bindings(&mut status, &Inbox::new(), &model, now, &mut events);

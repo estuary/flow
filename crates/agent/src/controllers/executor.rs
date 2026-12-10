@@ -213,7 +213,7 @@ impl<C: ControlPlane + Send + Sync + 'static> Executor for LiveSpecControllerExe
                         catalog_name: controller_state.catalog_name.to_string(),
                         alert_type,
                         fired_at: occurrence.first_ts,
-                        base_arguments: serde_json::from_value(serde_json::to_value(occurrence)?)?,
+                        base_arguments: models::status::alerts::to_arguments(&occurrence),
                     }));
                 }
             }
@@ -280,11 +280,7 @@ fn observe_alerts(
             let observation = match status {
                 None => Observation::Resolved { arguments: None },
                 Some(alert) => {
-                    // Convert the controller's alert status into alert arguments, by detouring through a sj::Value.
-                    let arguments = serde_json::from_value(
-                        serde_json::to_value(alert).expect("alert status serializes"),
-                    )
-                    .expect("alert status serializes as an object");
+                    let arguments = models::status::alerts::to_arguments(alert);
                     match alert.state {
                         AlertState::Firing => Observation::Firing { arguments },
                         AlertState::Resolved => Observation::Resolved {

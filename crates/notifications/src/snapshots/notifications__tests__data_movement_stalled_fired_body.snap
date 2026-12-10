@@ -41,7 +41,7 @@ expression: email.body
         <div class="divider"></div>
         <div class="email-content">
             <p class="body-text">
-                You are receiving this alert because your task, materialization <span class="identifier">acmeCo/test/materialization</span> hasn't seen new data in 04:00:00. You can locate your task <a href="http://dashboard.estuary.test/materializations/details/overview?catalogName=acmeCo/test/materialization" target="_blank" rel="noopener">here</a> to make changes or update its alerting settings.
+                You are receiving this alert because your task, materialization <span class="identifier">acmeCo/test/materialization</span> hasn't seen new data in 4h. You can locate your task <a href="http://dashboard.estuary.test/materializations/details/overview?catalogName=acmeCo/test/materialization" target="_blank" rel="noopener">here</a> to make changes or update its alerting settings.
             </p>            <div class="signature">
                 Thanks,<br>
                 Estuary Team
