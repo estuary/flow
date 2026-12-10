@@ -179,7 +179,9 @@ a defined file layout of resources handed to the connector for its use.
 | `protocol::Protocol`            | Per-protocol endpoint extraction, over `proto_flow::connector::Protocol`  |
 | `connector_init::serve`         | The connector's side of the contract, for image and local connectors      |
 | `protocol::StartContext`        | Plain data a start needs: plane, network, logging, task, process, secrets, VMM |
-| `image::connect`                | Ordinary image start: pull, inspect, admit, and run its container         |
+| `image::connect`                | Ordinary image start, through `container::connect`                        |
+| `container::connect`            | Ordinary image start through Docker: pull, inspect, admit, and run        |
+| `policy::admit`                 | Image admission by its declarations, shared by Docker and VMM starts      |
 | `Vmm`, `Vmm::from_env` | VMM capability and configuration from `CONNECTOR_VMM_*` |
 | `vmm::vmm_for` | Admission decision for requested execution |
 | `vmm::plan::plan` | Pure plan of a VMM launch |
@@ -212,7 +214,7 @@ src/
 ├── vmm/launch.rs # Claimed launch and credential lifecycle
 ├── vmm/record.rs # Durable ownership and locks
 ├── vmm/release.rs# Resource release, and one recovery pass
-├── container.rs  # Docker/Podman pull, inspect/run capabilities, dial
+├── container.rs  # Docker/Podman pull, inspect/run capabilities, dial, ordinary start
 └── test_util.rs  # `test_util` feature: request shapes shared by unit tests and e2e.rs
 tests/
 └── e2e.rs        # served streams: loopback gRPC, EndpointRouter, in-process

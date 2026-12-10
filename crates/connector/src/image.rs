@@ -1,11 +1,11 @@
 //! Estuary image connector integration.
 //!
-//! `container` owns Docker and Podman mechanics. This module maps their shared
-//! inspection model into declarations and connects ordinary image endpoints.
+//! This module maps the inspection of an image into its declarations, and
+//! connects an ordinary image endpoint through Docker (`container`).
 
 use anyhow::Context;
 use proto_flow::flow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Required image label selecting the connector protocol spoken at runtime.
 const RUNTIME_PROTO_LABEL: &str = "FLOW_RUNTIME_PROTOCOL";
@@ -95,7 +95,8 @@ impl Declarations {
     }
 }
 
-/// Connect an ordinary image endpoint after its reference-only policy has been checked.
+/// Connect an ordinary image endpoint, after its reference-only policy has
+/// been checked.
 pub(super) async fn connect<P: crate::protocol::Protocol>(
     ctx: &crate::protocol::StartContext,
     image: String,
@@ -106,107 +107,17 @@ pub(super) async fn connect<P: crate::protocol::Protocol>(
     network_ports: Vec<u32>,
     requests: tokio_stream::wrappers::ReceiverStream<crate::proto::Request>,
 ) -> anyhow::Result<crate::Transport> {
-    let inspected = crate::container::pull_and_inspect(&image, &ctx.log_sink).await?;
-    let Declarations {
-        declared_usage_rate,
-        advertised_ports,
-        runtime_protocol,
-        secrets: declared_secrets,
-    } = Declarations::parse(&inspected.inspection)?;
-
-    if !matches!(
-        (runtime_protocol, P::TASK_TYPE),
-        (crate::RuntimeProtocol::Capture, ops::TaskType::Capture)
-            | (crate::RuntimeProtocol::Derive, ops::TaskType::Derivation)
-            | (
-                crate::RuntimeProtocol::Materialize,
-                ops::TaskType::Materialization
-            )
-    ) {
-        anyhow::bail!(
-            "connector protocol {runtime_protocol:?} does not match requested type {:?}",
-            P::TASK_TYPE,
-        );
-    }
-
-    crate::policy::check_secrets(
-        &ctx.task_name,
-        secrets
-            .iter()
-            .map(|(name, pointer)| (name.as_str(), pointer.as_str())),
-        crate::policy::SecretIdentity::Image {
-            image: &image,
-            repository: policy.repository(),
-            declared: &declared_secrets,
-        },
-    )?;
-    let usage_rate = policy.usage_rate(runtime_protocol, declared_usage_rate)?;
-
-    let labels = BTreeMap::from([
-        ("image".to_string(), image.clone()),
-        ("task-name".to_string(), ctx.task_name.clone()),
-        (
-            "task-type".to_string(),
-            P::TASK_TYPE.as_str_name().to_string(),
-        ),
-    ]);
-
-    let running = crate::container::run(
-        inspected,
-        crate::container::RunParams {
-            env,
-            host_gateway_names: host_gateway_names(ctx.plane, ctx.task_update.as_ref()),
-            labels,
-            mount: mount.to_owned(),
-            network: ctx.container_network.clone(),
-            publish_ports: matches!(ctx.plane, crate::Plane::Local),
-            network_ports,
-            volume: ctx.start.volume.clone(),
-        },
+    crate::container::connect::<P>(
+        ctx,
+        image,
+        policy,
+        env,
+        mount,
+        secrets,
+        network_ports,
+        requests,
     )
-    .await?;
-
-    let container = crate::Container {
-        ip_addr: running.ip_addr.to_string(),
-        advertised_ports,
-        mapped_host_ports: running.mapped_host_ports,
-        usage_rate: usage_rate.value,
-    };
-    ctx.log_sink
-        .send(crate::build_log(
-            ops::LogLevel::Info,
-            "started connector container",
-            [
-                ("image", crate::json_field(&image)),
-                ("container", crate::json_field(&container)),
-            ],
-        ))
-        .await;
-
-    Ok(crate::Transport {
-        response_rx: open_connector(running.channel, requests).await?,
-        container: Some(container),
-        process: Some(running.process),
-        vmm: None,
-        stderr_overflow: running.stderr_overflow,
-    })
-}
-
-/// Open the `connector.Connector` stream of a running `flow-connector-init`,
-/// whether dialed in a container or through a VMM's socket.
-pub(crate) async fn open_connector(
-    channel: tonic::transport::Channel,
-    requests: tokio_stream::wrappers::ReceiverStream<crate::proto::Request>,
-) -> anyhow::Result<futures::stream::BoxStream<'static, tonic::Result<crate::proto::Response>>> {
-    let response_rx = proto_grpc::connector::connector_client::ConnectorClient::new(channel)
-        .max_decoding_message_size(proto_grpc::MAX_MESSAGE_SIZE)
-        .max_encoding_message_size(usize::MAX)
-        .connector(proto_grpc::chunk::split_requests(requests))
-        .await
-        .map_err(crate::status_to_anyhow)?
-        .into_inner();
-
-    Ok(proto_grpc::chunk::join(response_rx))
+    .await
 }
 
 /// Parse the secrets declaration of an image: a JSON object of secret catalog
@@ -240,32 +151,9 @@ fn parse_secrets_label(label: Option<&str>) -> anyhow::Result<BTreeMap<String, S
         .collect()
 }
 
-/// Exact local service names which must resolve to the host rather than the
-/// image container's own loopback interface.
-fn host_gateway_names(plane: crate::Plane, task_update: Option<&crate::TaskUpdate>) -> Vec<String> {
-    if !matches!(plane, crate::Plane::Local) {
-        return Vec::new();
-    }
-    let Some(task_update) = task_update else {
-        return Vec::new();
-    };
-
-    // A `.localhost` name denotes the loopback of its resolver, which is the
-    // wrong namespace inside an image. Ordinary DNS names must retain their
-    // configured resolution even in a local data plane.
-    [&task_update.control_api, &task_update.config_encryption]
-        .into_iter()
-        .filter_map(url::Url::host_str)
-        .filter(|host| *host == "localhost" || host.ends_with(".localhost"))
-        .map(str::to_string)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
 #[cfg(test)]
 mod test {
-    use super::{Declarations, host_gateway_names, parse_secrets_label};
+    use super::{Declarations, parse_secrets_label};
     use proto_flow::flow;
     use serde_json::json;
 
@@ -378,52 +266,5 @@ mod test {
             .collect();
 
         insta::assert_debug_snapshot!(outcomes);
-    }
-
-    #[test]
-    fn maps_local_task_update_hosts_to_the_host_gateway() {
-        let mut local = crate::TaskUpdate::for_test();
-        local.control_api = url::Url::parse("http://agent.flow.localhost:13020/").unwrap();
-        local.config_encryption =
-            url::Url::parse("http://config-encryption.flow.localhost:13021/").unwrap();
-
-        insta::assert_debug_snapshot!(
-            [
-                ("local", crate::Plane::Local, Some(&local)),
-                ("private", crate::Plane::Private, Some(&local)),
-                ("no task update", crate::Plane::Local, None),
-                (
-                    "ordinary DNS",
-                    crate::Plane::Local,
-                    Some(&crate::TaskUpdate::for_test()),
-                ),
-            ]
-            .map(|(label, plane, task_update)| {
-                (label, host_gateway_names(plane, task_update))
-            }),
-            @r#"
-        [
-            (
-                "local",
-                [
-                    "agent.flow.localhost",
-                    "config-encryption.flow.localhost",
-                ],
-            ),
-            (
-                "private",
-                [],
-            ),
-            (
-                "no task update",
-                [],
-            ),
-            (
-                "ordinary DNS",
-                [],
-            ),
-        ]
-        "#,
-        );
     }
 }
