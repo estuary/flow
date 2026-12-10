@@ -86,6 +86,8 @@ pub struct Invoice {
     pub extra: async_graphql::Json<serde_json::Value>,
     #[graphql(skip)]
     stripe_invoice_id: Option<String>,
+    #[graphql(skip)]
+    preview: Option<billing_types::invoices::Preview>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
@@ -136,6 +138,20 @@ impl InvoicePaymentDetails {
 
 #[ComplexObject]
 impl Invoice {
+    /// Daily subtotals and the month-end estimate for a preview invoice.
+    /// Current-month previews require usage on at least one UTC date
+    /// 7 to 14 days ago, inclusive. Final and manual invoices return null.
+    async fn projection(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<Option<billing_types::invoices::InvoiceProjection>> {
+        let Some(preview) = &self.preview else {
+            return Ok(None);
+        };
+        let stats = ctx.data::<std::sync::Arc<catalog_stats::Client>>()?;
+        Ok(preview.projection(stats).await?)
+    }
+
     async fn amount_due(&self, ctx: &Context<'_>) -> Result<Option<i64>> {
         Ok(self
             .stripe_invoice(ctx)
@@ -187,6 +203,7 @@ impl Invoice {
             line_items: async_graphql::Json(row.line_items),
             extra: async_graphql::Json(row.extra),
             stripe_invoice_id: row.stripe_invoice_id,
+            preview: row.preview,
         }
     }
 
@@ -647,10 +664,13 @@ mod tests {
     }
 
     const INVOICE_DETAILS: &str = r#"
-        query($tenant: String!, $filter: InvoiceFilter, $first: Int) {
+        query($tenant: String!, $filter: InvoiceFilter, $first: Int, $withDays: Boolean! = false) {
           tenant(name: $tenant) { billing {
             invoices(first: $first, filter: $filter) {
-              edges { node { dateStart dateEnd invoiceType subtotal lineItems extra amountDue } }
+              edges { node {
+                dateStart dateEnd invoiceType subtotal lineItems extra amountDue
+                projection { subtotal days @include(if: $withDays) { date subtotal projected } }
+              } }
             }
           } }
         }
@@ -683,14 +703,18 @@ mod tests {
                 "writtenByMe": {"bytesTotal": 1000000000, "docsTotal": 0}, "usageSeconds": 5400}
         }))
         .unwrap();
-        let current_month =
-            chrono::Datelike::with_day(&chrono::Utc::now().date_naive(), 1).unwrap();
+        let today = chrono::Utc::now().date_naive();
+        let current_month = chrono::Datelike::with_day(&today, 1).unwrap();
         let mut current_row = row.clone();
-        current_row.ts = current_month.and_hms_opt(0, 0, 0).unwrap().and_utc();
+        current_row.ts = today.and_hms_opt(0, 0, 0).unwrap().and_utc();
+        let mut week_ago = current_row.clone();
+        week_ago.ts = current_row.ts - chrono::Days::new(7);
+        let same_month = week_ago.ts.date_naive() >= current_month;
         catalog_stats::test_util::seed_rows(
             &client,
             &[
                 (catalog_stats::Grain::Daily, row),
+                (catalog_stats::Grain::Daily, week_ago),
                 (catalog_stats::Grain::Daily, current_row),
             ],
         )
@@ -730,15 +754,34 @@ mod tests {
 
         let current: serde_json::Value = server.graphql(&json!({
             "query": INVOICE_DETAILS,
-            "variables": {"tenant": prefix, "first": 1, "filter": {"invoiceType": {"eq": "PREVIEW"}}}
+            "variables": {"tenant": prefix, "first": 1, "withDays": true, "filter": {"invoiceType": {"eq": "PREVIEW"}}}
         }), Some(&token)).await;
         assert!(current.get("errors").is_none(), "{current:#}");
         let current_invoice = &invoices_page(&current)["edges"][0]["node"];
         assert_eq!(current_invoice["dateStart"], current_month.to_string());
         assert_eq!(current_invoice["invoiceType"], "PREVIEW");
-        assert_eq!(current_invoice["subtotal"], 1128);
-        assert_eq!(current_invoice["extra"]["processed_data_gb"], 1.5);
-        assert_eq!(current_invoice["extra"]["task_usage_hours"], 1.5);
+        // Only in-month rows contribute to recorded usage and its rounded charges.
+        let (units, subtotal) = if same_month { (3.0, 1192) } else { (1.5, 1128) };
+        assert_eq!(current_invoice["subtotal"], subtotal);
+        assert_eq!(current_invoice["extra"]["processed_data_gb"], units);
+        assert_eq!(current_invoice["extra"]["task_usage_hours"], units);
+        let projection = &current_invoice["projection"];
+        let days = projection["days"].as_array().unwrap();
+        let today_index = chrono::Datelike::day0(&today) as usize;
+        assert_eq!(days[today_index]["date"], today.to_string());
+        assert!(
+            days[..today_index]
+                .iter()
+                .all(|day| day["projected"] == false)
+        );
+        assert!(
+            days[today_index..]
+                .iter()
+                .all(|day| day["projected"] == true)
+        );
+        assert_eq!(days.first().unwrap()["date"], current_invoice["dateStart"]);
+        assert_eq!(days.last().unwrap()["date"], current_invoice["dateEnd"]);
+        assert_eq!(days.last().unwrap()["subtotal"], projection["subtotal"]);
     }
 
     #[sqlx::test(
@@ -814,6 +857,21 @@ mod tests {
         .await;
         let configured_token =
             configured.make_access_token(user_id, Some("previewpage@example.test"));
+        let current: serde_json::Value = configured
+            .graphql(
+                &json!({
+                    "query": INVOICE_DETAILS,
+                    "variables": {"tenant": prefix, "first": 1, "withDays": true}
+                }),
+                Some(&configured_token),
+            )
+            .await;
+        assert!(current.get("errors").is_none(), "{current:#}");
+        let invoice = &invoices_page(&current)["edges"][0]["node"];
+        assert_eq!(invoice["invoiceType"], "PREVIEW");
+        assert_eq!(invoice.get("projection"), Some(&serde_json::Value::Null));
+        assert!(invoice["subtotal"].is_number());
+
         let second = fetch_page(
             &configured,
             &configured_token,

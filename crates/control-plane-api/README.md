@@ -79,7 +79,11 @@ merges require the same bits, so a published spec may run.
 PostgreSQL, plus previews for unfrozen months starting at the later of August
 2023 and the tenant's creation month. [`billing-types`](../billing-types/README.md)
 calculates previews from Bigtable usage. Reports are read and previews
-calculated only for the requested page.
+calculated only for the requested page. Selecting `Invoice.projection` on a
+preview returns cumulative end-of-day subtotals and the month-end estimate.
+Today and future UTC dates are projected. `Invoice.subtotal` gives the
+recorded charges, including when the projection is null because the tenant
+had no usage 7 to 14 days ago.
 
 ## Development
 
