@@ -12,9 +12,8 @@ use crate::controlplane::ControlPlane;
 use chrono::{DurationRound, TimeDelta};
 use models::{
     AnySpec,
-    status::{AlertType, Alerts},
+    status::{AlertType, Alerts, alerts::DataMovementStalledArguments},
 };
-use serde_json::json;
 
 const RECHECK_MINUTES: u32 = 60;
 
@@ -83,16 +82,16 @@ pub async fn evaluate_data_movement_stalled<C: ControlPlane>(
                 catalog_type,
             );
             // Fields required by the notification template.
-            let alert = alerts_status
+            alerts_status
                 .get_mut(&AlertType::DataMovementStalled)
-                .expect("just inserted");
-            alert.extra.insert("bytes_processed".to_string(), json!(0));
-            alert.extra.insert(
-                "evaluation_interval".to_string(),
-                json!(
-                    humantime::format_duration(threshold.to_std().unwrap_or_default()).to_string()
-                ),
-            );
+                .expect("just inserted")
+                .set_extra(&DataMovementStalledArguments {
+                    bytes_processed: 0,
+                    evaluation_interval: humantime::format_duration(
+                        threshold.to_std().unwrap_or_default(),
+                    )
+                    .to_string(),
+                });
         }
         Ok(Some(NextRun::after_minutes(RECHECK_MINUTES)))
     } else {
