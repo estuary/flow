@@ -1,6 +1,6 @@
 //! Pull a connector image from its registry into a cached root filesystem.
 //!
-//! The cache lives under `$XDG_CACHE_HOME/flowctl/bwrap`:
+//! The cache lives under `$XDG_CACHE_HOME/flowctl/bwrap` (see `cache_dir`):
 //! - `images/<digest>/` holds an image's `rootfs/` and its OCI `config.json`.
 //!   `<digest>` is the digest its tag resolved to.
 //! - `tags/<sha256 of image name>` holds the digest a tag last resolved to.
@@ -273,8 +273,17 @@ fn inspect(image: &str, config: &[u8], rootfs: PathBuf) -> anyhow::Result<Pulled
 }
 
 fn cache_dir() -> anyhow::Result<PathBuf> {
-    let base = dirs::cache_dir().context("no cache directory: set $XDG_CACHE_HOME or $HOME")?;
-    Ok(base.join("flowctl").join("bwrap"))
+    if let Some(base) = dirs::cache_dir().filter(|base| base.is_dir()) {
+        return Ok(base.join("flowctl").join("bwrap"));
+    }
+    // ChatGPT compatibility. Its agent sandbox sets `XDG_CACHE_HOME` to a
+    // directory which doesn't exist, and runs each shell command in a fresh
+    // filesystem. Only the working directory persists across commands, so
+    // images cached anywhere else are pulled again by every command.
+    // Elsewhere the user's cache directory exists, and this isn't reached.
+    Ok(std::env::current_dir()
+        .context("resolving the working directory")?
+        .join(".bwrap_layers"))
 }
 
 fn write_atomic(path: &Path, content: &[u8]) -> anyhow::Result<()> {

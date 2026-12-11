@@ -312,8 +312,9 @@ the sandbox's root upon the host's `/tmp`, whatever `TMPDIR` is, and
    without a retry, as whoever runs flowctl can run it again. `:local` images
    are refused, as there's no local image store.
 2. **Flatten.** `bwrap::flatten` applies layers with containerd's semantics,
-   into `$XDG_CACHE_HOME/flowctl/bwrap/images/<digest>/`. A whiteout never
-   deletes what its own layer writes, whatever their order. An image whose
+   into `$XDG_CACHE_HOME/flowctl/bwrap/images/<digest>/`, or `.bwrap_layers/`
+   of the working directory for ChatGPT's sandbox (`pull::cache_dir`). A
+   whiteout never deletes what its own layer writes, whatever their order. An image whose
    `/etc` isn't a directory is refused. The image is
    renamed into place, so concurrent pulls are safe. Nothing removes a
    cached image.
