@@ -182,7 +182,7 @@ async fn get_schema_by_id(
             | task_manager::TaskState::Redirect { spec, .. } => spec,
         };
 
-        // Not yet enforced: first we measure what refusing would break.
+        // Answer as for an unknown ID.
         if let Err(err) = check_task_binds(&app, &task_auth.task_name, spec, &catalog_name).await {
             tracing::warn!(
                 { log_appender::EXCLUDE_FROM_TASK_LOGGING } = true,
@@ -190,8 +190,9 @@ async fn get_schema_by_id(
                 task_name = task_auth.task_name,
                 registry_id = id,
                 catalog_name,
-                "schema lookup would be refused"
+                "schema lookup refused"
             );
+            anyhow::bail!("could not find schema with registry id {id}");
         }
 
         Ok(serde_json::json!({

@@ -85,7 +85,7 @@ async fn test_auth_failures_are_indistinguishable() -> anyhow::Result<()> {
 const TWO_TASKS_FIXTURE: &str = include_str!("fixtures/two_tasks.flow.yaml");
 
 /// Two collections with identical schemas get different schema IDs,
-/// and each task can fetch its own.
+/// and each task can fetch only its own.
 #[tokio::test]
 async fn test_schema_ids_are_issued_per_collection() -> anyhow::Result<()> {
     super::init_tracing();
@@ -137,6 +137,16 @@ async fn test_schema_ids_are_issued_per_collection() -> anyhow::Result<()> {
         let fetched: serde_json::Value = serde_json::from_str(&body.schema)?;
         assert_eq!(&fetched, schema, "schema {id} is the one it was issued for");
     }
+
+    let (status, body) = registry_get(
+        &http,
+        &info.registry,
+        login_a,
+        &format!("/schemas/ids/{key_id_b}"),
+    )
+    .await?;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("could not find schema"), "{body}");
 
     Ok(())
 }
