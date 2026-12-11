@@ -299,7 +299,9 @@ by `locate_bin`, beside flowctl or on the host's `PATH`.
 Connector images are `linux/amd64`. Another architecture needs a binfmt_misc
 handler with flag `F`, such as Rosetta in a Lima VM. bwrap needs unprivileged
 user namespaces, which AppArmor restricts on Ubuntu 24.04 and later unless
-`sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`. bwrap also mounts
+the sandbox's root upon the host's `/tmp`, whatever `TMPDIR` is, and
+`bwrap::connect` refuses to start without that directory.
 
 1. **Pull.** `bwrap::pull` resolves the tag's digest with one registry
    request, unless it resolved it within the last 10 minutes. The digest
