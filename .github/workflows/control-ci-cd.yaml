@@ -27,9 +27,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v3.7.0
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@v2.0.5
         with:
           deno-version: v2.x
 
@@ -45,11 +45,11 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v3.7.0
 
       # The CLI reads supabase/config.toml, so use the version local dev pins in
       # mise.toml. Newer CLIs reject settings that config.toml still uses.
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v1.7.3
         with:
           version: 2.54.11
 

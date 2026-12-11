@@ -1,0 +1,47 @@
+name: Actions Lockfile
+
+# actions.lock records the commit of every action our workflows use, including
+# the actions those actions use. After adding a workflow or changing a `uses:`
+# line, regenerate it and commit it with the change:
+#
+#   gh extension install github/gh-actions-lock --pin v0.5.1
+#   gh actions-lock
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [master]
+    paths: &lockfile_paths
+      - ".github/workflows/**"
+
+  pull_request:
+    branches: [master]
+    paths: *lockfile_paths
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # GitHub fails a job whose actions aren't in the lockfile, but only when that
+  # job runs. This checks every workflow, including ones a pull request doesn't
+  # run, such as the deploy and release workflows.
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install gh-actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh extension install github/gh-actions-lock --pin v0.5.1
+
+      # --verify-local makes no network calls. It only checks that every `uses:`
+      # line has a lockfile entry, and GitHub checks each locked commit upstream
+      # when a job starts.
+      - name: Verify the lockfile
+        run: gh actions-lock --verify-local
