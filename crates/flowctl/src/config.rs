@@ -40,20 +40,6 @@ pub struct Config {
     /// URL endpoint for the config encryption service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_encryption_url: Option<url::Url>,
-
-    // Legacy API stanza, which is being phased out.
-    #[serde(default, skip_serializing)]
-    api: Option<DeprecatedAPISection>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct DeprecatedAPISection {
-    #[allow(dead_code)]
-    endpoint: url::Url,
-    #[allow(dead_code)]
-    public_token: String,
-    access_token: String,
-    refresh_token: Option<RefreshToken>,
 }
 
 impl Config {
@@ -94,7 +80,7 @@ impl Config {
     /// - $HOME/Library/Application Support/flowctl/${profile}.json on macos
     pub fn load(profile: &str) -> anyhow::Result<Config> {
         let config_file = Config::file_path(profile)?;
-        let mut config = match std::fs::read(&config_file) {
+        let config = match std::fs::read(&config_file) {
             Ok(v) => {
                 let cfg = serde_json::from_slice(&v).with_context(|| {
                     format!(
@@ -117,18 +103,6 @@ impl Config {
                 return Err(err).context("failed to read config");
             }
         };
-
-        // Migrate legacy portions of the config.
-        if let Some(DeprecatedAPISection {
-            endpoint: _,
-            public_token: _,
-            access_token,
-            refresh_token,
-        }) = config.api.take()
-        {
-            config.user_access_token = Some(access_token);
-            config.user_refresh_token = refresh_token;
-        }
 
         Ok(config)
     }
