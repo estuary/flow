@@ -130,6 +130,13 @@ jobs:
       - run: echo 'SCCACHE_GHA_ENABLED=true' >> $GITHUB_ENV
       - run: echo "RUSTC_WRAPPER=$SCCACHE_PATH" >> $GITHUB_ENV
 
+      # Ubuntu 24.04's AppArmor restricts unprivileged user namespaces, which
+      # bubblewrap needs.
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # These steps are kept in lockstep with task `ci:platform-test`
       # (formating and SQLx checks are run in separate jobs above to provide faster feedback).
       - run: mise run local:supabase --no-block
@@ -149,6 +156,7 @@ jobs:
       - run: mise run ci:gotest
       - run: mise run ci:catalog-test
       - run: mise run ci:flow-schema-check
+      - run: mise run ci:bwrap-test
 
       # Run last so its flakiness can't skip the test steps above. It still gates
       # the job on failure, surfacing genuine Stripe regressions.

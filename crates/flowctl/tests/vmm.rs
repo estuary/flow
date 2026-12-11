@@ -22,11 +22,6 @@ fn flowctl(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String, St
         .env("CONNECTOR_VMM_DISK_MIB", "invalid")
         .env("CONNECTOR_VMM_MEMORY_OVERHEAD_MIB", "invalid")
         .env_remove("FLOW_AUTH_TOKEN")
-        // A local stack's environment sets these, and they would take
-        // precedence over the profile's endpoints, which tests set.
-        .env_remove("FLOW_AGENT_URL")
-        .env_remove("FLOW_DASHBOARD_URL")
-        .env_remove("FLOW_CONFIG_ENCRYPTION_URL")
         .envs(env.iter().copied())
         .stdin(std::process::Stdio::null())
         .output()

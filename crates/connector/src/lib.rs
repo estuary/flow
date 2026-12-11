@@ -21,6 +21,7 @@
 pub use proto_flow::connector as proto;
 pub use proto_flow::runtime::{Container, Plane};
 
+mod bwrap;
 mod capture;
 mod container;
 mod derive;

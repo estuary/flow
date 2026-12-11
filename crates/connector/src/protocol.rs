@@ -234,7 +234,7 @@ pub(crate) async fn start<P: Protocol>(
                 .await?;
 
                 Ok(crate::Transport {
-                    response_rx: crate::image::open_connector(channel, requests).await?,
+                    response_rx: crate::container::open_connector(channel, requests).await?,
                     container: Some(container),
                     process: None,
                     vmm: Some(vmm_guard),
@@ -833,7 +833,9 @@ fn in_process<P: Protocol>(
 
 /// Drive the future which `serve` builds as the producer of the returned
 /// stream, which yields what it sends. Dropping the stream drops the future.
-fn drive<S, F>(serve: S) -> futures::stream::BoxStream<'static, tonic::Result<proto::Response>>
+pub(crate) fn drive<S, F>(
+    serve: S,
+) -> futures::stream::BoxStream<'static, tonic::Result<proto::Response>>
 where
     S: FnOnce(tokio::sync::mpsc::Sender<tonic::Result<proto::Response>>) -> F,
     F: std::future::Future<Output = ()> + Send + 'static,

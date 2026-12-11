@@ -43,6 +43,7 @@ simd-doc = { path = "../simd-doc" }
 sources = { path = "../sources" }
 tables = { path = "../tables", features = ["persist"] }
 tokens = { path = "../tokens" }
+unseal = { path = "../unseal" }
 validation = { path = "../validation" }
 
 anstream = { workspace = true }

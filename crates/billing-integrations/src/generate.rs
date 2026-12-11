@@ -15,11 +15,17 @@ pub struct GenerateInvoices {
     all_tenants: bool,
 }
 
-/// Recalculate and freeze invoices, retaining invoices already frozen.
+/// Recalculate and freeze invoices. Without `--tenants`, invoices already
+/// frozen are retained.
 #[derive(Debug, clap::Args)]
 pub struct FreezeInvoices {
     #[clap(flatten)]
     args: InvoiceArgs,
+    /// Comma-separated tenant names, including their trailing slash. Replaces
+    /// their frozen invoices and retains their Stripe invoice IDs; publish
+    /// again to update their drafts.
+    #[clap(long, value_delimiter = ',')]
+    tenants: Vec<String>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -54,15 +60,25 @@ pub async fn run(command: &GenerateInvoices) -> anyhow::Result<()> {
 
 pub async fn freeze(command: &FreezeInvoices) -> anyhow::Result<()> {
     let (pool, stats) = connect(&command.args).await?;
-    let inserted = billing_types::invoices::freeze(
+    let frozen = billing_types::invoices::freeze(
         &pool,
         &stats,
         command.args.month.year(),
         chrono::Month::try_from(command.args.month.month() as u8).unwrap(),
+        (!command.tenants.is_empty()).then_some(command.tenants.as_slice()),
     )
     .await?;
+    for (tenant, prior, subtotal) in &frozen.replaced {
+        println!(
+            "{tenant}: ${:.2} -> ${:.2}",
+            *prior as f64 / 100.0,
+            *subtotal as f64 / 100.0
+        );
+    }
     println!(
-        "{inserted} newly frozen invoices for {}",
+        "{} replaced and {} newly frozen invoices for {}",
+        frozen.replaced.len(),
+        frozen.inserted,
         command.args.month.format("%Y-%m")
     );
     Ok(())
