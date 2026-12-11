@@ -1,0 +1,21 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/invite_links.rs
+expression: refused
+---
+{
+  "data": null,
+  "errors": [
+    {
+      "locations": [
+        {
+          "column": 17,
+          "line": 3
+        }
+      ],
+      "message": "Restricted tokens cannot redeem invite links",
+      "path": [
+        "redeemInviteLink"
+      ]
+    }
+  ]
+}
