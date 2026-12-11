@@ -34,7 +34,11 @@ impl TaskService {
         let availability_zone = std::env::var("CONSUMER_ZONE").context("CONSUMER_ZONE not set")?;
 
         // Optional: deployments which don't set these use the production services.
-        let control_api_endpoint = std::env::var("FLOW_CONTROL_API").ok();
+        // TRANSITIONAL(flow-url-names): FLOW_CONTROL_API is accepted until
+        // deployments use FLOW_AGENT_URL. The reactor warns of it.
+        let control_api_endpoint = std::env::var("FLOW_AGENT_URL")
+            .or_else(|_| std::env::var("FLOW_CONTROL_API"))
+            .ok();
         let config_encryption_endpoint = std::env::var("FLOW_CONFIG_ENCRYPTION_URL").ok();
 
         let disk_daemon_uds_path =

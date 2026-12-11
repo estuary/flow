@@ -70,11 +70,11 @@ jobs:
 
           # KMS_KEY wraps legacy endpoint configs and is unwrapped by data-plane reactors,
           # so it stays put. SECRETS_KMS_KEY wraps first-class secrets under a deliberately
-          # separate keychain which only this service can unwrap; CONTROL_PLANE_URL is the
+          # separate keychain which only this service can unwrap; FLOW_AGENT_URL is the
           # API it asks whether a `/secret/decrypt` caller may have the plaintext.
           env_vars: |-
             API_PORT=8765
-            CONTROL_PLANE_URL=https://api.estuary.dev/
+            FLOW_AGENT_URL=https://api.estuary.dev/
             KMS_TYPE=gcp
             KMS_KEY=projects/helpful-kingdom-273219/locations/us-central1/keyRings/catalog-sops/cryptoKeys/config-encryptor
             NO_COLOR=1

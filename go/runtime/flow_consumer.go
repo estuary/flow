@@ -26,6 +26,7 @@ import (
 	"github.com/estuary/flow/go/protocols/ops"
 	pr "github.com/estuary/flow/go/protocols/runtime"
 	"github.com/estuary/flow/go/shuffle"
+	"github.com/sirupsen/logrus"
 )
 
 // FlowConsumerConfig configures the Flow consumer application.
@@ -34,12 +35,17 @@ type FlowConsumerConfig struct {
 	Flow struct {
 		AllowLocal    bool        `long:"allow-local" env:"ALLOW_LOCAL" description:"Allow local connectors. True for local stacks, and false otherwise."`
 		BuildsRoot    string      `long:"builds-root" required:"true" env:"BUILDS_ROOT" description:"Base URL for fetching Flow catalog builds"`
-		ControlAPI    pb.Endpoint `long:"control-api" env:"CONTROL_API" description:"Address of the control-plane API"`
-		Dashboard     pb.Endpoint `long:"dashboard" env:"DASHBOARD" description:"Address of the Estuary dashboard"`
+		AgentURL      pb.Endpoint `long:"agent-url" env:"AGENT_URL" description:"Base URL of the agent API"`
+		DashboardURL  pb.Endpoint `long:"dashboard-url" env:"DASHBOARD_URL" description:"Base URL of the Estuary dashboard"`
 		DataPlaneFQDN string      `long:"data-plane-fqdn" env:"DATA_PLANE_FQDN" description:"Fully-qualified domain name of the data-plane to which this reactor belongs"`
 		Network       string      `long:"network" env:"NETWORK" description:"The Docker network that connector containers are given access to. Defaults to the bridge network"`
 		ProxyRuntimes int         `long:"proxy-runtimes" default:"2" description:"Deprecated and ignored. Connectors are proxied through the connector.Connector service"`
 		SidecarPort   uint16      `long:"sidecar-port" env:"SIDECAR_PORT" description:"Port of the runtime-sidecar co-located on every reactor machine (fleet-wide, fixed). Required when any task uses the runtime-v2 feature flag."`
+
+		// TRANSITIONAL(flow-url-names): legacy names of AgentURL and DashboardURL.
+		// runtime-next also reads FLOW_CONTROL_API from the environment.
+		LegacyControlAPI pb.Endpoint `long:"control-api" env:"CONTROL_API" hidden:"true"`
+		LegacyDashboard  pb.Endpoint `long:"dashboard" env:"DASHBOARD" hidden:"true"`
 	} `group:"flow" namespace:"flow" env-namespace:"FLOW"`
 }
 
@@ -310,6 +316,21 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 	bindings.RegisterPrometheusCollector()
 	var config = *args.Config.(*FlowConsumerConfig)
 
+	// TRANSITIONAL(flow-url-names): FLOW_CONTROL_API and FLOW_DASHBOARD are
+	// accepted until deployments use FLOW_AGENT_URL and FLOW_DASHBOARD_URL.
+	if config.Flow.LegacyControlAPI != "" {
+		logrus.Warn("FLOW_CONTROL_API is deprecated: use FLOW_AGENT_URL")
+		if config.Flow.AgentURL == "" {
+			config.Flow.AgentURL = config.Flow.LegacyControlAPI
+		}
+	}
+	if config.Flow.LegacyDashboard != "" {
+		logrus.Warn("FLOW_DASHBOARD is deprecated: use FLOW_DASHBOARD_URL")
+		if config.Flow.DashboardURL == "" {
+			config.Flow.DashboardURL = config.Flow.LegacyDashboard
+		}
+	}
+
 	var builds, err = flow.NewBuildService(config.Flow.BuildsRoot)
 	if err != nil {
 		return fmt.Errorf("catalog builds service: %w", err)
@@ -322,7 +343,7 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 		controlPlane = newControlPlane(
 			keyedAuth,
 			config.Flow.DataPlaneFQDN,
-			config.Flow.ControlAPI,
+			config.Flow.AgentURL,
 		)
 
 		// Wrap the underlying KeyedAuth Authorizer to use the control-plane's Authorize API.
@@ -399,8 +420,8 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 	networkProxy, err := network.NewFrontend(
 		f.tap,
 		config.Consumer.Host,
-		config.Flow.ControlAPI.URL(),
-		config.Flow.Dashboard.URL(),
+		config.Flow.AgentURL.URL(),
+		config.Flow.DashboardURL.URL(),
 		pf.NewAuthNetworkProxyClient(pf.NewNetworkProxyClient(args.Server.GRPCLoopback), localAuthorizer),
 		pc.NewAuthShardClient(pc.NewShardClient(args.Server.GRPCLoopback), localAuthorizer),
 		args.Service.Verifier,

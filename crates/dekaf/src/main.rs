@@ -43,18 +43,18 @@ pub struct Cli {
         env = "API_KEY"
     )]
     api_key: String,
-    /// Endpoint of the Estuary agent API to use.
+    /// Base URL of the Estuary agent API. Defaults to production.
     ///
-    /// With `--local`, set this (via the flag or `AGENT_ENDPOINT`) to the target
+    /// With `--local`, set this (via the flag or `FLOW_AGENT_URL`) to the target
     /// stack's agent URL; local ports are dynamic, so there is no compiled local
     /// default. `mise run local:data-plane` supplies it in the generated dekaf
     /// env file.
-    #[arg(
-            long,
-            default_value = DEFAULT_AGENT_URL.as_str(),
-            env = "AGENT_ENDPOINT"
-        )]
-    agent_endpoint: Url,
+    #[arg(long = "agent-url", env = "FLOW_AGENT_URL")]
+    agent_url: Option<Url>,
+
+    // TRANSITIONAL(flow-url-names): legacy name of `agent_url`.
+    #[arg(long = "agent-endpoint", env = "AGENT_ENDPOINT", hide = true)]
+    legacy_agent_endpoint: Option<Url>,
 
     /// When true, override the configured API endpoint and token,
     /// in preference of a local control plane.
@@ -259,9 +259,16 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
 
     // Endpoints are resolved by clap from flags/env (with `--local` selecting the
     // local anon api_key default). Local-stack ports are dynamic, so a local
-    // deployment must pass API_ENDPOINT/AGENT_ENDPOINT explicitly — the
+    // deployment must pass API_ENDPOINT/FLOW_AGENT_URL explicitly — the
     // local:data-plane task does this in the generated dekaf env file.
     //
+    // TRANSITIONAL(flow-url-names): AGENT_ENDPOINT is accepted until
+    // deployments use FLOW_AGENT_URL.
+    if cli.legacy_agent_endpoint.is_some() {
+        tracing::warn!("AGENT_ENDPOINT is deprecated: use FLOW_AGENT_URL");
+    }
+    let agent_url = cli.agent_url.or(cli.legacy_agent_endpoint);
+
     // Guard the surprising case of `--local` with no endpoint: clap would
     // otherwise fall through to the *production* defaults, pointing a local anon
     // token at prod. A real local stack's endpoint is never the prod URL, so an
@@ -275,22 +282,23 @@ async fn async_main(cli: Cli) -> anyhow::Result<()> {
                  stack's PostgREST URL (see `mise run local:stack-info`)."
             );
         }
-        if cli.agent_endpoint == *DEFAULT_AGENT_URL {
+        if agent_url.is_none() {
             bail!(
-                "--local requires an explicit AGENT_ENDPOINT (or --agent-endpoint): \
+                "--local requires an explicit FLOW_AGENT_URL (or --agent-url): \
                  local-stack ports are dynamic, so there is no local default. Run \
-                 dekaf via `mise run local:data-plane`, or set AGENT_ENDPOINT to your \
+                 dekaf via `mise run local:data-plane`, or set FLOW_AGENT_URL to your \
                  stack's agent URL (see `mise run local:stack-info`)."
             );
         }
     }
+    let agent_url = agent_url.unwrap_or_else(|| DEFAULT_AGENT_URL.clone());
 
     let (api_endpoint, api_key) = (cli.api_endpoint, cli.api_key);
 
     let user_agent = format!("dekaf-{}", env!("CARGO_PKG_VERSION"));
     let client_base = flow_client::Client::new(
         user_agent,
-        cli.agent_endpoint,
+        agent_url,
         api_key,
         api_endpoint,
         None,

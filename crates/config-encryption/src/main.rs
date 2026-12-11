@@ -39,9 +39,9 @@ struct Args {
     /// held by this service alone, and never by a data-plane.
     #[clap(long, env)]
     pub secrets_kms_key: String,
-    /// Base URL of the control-plane API, which authorizes secret decryptions.
-    #[clap(long, env)]
-    pub control_plane_url: url::Url,
+    /// Base URL of the agent API, which authorizes secret decryptions.
+    #[clap(long = "agent-url", env = "FLOW_AGENT_URL")]
+    pub agent_url: url::Url,
 }
 
 fn main() -> Result<(), anyhow::Error> {
@@ -74,7 +74,7 @@ async fn async_main(
         kms_key,
         secrets_kms_type,
         secrets_kms_key,
-        control_plane_url,
+        agent_url,
     }: Args,
 ) -> anyhow::Result<()> {
     let default_keychain = into_keychain(kms_type, kms_key);
@@ -99,7 +99,7 @@ async fn async_main(
         .with_state(Arc::new(default_keychain));
 
     let secrets_router = config_encryption::secrets::router(Arc::new(
-        config_encryption::secrets::App::new(secrets_keychain, control_plane_url),
+        config_encryption::secrets::App::new(secrets_keychain, agent_url),
     ));
 
     let app = legacy_router
