@@ -330,8 +330,11 @@ impl Cli {
             connector_router,
         };
 
-        // Version check runs concurrently with the command
-        let version_check = tokio::spawn(version::check_latest());
+        // The version check runs concurrently with the command, and only for a
+        // person at a terminal. Agents and CI run without one, and some agent
+        // sandboxes flag the request to GitHub.
+        let version_check = std::io::IsTerminal::is_terminal(&std::io::stderr())
+            .then(|| tokio::spawn(version::check_latest()));
 
         let result = match &self.cmd {
             Command::Alerts(alerts) => alerts.run(&mut context).await,
@@ -349,7 +352,9 @@ impl Cli {
         };
 
         // Print before `result?` so the warning is visible even when the command fails
-        if let Ok(Some((current, latest))) = version_check.await {
+        if let Some(version_check) = version_check
+            && let Ok(Some((current, latest))) = version_check.await
+        {
             tracing::warn!(
                 current,
                 latest,
