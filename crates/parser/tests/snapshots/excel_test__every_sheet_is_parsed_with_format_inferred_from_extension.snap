@@ -1,0 +1,80 @@
+---
+source: crates/parser/tests/excel_test.rs
+expression: result.parsed
+---
+[
+  {
+    "2026": "NULL",
+    "2GO M2D %": -12.5,
+    "Active": true,
+    "Code": "00123",
+    "Due": "2025-12-09",
+    "Elapsed": 1.5,
+    "J": "no header",
+    "Label": "open",
+    "Lookup": 17,
+    "Market": "North",
+    "Market_2": "NA",
+    "Opened": "2024-06-21",
+    "Share": 0.0542,
+    "Start Time": "14:30:00",
+    "Status": null,
+    "Total": 4051,
+    "Updated": "2024-06-21T14:30:00Z",
+    "Year": 2026,
+    "_meta": {
+      "file": "valid-cell-types.xlsx",
+      "offset": 0,
+      "row": 2,
+      "sheet": "Weekly Report [2026]"
+    },
+    "_meta_2": "reserved"
+  },
+  {
+    "Active": false,
+    "Label": false,
+    "Market": "South (rich)",
+    "Opened": -1,
+    "Share": 1,
+    "Status": null,
+    "Total": 4050,
+    "Year": 2025,
+    "_meta": {
+      "file": "valid-cell-types.xlsx",
+      "offset": 1,
+      "row": 3,
+      "sheet": "Weekly Report [2026]"
+    }
+  },
+  {
+    "Code": "",
+    "Market": "East",
+    "T": "beyond headers",
+    "_meta": {
+      "file": "valid-cell-types.xlsx",
+      "offset": 2,
+      "row": 5,
+      "sheet": "Weekly Report [2026]"
+    }
+  },
+  {
+    "Market": "North",
+    "Year": 2024,
+    "_meta": {
+      "file": "valid-cell-types.xlsx",
+      "offset": 3,
+      "row": 2,
+      "sheet": "Weekly_Backup"
+    }
+  },
+  {
+    "Key": "a",
+    "Value": 1,
+    "_meta": {
+      "file": "valid-cell-types.xlsx",
+      "offset": 4,
+      "row": 2,
+      "sheet": "Lookup"
+    }
+  }
+]

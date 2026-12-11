@@ -1,5 +1,6 @@
 pub mod avro;
 pub mod character_separated;
+pub mod excel;
 pub mod json;
 pub mod parquet;
 pub mod protobuf;
@@ -202,6 +203,7 @@ fn parser_for(format: Format) -> Box<dyn Parser> {
         Format::Avro => avro::new_parser(),
         Format::Parquet => parquet::new_parser(),
         Format::Xml(xml_config) => xml::new_parser(xml_config),
+        Format::Excel(excel_config) => excel::new_parser(excel_config),
         unsupported => Box::new(UnsupportedParser(unsupported)),
     }
 }
@@ -312,8 +314,11 @@ fn format_for_content_type(content_type: &str) -> Option<Format> {
         Some((l, _)) => l,
         None => content_type,
     };
+    // Media types are case-insensitive, and the macro-enabled Excel types are usually
+    // written in mixed case, such as `application/vnd.ms-excel.sheet.macroEnabled.12`.
+    let content_type = content_type.trim().to_ascii_lowercase();
 
-    match content_type {
+    match content_type.as_str() {
         "application/json" => Some(Format::Json),
         "text/json" => Some(Format::Json),
         "text/csv" => Some(Format::Csv(Default::default())),
@@ -321,6 +326,12 @@ fn format_for_content_type(content_type: &str) -> Option<Format> {
         "application/vnd.apache.parquet" => Some(Format::Parquet),
         "application/xml" => Some(Format::Xml(Default::default())),
         "text/xml" => Some(Format::Xml(Default::default())),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.ms-excel"
+        | "application/vnd.ms-excel.sheet.macroenabled.12"
+        | "application/vnd.ms-excel.sheet.binary.macroenabled.12" => {
+            Some(Format::Excel(Default::default()))
+        }
         _ => None,
     }
 }
@@ -331,7 +342,7 @@ fn format_for_file_extension(extension: &str) -> Option<Format> {
         "csv" => Some(Format::Csv(Default::default())),
         "tsv" => Some(Format::Csv(Default::default())),
         "avro" => Some(Format::Avro),
-        "xls" | "xlsx" | "xlsm" => Some(Format::Excel),
+        "xls" | "xlsx" | "xlsm" | "xlsb" => Some(Format::Excel(Default::default())),
         "parquet" => Some(Format::Parquet),
         "xml" => Some(Format::Xml(Default::default())),
         "ods" => Some(Format::Ods),

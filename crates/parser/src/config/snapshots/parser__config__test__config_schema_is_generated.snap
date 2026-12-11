@@ -588,6 +588,54 @@ expression: schema
             "type",
             "config"
           ]
+        },
+        {
+          "title": "Excel",
+          "description": "Excel workbooks (.xlsx, .xlsm, .xlsb, .xls). Each row of each selected sheet is\nemitted as a JSON document.",
+          "type": "object",
+          "properties": {
+            "config": {
+              "title": "Excel",
+              "description": "Configuration for parsing Excel workbooks (.xlsx, .xlsm, .xlsb, .xls) into JSON.\n\nEach row of each selected sheet becomes a document. Properties are named after the header\nrow, and `_meta/sheet` and `_meta/row` record where the row came from. Cells are typed from\nthe type Excel stored for them: numbers, strings, booleans and dates. Formula cells hold the\nvalue Excel last saved.",
+              "type": "object",
+              "properties": {
+                "headers": {
+                  "title": "Header Row",
+                  "description": "Whether the first row holds column names. If false, every row is data and properties\nare named by column letter (`A`, `B`, ...). Defaults to true.",
+                  "type": "boolean",
+                  "default": true
+                },
+                "sheets": {
+                  "title": "Sheets",
+                  "description": "Exact names of the sheets to parse. If empty, every worksheet is parsed.\nA name that doesn't exist in a workbook is an error.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "startCell": {
+                  "title": "Start Cell",
+                  "description": "The top-left cell of the data, such as `B3`, which is applied to every sheet. Rows above\nit and columns to its left are ignored. The header row is the first non-empty row at or\nbelow it. Defaults to `A1`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "examples": [
+                    "B3"
+                  ]
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "excel",
+              "default": "excel"
+            }
+          },
+          "required": [
+            "type",
+            "config"
+          ]
         }
       ],
       "required": [
