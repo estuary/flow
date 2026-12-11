@@ -25,6 +25,8 @@ captures:
     bindings: []
 YAML
 
+# Absent a cache directory, flowctl caches within the working directory.
+mkdir "${WORK}/cache"
 spec=$(DOCKER_CLI=bwrap XDG_CACHE_HOME="${WORK}/cache" \
     "${CARGO_TARGET_DIR:-target}/debug/flowctl" raw spec --source "${WORK}/flow.yaml")
 grep -q configSchema <<<"${spec}"
