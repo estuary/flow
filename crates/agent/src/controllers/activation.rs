@@ -224,6 +224,7 @@ async fn handle_shard_failures<C: ControlPlane>(
         }
     }
     if observed_shard_failures > 0 {
+        status.healthy_since = None;
         // If we've just observed a shard failure, then update the shard status to reflect that
         if let Some(shards_status) = status.shard_status.as_mut() {
             if shards_status.status == ShardsStatus::Failed {
@@ -296,6 +297,20 @@ async fn activate_new_build<C: ControlPlane>(
     failure_retention_threshold: DateTime<Utc>,
     max_shard_status_interval: chrono::Duration,
 ) -> Result<Option<NextRun>, anyhow::Error> {
+    // A controller run that publishes or activates a new build doesn't handle
+    // queued `ShardFailed` messages, and activation deletes the outgoing
+    // build's failure records. End the healthy period if any of those failures
+    // happened during it.
+    if let Some(since) = status.healthy_since
+        && control_plane
+            .get_shard_failures(state.catalog_name.clone())
+            .await?
+            .iter()
+            .any(|f| f.ts >= since)
+    {
+        status.healthy_since = None;
+    }
+
     do_activate(update_started_at, state, status, control_plane).await?;
     let has_task_shards = has_task_shards(state);
     if has_task_shards {
@@ -310,6 +325,7 @@ async fn activate_new_build<C: ControlPlane>(
         // Clear an existing shard status in case the spec has transitioned
         // to no longer having shards.
         status.shard_status.take();
+        status.healthy_since = None;
         // Resolve any open shard failed alerts that may be firing.
         alerts::resolve_alert(alerts_status, AlertType::ShardFailed);
     }
@@ -344,7 +360,10 @@ fn should_resolve_alert(
     status
         .shard_status
         .as_ref()
-        .is_some_and(|s| s.status == ShardsStatus::Ok && (now - s.first_ts) >= resolve_after)
+        .is_some_and(|s| s.status == ShardsStatus::Ok)
+        && status
+            .healthy_since
+            .is_some_and(|since| now - since >= resolve_after)
         && status
             .last_failure
             .as_ref()
@@ -414,6 +433,23 @@ async fn update_shard_health<C: ControlPlane>(
         }
         None => (now, 1),
     };
+    match new_status {
+        ShardsStatus::Failed => status.healthy_since = None,
+        ShardsStatus::Pending => {}
+        ShardsStatus::Ok => {
+            // Time spent `Pending`, such as while a new build starts, doesn't
+            // count toward the healthy period.
+            let pending = match &status.shard_status {
+                Some(prev) if prev.status == ShardsStatus::Pending => now - prev.first_ts,
+                _ => chrono::Duration::zero(),
+            };
+            status.healthy_since = Some(
+                status
+                    .healthy_since
+                    .map_or(first_ts, |since| since + pending),
+            );
+        }
+    }
     status.shard_status = Some(ShardStatusCheck {
         count,
         first_ts,
