@@ -76,6 +76,12 @@ task read a collection with `JournalRead` or write it with `JournalAppend`.
 Publication (`publications::specs::spec_collection_denials`) and discover
 merges require the same bits, so a published spec may run.
 
+`billing/db.rs` serves GraphQL invoices: frozen invoices and manual bills from
+PostgreSQL, plus previews for unfrozen months starting at the later of August
+2023 and the tenant's creation month. [`billing-types`](../billing-types/README.md)
+calculates previews from Bigtable usage. Reports are read and previews
+calculated only for the requested page.
+
 ## Development
 
 > **NOTE:** All commands below should be run from inside the Lima VM.
