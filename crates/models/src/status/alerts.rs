@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
     Serialize,
     Deserialize,
     schemars::JsonSchema,
+    strum::VariantArray,
 )]
 #[cfg_attr(
     feature = "async-graphql",
@@ -36,6 +37,7 @@ pub enum AlertType {
     TaskAutoDisabledIdle,
     BackgroundPublicationFailed,
     BindingsAutoDisabled,
+    BillingThresholdExceeded,
 }
 
 impl std::fmt::Display for AlertType {
@@ -47,10 +49,22 @@ impl std::fmt::Display for AlertType {
 impl AlertType {
     /// Events complete when recorded and send only their firing notification.
     pub fn is_event(&self) -> bool {
-        matches!(
-            self,
-            Self::BindingsAutoDisabled | Self::TaskAutoDisabledFailing | Self::TaskAutoDisabledIdle
-        )
+        match self {
+            AlertType::AutoDiscoverFailed => false,
+            AlertType::BackgroundPublicationFailed => false,
+            AlertType::BindingsAutoDisabled => true,
+            AlertType::BillingThresholdExceeded => false,
+            AlertType::DataMovementStalled => false,
+            AlertType::FreeTrial => false,
+            AlertType::FreeTrialEnding => false,
+            AlertType::FreeTrialStalled => false,
+            AlertType::MissingPaymentMethod => false,
+            AlertType::ShardFailed => false,
+            AlertType::TaskAutoDisabledFailing => true,
+            AlertType::TaskAutoDisabledIdle => true,
+            AlertType::TaskChronicallyFailing => false,
+            AlertType::TaskIdle => false,
+        }
     }
 
     pub fn name(&self) -> &'static str {
@@ -68,9 +82,11 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => "task_auto_disabled_idle",
             AlertType::BackgroundPublicationFailed => "background_publication_failed",
             AlertType::BindingsAutoDisabled => "bindings_auto_disabled",
+            AlertType::BillingThresholdExceeded => "billing_threshold_exceeded",
         }
     }
 
+    /// Every alert type, in the order that `alertTypes` lists them.
     pub fn all() -> &'static [AlertType] {
         &[
             AlertType::AutoDiscoverFailed,
@@ -86,6 +102,7 @@ impl AlertType {
             AlertType::MissingPaymentMethod,
             AlertType::BackgroundPublicationFailed,
             AlertType::BindingsAutoDisabled,
+            AlertType::BillingThresholdExceeded,
         ]
     }
 
@@ -106,6 +123,7 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => false,
             AlertType::BackgroundPublicationFailed => false,
             AlertType::BindingsAutoDisabled => false,
+            AlertType::BillingThresholdExceeded => true,
         }
     }
 
@@ -125,6 +143,7 @@ impl AlertType {
             AlertType::TaskAutoDisabledIdle => "Task Auto-Disabled (Idle)",
             AlertType::BackgroundPublicationFailed => "Background Publication Failed",
             AlertType::BindingsAutoDisabled => "Bindings Auto-Disabled",
+            AlertType::BillingThresholdExceeded => "Billing Threshold Exceeded",
         }
     }
 
@@ -170,6 +189,9 @@ impl AlertType {
             AlertType::BindingsAutoDisabled => {
                 "Reports each batch of materialization bindings automatically disabled because of an incompatible schema change."
             }
+            AlertType::BillingThresholdExceeded => {
+                "Triggers when month-to-date charges reach the configured amount."
+            }
         }
     }
 
@@ -189,6 +211,8 @@ impl AlertType {
             AlertType::BackgroundPublicationFailed => false,
             // The alert is the only notification that a binding was disabled.
             AlertType::BindingsAutoDisabled => true,
+            // The alert can't fire until a tenant sets an amount.
+            AlertType::BillingThresholdExceeded => true,
             AlertType::DataMovementStalled => true,
             AlertType::FreeTrial => true,
             AlertType::FreeTrialEnding => true,
@@ -208,6 +232,7 @@ impl AlertType {
             AlertType::AutoDiscoverFailed => false,
             AlertType::BackgroundPublicationFailed => false,
             AlertType::BindingsAutoDisabled => false,
+            AlertType::BillingThresholdExceeded => false,
             AlertType::DataMovementStalled => false,
             AlertType::FreeTrial => true,
             AlertType::FreeTrialEnding => true,
@@ -290,28 +315,108 @@ pub struct ControllerAlert {
     /// templates. Serialized with `#[serde(flatten)]` so keys become top-level
     /// JSON fields alongside `state`, `first_ts`, etc. Avoid using keys that
     /// collide with the struct's own field names.
+    /// Written and read through the alert type's arguments struct.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+impl ControllerAlert {
+    pub fn set_extra(&mut self, arguments: &impl Serialize) {
+        self.extra = to_arguments(arguments);
+    }
+
+    pub fn extra_as<T: serde::de::DeserializeOwned>(&self) -> serde_json::Result<T> {
+        serde_json::from_value(serde_json::to_value(&self.extra)?)
+    }
+}
+
 pub type Alerts = BTreeMap<AlertType, ControllerAlert>;
+
+/// Converts an alert type's arguments struct into alert arguments.
+pub fn to_arguments(arguments: &impl Serialize) -> BTreeMap<String, serde_json::Value> {
+    match serde_json::to_value(arguments).expect("alert arguments serialize") {
+        serde_json::Value::Object(map) => map.into_iter().collect(),
+        other => panic!("alert arguments must serialize as an object, not {other}"),
+    }
+}
+
+// Arguments of each alert type, which notification templates read as
+// `arguments.<field>`. A live spec alert's struct is its `ControllerAlert::extra`.
+// Controllers read `extra` back from statuses that older agents wrote, so
+// fields added later must be optional. Arguments stored in `alert_history`
+// are never read back into these structs: open alerts hold arguments written
+// by older agents, and a notification that fails to render is retried.
+
+/// Arguments of `free_trial`, `free_trial_ending`, `free_trial_stalled` and
+/// `missing_payment_method`.
+#[derive(Debug, Serialize)]
+pub struct TrialAlertArguments {
+    pub tenant: String,
+    pub trial_start: Option<chrono::NaiveDate>,
+    /// The trial ends at the start of this UTC date.
+    pub trial_end: Option<chrono::NaiveDate>,
+    pub has_credit_card: bool,
+    pub plan_state: PlanState,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanState {
+    FreeTier,
+    FreeTrial,
+    Paid,
+}
+
+/// Arguments of `billing_threshold_exceeded`.
+#[derive(Debug, Serialize)]
+pub struct BillingThresholdExceededArguments {
+    pub tenant: String,
+    /// The billed month, like "January 2024".
+    pub month: String,
+    pub threshold_usd_cents: u32,
+    pub subtotal_usd_cents: u64,
+}
+
+/// `ControllerAlert::extra` of `task_chronically_failing`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskChronicallyFailingArguments {
+    pub disable_at: chrono::NaiveDate,
+    pub failing_since: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `task_idle`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TaskIdleArguments {
+    pub disable_at: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `task_auto_disabled_failing`.
+#[derive(Debug, Serialize)]
+pub struct TaskAutoDisabledFailingArguments {
+    pub failing_since: chrono::NaiveDate,
+}
+
+/// `ControllerAlert::extra` of `data_movement_stalled`.
+#[derive(Debug, Serialize)]
+pub struct DataMovementStalledArguments {
+    pub bytes_processed: u64,
+    /// The alert's interval, as formatted by `humantime`.
+    pub evaluation_interval: String,
+}
+
+/// `ControllerAlert::extra` of `bindings_auto_disabled`.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BindingsAutoDisabledArguments {
+    pub bindings: Vec<super::AutoDisabledBinding>,
+}
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn test_event_alert_types() {
+    fn test_all_lists_each_alert_type_once() {
         use super::AlertType;
-        assert_eq!(
-            AlertType::all()
-                .iter()
-                .copied()
-                .filter(AlertType::is_event)
-                .collect::<Vec<_>>(),
-            [
-                AlertType::TaskAutoDisabledFailing,
-                AlertType::TaskAutoDisabledIdle,
-                AlertType::BindingsAutoDisabled
-            ]
-        );
+        let mut all = AlertType::all().to_vec();
+        all.sort();
+        assert_eq!(all, <AlertType as strum::VariantArray>::VARIANTS);
     }
 }

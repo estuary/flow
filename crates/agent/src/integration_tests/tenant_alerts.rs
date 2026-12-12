@@ -204,7 +204,73 @@ async fn test_claimed_notification_after_silent_close() {
     assert_eq!(state, (true, false));
 }
 
+/// A tenant's billing threshold alert emails its subscribers when it fires,
+/// and its resolution sends no email.
+#[tokio::test]
+async fn test_billing_threshold_alert() {
+    let mut harness = TestHarness::init("billing_threshold_alert").await;
+    harness.setup_tenant("moose").await;
+
+    // The tenant subscriber should receive one email even with both
+    // subscriptions. The address subscribed only to `moose/alerts/` gets none.
+    let tenant_email = "moose@billing_threshold_alert.test";
+    for email in [tenant_email, "nested@moose.test"] {
+        control_plane_api::alert_subscriptions::create_alert_subscription(
+            "moose/alerts/",
+            email,
+            &[AlertType::BillingThresholdExceeded],
+            None,
+            &mut harness.pool.acquire().await.unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+
+    // The subtotal of a contract with only a recurring fee doesn't depend on
+    // the day of the month.
+    let task_id: models::Id = sqlx::query_scalar(
+        "update tenants set plan_kind = 'contract', collection_method = 'send_invoice', recurring_usd_cents = 1000 \
+         where tenant = 'moose/' returning controller_task_id",
+    )
+    .fetch_one(&harness.pool)
+    .await
+    .unwrap();
+
+    let threshold = |usd_cents: u32| serde_json::json!({"billingThresholdExceeded": {"condition": {"usdCents": usd_cents}}});
+    harness.upsert_alert_config("moose/", threshold(1000)).await;
+    run_tenant_controller(task_id, &mut harness).await;
+    let alert = harness
+        .assert_alert_firing(
+            "moose/alerts/billing_threshold_exceeded",
+            AlertType::BillingThresholdExceeded,
+        )
+        .await;
+    alert.assert_emails_sent(&[tenant_email]);
+    assert_eq!(
+        "Estuary: Month-to-date charges for moose/ reached $10.00",
+        alert.notifications[0].subject
+    );
+
+    harness.upsert_alert_config("moose/", threshold(1001)).await;
+    run_tenant_controller(task_id, &mut harness).await;
+    let resolved = harness.assert_alert_resolved(alert.alert.id).await;
+    resolved.assert_emails_sent(&[]);
+    assert!(
+        resolved.notification_state.is_null(),
+        "notification must finish"
+    );
+}
+
+/// Wakes and runs the tenant controller. Each test step changes state that a
+/// wake message, or the tenant's next daily check, would have it evaluate.
 async fn run_tenant_controller(task_id: models::Id, harness: &mut TestHarness) {
+    sqlx::query(
+        "select internal.wake_tenant_controller(tenant) from tenants where controller_task_id = $1",
+    )
+    .bind(task_id)
+    .execute(&harness.pool)
+    .await
+    .expect("failed to wake the tenant controller");
     harness.set_min_task_wake_at(task_id).await;
     assert_eq!(
         Some(task_id),

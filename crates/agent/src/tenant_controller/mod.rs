@@ -2,9 +2,11 @@
 
 mod alerts;
 mod billing_contact;
+mod billing_threshold;
 mod free_trial;
 mod outcome;
 mod quotas;
+mod trial_alerts;
 
 use crate::tenant_controller::outcome::Outcome;
 use anyhow::Context;
@@ -13,7 +15,7 @@ use billing_types::{CollectionMethod, PlanKind};
 use control_plane_api::billing::{self, BillingProvider};
 use std::sync::Arc;
 
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TaskStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub failures: u32,
@@ -25,6 +27,62 @@ pub struct TaskStatus {
 
 fn is_zero(i: &u32) -> bool {
     *i == 0
+}
+
+impl TaskStatus {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Records a failed attempt, and returns the backoff before its retry.
+    pub fn failed(
+        &mut self,
+        err: &anyhow::Error,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> std::time::Duration {
+        self.failures += 1;
+        let backoff = retry_backoff(self.failures);
+        self.next_retry =
+            Some(now + chrono::TimeDelta::from_std(backoff).expect("backoff fits a TimeDelta"));
+        self.last_error = Some(format!("{err:#}"));
+        backoff
+    }
+}
+
+/// The status of a step that schedules its own checks.
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+pub struct CheckStatus {
+    /// When the step's next check is due. A step without one checks at every
+    /// poll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_check: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, skip_serializing_if = "TaskStatus::is_default")]
+    pub task_status: TaskStatus,
+}
+
+impl CheckStatus {
+    /// How long until the step's retry or next check is due, or `None` if it's
+    /// due now.
+    pub fn wait(&self, now: chrono::DateTime<chrono::Utc>) -> Option<std::time::Duration> {
+        let at = self.task_status.next_retry.or(self.next_check)?;
+        (at > now).then(|| (at - now).to_std().expect("`at` is after `now`"))
+    }
+
+    /// Records a successful check, which scheduled the next at `next_check`.
+    pub fn succeeded(
+        &mut self,
+        next_check: Option<chrono::DateTime<chrono::Utc>>,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Outcome {
+        *self = Self {
+            next_check,
+            task_status: TaskStatus::default(),
+        };
+        match next_check {
+            Some(at) => Outcome::Sleep((at - now).to_std().unwrap_or_default()),
+            None => Outcome::Idle,
+        }
+    }
 }
 
 pub fn retry_backoff(failures: u32) -> std::time::Duration {
@@ -49,9 +107,11 @@ pub struct TenantControllerState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_status: Option<quotas::QuotaUpdateStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub free_trial: Option<free_trial::FreeTrialStatus>,
+    pub free_trial: Option<CheckStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alerts: Option<TaskStatus>,
+    pub trial_alerts: Option<CheckStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_threshold: Option<CheckStatus>,
 }
 
 pub struct TenantController {
@@ -148,11 +208,32 @@ impl Executor for TenantController {
             quota_status.task_status.next_retry = None;
         }
 
-        // Billing contact and quotas run only when woken by a message or once a
-        // retry of their own failure is due. Alerts read the payment method of
-        // every tenant that needs one. They share one retrieval of the tenant's
-        // Stripe customer, which other polls skip.
         let now = chrono::Utc::now();
+
+        // The free trial check runs first, since a trial it starts makes the
+        // trial alerts due.
+        let trial_start = tenant.trial_start;
+        let free_trial_status = state.free_trial.get_or_insert_with(Default::default);
+        let mut result = free_trial::check(
+            free_trial_status,
+            pool,
+            &mut tenant,
+            &self.catalog_stats,
+            now,
+        )
+        .await?;
+
+        // Trial alerts are evaluated at their own checks, when this poll started
+        // a trial, and when a message may report a changed payment method.
+        let trial_alerts_status = state.trial_alerts.get_or_insert_with(Default::default);
+        let trial_alerts_wait = trial_alerts_status
+            .wait(now)
+            .filter(|_| !woken_by_message && tenant.trial_start == trial_start);
+
+        // Billing contact and quotas run only when woken by a message or once a
+        // retry of their own failure is due. Trial alerts read the payment
+        // method of a tenant that needs one. They share one retrieval of the
+        // tenant's Stripe customer, which other polls skip.
         let retry_due = |status: &TaskStatus| {
             status.failures != 0 && status.next_retry.is_none_or(|at| at <= now)
         };
@@ -161,7 +242,7 @@ impl Executor for TenantController {
                 if woken_by_message
                     || retry_due(billing_status)
                     || retry_due(&quota_status.task_status)
-                    || tenant.needs_payment_method() =>
+                    || (trial_alerts_wait.is_none() && tenant.needs_payment_method()) =>
             {
                 Some(
                     billing::find_customer(pool, provider.as_ref(), &tenant.tenant)
@@ -172,7 +253,6 @@ impl Executor for TenantController {
             _ => None,
         };
 
-        let mut result = Outcome::Idle;
         if woken_by_message || billing_status.failures != 0 {
             result = result.combine(
                 billing_contact::reconcile(
@@ -191,22 +271,32 @@ impl Executor for TenantController {
             );
         }
 
-        let free_trial_status = state.free_trial.get_or_insert_with(Default::default);
-        result = result.combine(
-            free_trial::check(
-                free_trial_status,
-                pool,
-                &mut tenant,
-                &self.catalog_stats,
-                now,
-            )
-            .await?,
-        );
+        result = result.combine(match trial_alerts_wait {
+            Some(wait) => Outcome::Sleep(wait),
+            None => {
+                trial_alerts::evaluate(trial_alerts_status, pool, &tenant, customer.as_ref(), now)
+                    .await?
+            }
+        });
 
-        // Alerts run last, so that they see a trial started by this poll.
-        let alerts_status = state.alerts.get_or_insert_with(Default::default);
-        result = result
-            .combine(alerts::evaluate(alerts_status, pool, &tenant, customer.as_ref(), now).await?);
+        // The billing threshold is evaluated at its own checks, and when a
+        // message may report a changed amount.
+        let threshold_status = state.billing_threshold.get_or_insert_with(Default::default);
+        result = result.combine(
+            match threshold_status.wait(now).filter(|_| !woken_by_message) {
+                Some(wait) => Outcome::Sleep(wait),
+                None => {
+                    billing_threshold::evaluate(
+                        threshold_status,
+                        pool,
+                        &tenant,
+                        &self.catalog_stats,
+                        now,
+                    )
+                    .await?
+                }
+            },
+        );
 
         match result.wait() {
             None => Ok(Action::Suspend),
@@ -240,6 +330,16 @@ mod tests {
         .unwrap();
         assert_eq!(ready.len(), 1);
         automations::executors::poll_task(ready.pop().unwrap(), heartbeat_timeout)
+            .await
+            .unwrap();
+    }
+
+    /// Replaces the controller's state and makes it due to poll.
+    async fn set_state(pool: &sqlx::PgPool, tenant: &str, state: TenantControllerState) {
+        sqlx::query("UPDATE internal.tasks SET inner_state = $2, wake_at = NOW() WHERE task_id = (SELECT controller_task_id FROM tenants WHERE tenant = $1)")
+            .bind(tenant)
+            .bind(Json(state))
+            .execute(pool)
             .await
             .unwrap();
     }
@@ -295,7 +395,8 @@ mod tests {
         assert_eq!(provider.update_billing_profile_call_count(), 1);
         assert_eq!(state.free_trial.as_ref().unwrap().next_check, next_check);
 
-        // A poll before a pending retry is due doesn't retry the billing contact.
+        // A poll before a pending retry or any check is due retrieves no
+        // customer, and doesn't retry the billing contact.
         let mut state = state;
         state.billing_contact = Some(TaskStatus {
             failures: 1,
@@ -309,8 +410,117 @@ mod tests {
             .await
             .unwrap();
         poll_ready(&server, &pool).await;
-        assert_eq!(provider.retrieve_customer_call_count(), 3);
+        assert_eq!(provider.retrieve_customer_call_count(), 2);
         assert_eq!(provider.update_billing_profile_call_count(), 1);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn trial_started_by_a_poll_fires_its_alerts(pool: sqlx::PgPool) {
+        let tenant = "tenantControllerTrialStart/";
+        let provider = Arc::new(InMemoryBillingProvider::new());
+        provider.add_customer(tenant, "cus_trial", None);
+        let client = Arc::new(catalog_stats::test_util::connect_emulator("estuary-local").await);
+        catalog_stats::test_util::delete_rows_with_prefix(&client, tenant)
+            .await
+            .unwrap();
+        // Three days of task usage today is beyond the free tier.
+        let today = chrono::Utc::now()
+            .date_naive()
+            .and_time(chrono::NaiveTime::MIN)
+            .and_utc();
+        let usage = free_trial::tests::stats(tenant, today, 3 * 24 * 3600, 0);
+        catalog_stats::test_util::seed_rows(&client, &[(catalog_stats::Grain::Daily, usage)])
+            .await
+            .unwrap();
+        let server = automations::Server::new()
+            .register(TenantController::new(Some(provider.clone()), client));
+
+        sqlx::query("INSERT INTO tenants (tenant, stripe_customer_id) VALUES ($1, 'cus_trial')")
+            .bind(tenant)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The free trial check is due, and trial alerts aren't.
+        let state = TenantControllerState {
+            trial_alerts: Some(CheckStatus {
+                next_check: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
+                task_status: TaskStatus::default(),
+            }),
+            ..Default::default()
+        };
+        set_state(&pool, tenant, state).await;
+        poll_ready(&server, &pool).await;
+
+        // The poll that starts the trial evaluates trial alerts.
+        let open: Vec<String> = sqlx::query_scalar(
+            "select alert_type::text from alert_history where starts_with(catalog_name, $1) and resolved_at is null order by 1",
+        )
+        .bind(tenant)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(open, ["free_trial", "missing_payment_method"]);
+        assert_eq!(provider.retrieve_customer_call_count(), 1);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn billing_threshold_waits_for_its_check_or_a_wake(pool: sqlx::PgPool) {
+        let tenant = "tenantControllerThreshold/";
+        let client = Arc::new(catalog_stats::test_util::connect_emulator("estuary-local").await);
+        catalog_stats::test_util::delete_rows_with_prefix(&client, tenant)
+            .await
+            .unwrap();
+        let server = automations::Server::new().register(TenantController::new(None, client));
+        // The subtotal of a contract with only a recurring fee is that fee.
+        sqlx::query("INSERT INTO tenants (tenant, plan_kind, collection_method, recurring_usd_cents) VALUES ($1, 'contract', 'send_invoice', 1000)")
+            .bind(tenant)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let set_amount = |usd_cents: u32| {
+            sqlx::query("INSERT INTO alert_configs (catalog_prefix_or_name, config) VALUES ($1, $2) ON CONFLICT (catalog_prefix_or_name) DO UPDATE SET config = excluded.config")
+                .bind(tenant)
+                .bind(Json(serde_json::json!({"billingThresholdExceeded": {"condition": {"usdCents": usd_cents}}})))
+                .execute(&pool)
+        };
+        let open = || {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM alert_history WHERE alert_type = 'billing_threshold_exceeded' AND starts_with(catalog_name, $1) AND resolved_at IS NULL)",
+            )
+            .bind(tenant)
+            .fetch_one(&pool)
+        };
+        let state = || {
+            sqlx::query_scalar::<_, Json<TenantControllerState>>(
+                "SELECT t.inner_state FROM tenants te JOIN internal.tasks t ON te.controller_task_id = t.task_id WHERE te.tenant = $1",
+            )
+            .bind(tenant)
+            .fetch_one(&pool)
+        };
+
+        set_amount(1000).await.unwrap();
+        poll_ready(&server, &pool).await;
+        assert!(open().await.unwrap());
+        let Json(checked) = state().await.unwrap();
+        let next_check = checked.billing_threshold.as_ref().unwrap().next_check;
+        assert!(next_check.is_some());
+
+        // A poll before the next check doesn't see the raised amount.
+        set_amount(1001).await.unwrap();
+        set_state(&pool, tenant, checked).await;
+        poll_ready(&server, &pool).await;
+        assert!(open().await.unwrap());
+        let Json(unchecked) = state().await.unwrap();
+        assert_eq!(unchecked.billing_threshold.unwrap().next_check, next_check);
+
+        // A wake does.
+        sqlx::query("SELECT internal.wake_tenant_controller($1)")
+            .bind(tenant)
+            .execute(&pool)
+            .await
+            .unwrap();
+        poll_ready(&server, &pool).await;
+        assert!(!open().await.unwrap());
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]

@@ -1,0 +1,19 @@
+---
+source: crates/agent/src/tenant_controller/billing_threshold.rs
+expression: "results.join(\"\\n\")"
+---
+no amount: wait=None failures=0 | []
+below the amount: wait=Some(3600) failures=0 | []
+reaches the amount: wait=Some(3600) failures=0 | [May 2026 open]
+still over the amount: wait=Some(3600) failures=0 | [May 2026 open]
+stats unavailable: wait=Some(60) failures=1 | [May 2026 open]
+stats recover: wait=Some(3600) failures=0 | [May 2026 open]
+amount raised: wait=Some(3600) failures=0 | [May 2026 resolved]
+amount lowered: wait=Some(3600) failures=0 | [May 2026 resolved, May 2026 open]
+over in a new month: wait=Some(3600) failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 open]
+still over in the new month: wait=Some(3600) failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 open]
+disabled: wait=None failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 resolved]
+enabled again: wait=Some(3600) failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 resolved, June 2026 open]
+removed: wait=None failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 resolved, June 2026 resolved]
+enabled without an amount: wait=None failures=0 | [May 2026 resolved, May 2026 resolved, June 2026 resolved, June 2026 resolved]
+last arguments: {"month":"June 2026","subtotal_usd_cents":1000,"tenant":"billingThreshold/","threshold_usd_cents":1000}
