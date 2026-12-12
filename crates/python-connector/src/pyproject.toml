@@ -8,8 +8,9 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Pyright and pytest are required: on each Validate, pyright type-checks
-# the project and then pytest runs its tests.
+# A type checker and pytest are required. On each Validate, each installed
+# type checker (pyright, ty, or both) checks the project, and then pytest
+# runs its tests.
 dev = ["pyright>=1.1", "pytest>=8"]
 
 [tool.uv]
@@ -25,8 +26,8 @@ typeCheckingMode = "strict"
 extraPaths = ["flow_generated/python"]
 
 [tool.pytest.ini_options]
-# A task's directory needn't be an identifier (`source-acme/`), and its tests
-# import its modules relatively, which only the `importlib` mode supports.
+# A task's tests import its modules relatively. The `importlib` mode imports
+# them without changing `sys.path`.
 addopts = "--import-mode=importlib"
 # As for pyright: the project root, and then the generated types.
 pythonpath = [".", "flow_generated/python"]

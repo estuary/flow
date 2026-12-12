@@ -1,20 +1,20 @@
 # A capture implemented by a user-authored Python connector, written with the
 # Estuary CDK. It's a multi-file reference: the capture's directory is named for
-# the final component of its name (`source-hello/`), and its `__init__.py`
+# the final component of its name (`source_hello/`), and its `__init__.py`
 # exports the `Connector` which the platform runs. Its modules import one
 # another relatively. `flowctl raw discover` wrote its bindings and collection
 # from the connector's models.
 captures:
-  examples/source-hello:
+  examples/source_hello:
     endpoint:
       python:
         files:
           - pyproject.toml
-          - source-hello/__init__.py
-          - source-hello/api.py
-          - source-hello/models.py
-          - source-hello/resources.py
-          - source-hello/test_api.py
+          - source_hello/__init__.py
+          - source_hello/api.py
+          - source_hello/models.py
+          - source_hello/resources.py
+          - source_hello/test_api.py
         # Parsed by the connector's EndpointConfig model, which is generated
         # from `spec.configSchema`.
         config:

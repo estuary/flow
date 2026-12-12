@@ -1,8 +1,8 @@
 ---
 source: crates/capture-python/src/lib.rs
-expression: "generated_module_py(\"acmeCo/source-acme\", &spec).unwrap()"
+expression: "generated_module_py(\"acmeCo/source_acme\", &spec).unwrap()"
 ---
-"""Generated types of capture acmeCo/source-acme, from its declared `spec`."""
+"""Generated types of capture acmeCo/source_acme, from its declared `spec`."""
 import typing as _typing
 import pydantic as _pydantic
 from estuary_cdk.capture import common

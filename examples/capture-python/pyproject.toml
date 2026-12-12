@@ -1,5 +1,5 @@
 [project]
-name = "source-hello"
+name = "source_hello"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
@@ -22,8 +22,8 @@ typeCheckingMode = "standard"
 extraPaths = ["flow_generated/python"]
 
 [tool.pytest.ini_options]
-# A task's directory needn't be an identifier (`source-acme/`), and its tests
-# import its modules relatively, which only the `importlib` mode supports.
+# A task's tests import its modules relatively. The `importlib` mode imports
+# them without changing `sys.path`.
 addopts = "--import-mode=importlib"
 # As for pyright: the project root, and then the generated types.
 pythonpath = [".", "flow_generated/python"]

@@ -41,15 +41,18 @@ def discriminated(models: list[type[pydantic.BaseModel]], fallback: type[pydanti
         return fallback
     if len(models) == 1:
         return models[0]
-    return typing.Annotated[
-        typing.Union[tuple(typing.Annotated[model, pydantic.Tag(str(index))] for index, model in enumerate(models))],
+    # A type checker rejects runtime values within a type expression, but
+    # doesn't check the subscripts of an Any.
+    union: typing.Any = typing.Union
+    annotated: typing.Any = typing.Annotated
+    return annotated[
+        union[tuple(annotated[model, pydantic.Tag(str(index))] for index, model in enumerate(models))],
         pydantic.Discriminator(transform_of),
     ]
 
 
-# A union is built at runtime and hidden from pyright, which fails to analyze
-# a written-out union of a few hundred members. Each transform's method is
-# instead typed by its own Read in IDerivation.
+# A union is built at runtime and hidden from the type checker. Each
+# transform's method is instead typed by its own Read in IDerivation.
 if typing.TYPE_CHECKING:
     Read = typing.Any
 else:
@@ -147,7 +150,7 @@ async def serve(
     """Serve the requests of a session, which follow its Open."""
 
     # Each transform's method, indexed by its `transform` as are READS.
-    # Pyright can't relate an index to a method's Read, so they're typed loosely.
+    # A type checker can't relate an index to a method's Read, so they're typed loosely.
     transform_methods: list[collections.abc.Callable[[typing.Any], collections.abc.AsyncIterator[Document]]] = [
 TRANSFORM_METHODS
     ]

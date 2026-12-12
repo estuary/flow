@@ -22,7 +22,7 @@ of a task (`Spec`, `Files`) is `models::custom_connector`.
   renders [`src/pyproject.toml`](src/pyproject.toml).
 - [`Staged`](src/staged.rs) — a project staged into a temporary directory,
   from its `files` and its generated files (`Staged::of_project`). It installs
-  the project, checks it with its pyright and pytest, and runs user code
+  the project, checks it with its type checker and pytest, and runs user code
   within its environment.
 - [`connector.rs`](src/connector.rs) — what each connector shares: its process
   `main`, the `declared_spec` and `oauth2` of its Spec responses, and the
@@ -47,7 +47,7 @@ of a task (`Spec`, `Files`) is `models::custom_connector`.
 | No `uv.lock` | `Resolve`: fresh lock, sync with `dev` | `Resolve`: fresh lock, sync without `dev` |
 
 A fresh lock is never kept. Validate installs the `dev` group because it
-provides pyright and pytest. A listed lock is checked because `uv sync --frozen` with a
+provides the type checker and pytest. A listed lock is checked because `uv sync --frozen` with a
 stale lock succeeds, and silently omits newly added dependencies.
 
 ## Generated Python
@@ -66,16 +66,47 @@ stale lock succeeds, and silently omits newly added dependencies.
   `to_snake_case` and `to_pascal_case`. Distinct names may collide, which the
   connector rejects.
 
+## Type checking
+
+Validate type-checks a project with each type checker which its `dev`
+dependency group installs: pyright, ty, or both (`Staged::check`). It must
+install at least one.
+
+- **pyright is the default.** The starter `pyproject.toml` lists it, and
+  configures its `strict` mode.
+- **ty is the alternative.** A project lists `ty>=1` in place of `pyright`, and
+  configures it in its `pyproject.toml`:
+
+  ```toml
+  [tool.ty.environment]
+  # The project root, and then the generated types, as on the PYTHONPATH.
+  root = [".", "flow_generated/python"]
+
+  [tool.ty.terminal]
+  # ty has no `strict` mode. This makes its warnings fail Validate.
+  error-on-warning = true
+  ```
+
+- **Generated code passes both.** `examples/derive-patterns` and
+  `examples/materialize-python` use ty, so `ci:catalog-test` checks generated
+  code under it. The other examples and fixtures (such as
+  `crates/disk-daemon/tests/fixtures`) use pyright. A generated suppression
+  names both tools' rules (`pydantic::ast`).
+- **ty follows Pydantic's lax mode.** It accepts a `str` argument for an `int`
+  field of a model which isn't strict, as Pydantic coerces it.
+
 ## Non-obvious details
 
+- **The task's directory must be a Python identifier** (`is_task_dir`), as ty
+  can't resolve relative imports within any other directory. Validation fails
+  a task whose name's final component isn't one, which is never sanitized.
 - **The task's directory is loaded by path**, as the package `__flow_task__`
-  (`load_task_py`). So the directory needn't be an identifier (`source-acme/`),
-  and can't collide with a dependency.
+  (`load_task_py`). So it can't collide with a dependency.
 - **Tests are project configuration too.** Validate runs `pytest` under the
   project's own `[tool.pytest.ini_options]`. The starter selects the
-  `importlib` import mode, as a test module of a task's directory imports its
-  modules relatively, and pytest's default mode requires an identifier
-  directory. A project having no tests passes (pytest's exit status 5).
+  `importlib` import mode, which imports a task's test modules (and their
+  relative imports) without changing `sys.path`. A project having no tests
+  passes (pytest's exit status 5).
 - **`Staged` and `connector.rs` are behind the default `staged` feature.**
   `validation` is built for WASM, and depends on this crate without it.
 - **The cooldown is project configuration**, not a CLI flag. The starter
