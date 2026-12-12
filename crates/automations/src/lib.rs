@@ -35,7 +35,7 @@ pub mod task_types {
     pub const LIVE_SPEC_CONTROLLER: TaskType = TaskType(2);
     pub const PUBLICATIONS: TaskType = TaskType(3);
     pub const DISCOVERS: TaskType = TaskType(4);
-    pub const EVOLUTIONS: TaskType = TaskType(5);
+    // Task type 5 is reserved for retired evolution jobs.
     pub const CONNECTOR_TAGS: TaskType = TaskType(7);
     pub const DATA_PLANE_MIGRATION: TaskType = TaskType(8);
     /// Sends notifications when alerts are fired or resolved
