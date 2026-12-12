@@ -18,6 +18,7 @@ expression: edges
           "subtotal": 700
         }
       ],
+      "projection": null,
       "subtotal": 700
     }
   },
@@ -87,6 +88,9 @@ expression: edges
           "subtotal": 28
         }
       ],
+      "projection": {
+        "subtotal": 1128
+      },
       "subtotal": 1128
     }
   },
@@ -124,6 +128,7 @@ expression: edges
           "subtotal": 2500
         }
       ],
+      "projection": null,
       "subtotal": 2500
     }
   }

@@ -86,6 +86,8 @@ pub struct Invoice {
     pub extra: async_graphql::Json<serde_json::Value>,
     #[graphql(skip)]
     stripe_invoice_id: Option<String>,
+    #[graphql(skip)]
+    preview: Option<billing_types::invoices::Preview>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
@@ -136,6 +138,16 @@ impl InvoicePaymentDetails {
 
 #[ComplexObject]
 impl Invoice {
+    /// Daily subtotals and the month-end estimate for a preview invoice.
+    /// Final and manual invoices return null.
+    async fn projection(&self) -> Result<Option<billing_types::invoices::InvoiceProjection>> {
+        Ok(self
+            .preview
+            .as_ref()
+            .map(billing_types::invoices::Preview::projection)
+            .transpose()?)
+    }
+
     async fn amount_due(&self, ctx: &Context<'_>) -> Result<Option<i64>> {
         Ok(self
             .stripe_invoice(ctx)
@@ -187,6 +199,7 @@ impl Invoice {
             line_items: async_graphql::Json(row.line_items),
             extra: async_graphql::Json(row.extra),
             stripe_invoice_id: row.stripe_invoice_id,
+            preview: row.preview,
         }
     }
 
@@ -647,10 +660,13 @@ mod tests {
     }
 
     const INVOICE_DETAILS: &str = r#"
-        query($tenant: String!, $filter: InvoiceFilter, $first: Int) {
+        query($tenant: String!, $filter: InvoiceFilter, $first: Int, $withDays: Boolean! = false) {
           tenant(name: $tenant) { billing {
             invoices(first: $first, filter: $filter) {
-              edges { node { dateStart dateEnd invoiceType subtotal lineItems extra amountDue } }
+              edges { node {
+                dateStart dateEnd invoiceType subtotal lineItems extra amountDue
+                projection { subtotal days @include(if: $withDays) { date subtotal projected } }
+              } }
             }
           } }
         }
@@ -730,7 +746,7 @@ mod tests {
 
         let current: serde_json::Value = server.graphql(&json!({
             "query": INVOICE_DETAILS,
-            "variables": {"tenant": prefix, "first": 1, "filter": {"invoiceType": {"eq": "PREVIEW"}}}
+            "variables": {"tenant": prefix, "first": 1, "withDays": true, "filter": {"invoiceType": {"eq": "PREVIEW"}}}
         }), Some(&token)).await;
         assert!(current.get("errors").is_none(), "{current:#}");
         let current_invoice = &invoices_page(&current)["edges"][0]["node"];
@@ -739,6 +755,13 @@ mod tests {
         assert_eq!(current_invoice["subtotal"], 1128);
         assert_eq!(current_invoice["extra"]["processed_data_gb"], 1.5);
         assert_eq!(current_invoice["extra"]["task_usage_hours"], 1.5);
+        let projection = &current_invoice["projection"];
+        let days = projection["days"].as_array().unwrap();
+        let last_actual = days.iter().rfind(|day| day["projected"] == false).unwrap();
+        assert_eq!(last_actual["subtotal"], current_invoice["subtotal"]);
+        assert_eq!(days.first().unwrap()["date"], current_invoice["dateStart"]);
+        assert_eq!(days.last().unwrap()["date"], current_invoice["dateEnd"]);
+        assert_eq!(days.last().unwrap()["subtotal"], projection["subtotal"]);
     }
 
     #[sqlx::test(
