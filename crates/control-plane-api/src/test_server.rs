@@ -277,7 +277,6 @@ impl crate::publications::builds::Builder for NoopBuilder {
         _pub_id: models::Id,
         _build_id: models::Id,
         _tmpdir: &std::path::Path,
-        _logs_tx: crate::logs::Tx,
         _logs_token: sqlx::types::Uuid,
     ) -> anyhow::Result<build::Output> {
         panic!("NoopBuilder::build called in test - this should not happen for authorization tests")

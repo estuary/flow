@@ -1,5 +1,6 @@
-use crate::{connectors::ConnectorFactory, jobs, logs};
+use crate::{connectors::ConnectorFactory, logs};
 use anyhow::Context;
+use futures::StreamExt;
 use models::Id;
 use rand::RngCore;
 use sqlx::types::Uuid;
@@ -16,7 +17,6 @@ pub trait Builder: Send + Sync + std::fmt::Debug {
         pub_id: Id,
         build_id: Id,
         tmpdir: &path::Path,
-        logs_tx: logs::Tx,
         logs_token: sqlx::types::Uuid,
     ) -> anyhow::Result<build::Output>;
 }
@@ -43,7 +43,6 @@ impl Builder for BuilderImpl {
         pub_id: Id,
         build_id: Id,
         tmpdir: &path::Path,
-        logs_tx: logs::Tx,
         logs_token: sqlx::types::Uuid,
     ) -> anyhow::Result<build::Output> {
         let connectors = self
@@ -64,8 +63,6 @@ impl Builder for BuilderImpl {
             pub_id,
             build_id,
             tmpdir,
-            logs_tx,
-            logs_token,
             connectors.as_ref(),
             &trial_stores,
         )
@@ -78,6 +75,9 @@ pub fn new_builder(connector_factory: std::sync::Arc<dyn ConnectorFactory>) -> B
     Box::new(BuilderImpl::new(connector_factory))
 }
 
+/// Attempts to upload a build database before its publication fails.
+const PERSIST_ATTEMPTS: u64 = 3;
+
 async fn build_catalog(
     builds_root: &url::Url,
     draft: tables::DraftCatalog,
@@ -85,8 +85,6 @@ async fn build_catalog(
     pub_id: Id,
     build_id: Id,
     tmpdir: &path::Path,
-    logs_tx: logs::Tx,
-    logs_token: sqlx::types::Uuid,
     connectors: &validation::Connectors<'_>,
     trial_stores: &std::collections::BTreeSet<String>,
 ) -> anyhow::Result<build::Output> {
@@ -135,33 +133,28 @@ async fn build_catalog(
     )?;
     let dest_url = builds_root.join(&build_id_str)?;
 
-    // The gsutil job needs to access the GOOGLE_APPLICATION_CREDENTIALS environment variable,
-    // so we cannot use `jobs::run` here.
-    let persist_job = jobs::run_without_removing_env(
-        "persist",
-        &logs_tx,
-        logs_token,
-        &mut if dest_url.scheme() == "file" {
-            // Allow tests to run in environments without `gsutil`.
-            let mut cmd = async_process::Command::new("cp");
-            cmd.arg(&db_path).arg(dest_url.path());
-            cmd
-        } else {
-            let mut cmd = async_process::Command::new("gsutil");
-            cmd.arg("-q")
-                .arg("cp")
-                .arg(&db_path)
-                .arg(dest_url.to_string());
-            cmd
-        },
-    )
-    .await
-    .with_context(|| format!("persisting built sqlite DB {db_path:?}"))?;
+    // An upload is atomic, so a failed one is retried from the start.
+    let mut attempt = 1;
+    loop {
+        let file = tokio::fs::File::open(&db_path)
+            .await
+            .with_context(|| format!("opening built sqlite DB {db_path:?}"))?;
+        let body = tokio_util::io::ReaderStream::new(file)
+            .map(|chunk| chunk.context("reading built sqlite DB"))
+            .boxed();
 
-    if !persist_job.success() {
-        anyhow::bail!("persist of {db_path:?} exited with an error");
+        match crate::object_store::put(&dest_url, body).await {
+            Ok(()) => return Ok(output),
+            Err(err) if attempt == PERSIST_ATTEMPTS => {
+                return Err(err.context(format!("persisting built sqlite DB {db_path:?}")));
+            }
+            Err(err) => {
+                tracing::warn!(?err, attempt, %dest_url, "failed to persist build (will retry)");
+                tokio::time::sleep(std::time::Duration::from_secs(attempt)).await;
+                attempt += 1;
+            }
+        }
     }
-    Ok(output)
 }
 
 /// Run a built catalog's tests, returning a `tables::Error` per test case that
