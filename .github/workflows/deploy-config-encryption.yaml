@@ -18,7 +18,7 @@ jobs:
       packages: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0  # Required for git describe to find tags
@@ -35,13 +35,13 @@ jobs:
           echo "image=us-central1-docker.pkg.dev/estuary-control/ghcr/estuary/config-encryption:${TAG}" >> $GITHUB_OUTPUT
 
       - name: Authenticate with GCP Workload Identity Federation
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v2.1.13
         with:
           service_account: cd-github-actions@estuary-control.iam.gserviceaccount.com
           workload_identity_provider: projects/1084703453822/locations/global/workloadIdentityPools/github-actions/providers/github-actions-provider
 
       - name: Deploy Cloud Run service `config-encryption`
-        uses: google-github-actions/deploy-cloudrun@v2
+        uses: google-github-actions/deploy-cloudrun@v2.7.6
         with:
           service: config-encryption
           project_id: estuary-control

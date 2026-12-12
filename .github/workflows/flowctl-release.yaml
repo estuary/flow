@@ -34,7 +34,7 @@ jobs:
             assetName: flowctl-multiarch-macos
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v2.8.0
       - uses: dtolnay/rust-toolchain@stable
 
       # Linux build steps:
@@ -97,7 +97,7 @@ jobs:
 
       # This step applies to all platforms
       - name: Upload release asset
-        uses: actions/upload-release-asset@v1
+        uses: actions/upload-release-asset@v1.0.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

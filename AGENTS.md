@@ -49,6 +49,12 @@ go build -tags libsqlite3 ./go/bindings
 mise run build:go-protobufs
 mise run build:rust-protobufs
 
+# Regenerate .github/workflows/actions.lock (required after adding a workflow or
+# changing a `uses:` line). Reference actions by exact release, such as
+# actions/checkout@v5.1.0. Needs the extension at the version CI pins:
+#   gh extension install github/gh-actions-lock --pin v0.5.1
+gh actions-lock
+
 # pgTAP tests, which pass only against a freshly reset database.
 supabase db reset && mise run ci:sql-tap
 

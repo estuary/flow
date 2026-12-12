@@ -17,7 +17,7 @@ jobs:
       packages: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
 
       - name: Get image tag
         id: image-tag
@@ -26,13 +26,13 @@ jobs:
           echo "image=us-central1-docker.pkg.dev/estuary-control/ghcr/estuary/control-plane-agent:${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Authenticate with GCP Workload Identity Federation
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v2.1.13
         with:
           service_account: cd-github-actions@estuary-control.iam.gserviceaccount.com
           workload_identity_provider: projects/1084703453822/locations/global/workloadIdentityPools/github-actions/providers/github-actions-provider
 
       - name: Update Cloud Run service `agent-api`
-        uses: google-github-actions/deploy-cloudrun@v2
+        uses: google-github-actions/deploy-cloudrun@v2.7.6
         with:
           service: agent-api
           project_id: estuary-control

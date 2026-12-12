@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # Other dependencies get Dependabot's security updates, which don't need an
+  # entry here.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    # Minor and patch updates share one pull request. Each major update gets
+    # its own, since it may need changes on our side.
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
