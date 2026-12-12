@@ -103,7 +103,6 @@ deno test --allow-all supabase/functions/tests/
 
 ### Data Flow Management
 - **`live_spec_flows`** - Directed dependencies between specifications (data lineage)
-- **`evolutions`** - Schema evolution operations maintaining backward compatibility
 - **`storage_mappings`** - Storage configuration applied to published specifications
 
 ### Operations & Monitoring
