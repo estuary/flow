@@ -16,7 +16,15 @@ fn executions(outcome: &common::Outcome) -> String {
     let mut rows = Vec::new();
     for built in outcome.built_captures.iter() {
         let execution = built.spec.as_ref().and_then(|spec| spec.execution.as_ref());
-        rows.push(format!("capture {}: {execution:?}", built.capture));
+        let disk = built
+            .spec
+            .as_ref()
+            .and_then(|spec| spec.disk_journal_template.as_ref());
+        rows.push(format!(
+            "capture {}: {execution:?}{}",
+            built.capture,
+            disk.map_or("", |_| " with disk")
+        ));
     }
     for built in outcome.built_collections.iter() {
         let Some(spec) = &built.spec else { continue };
@@ -24,15 +32,25 @@ fn executions(outcome: &common::Outcome) -> String {
             continue;
         };
         rows.push(format!(
-            "derivation {}: {:?}",
-            built.collection, derivation.execution
+            "derivation {}: {:?}{}",
+            built.collection,
+            derivation.execution,
+            derivation
+                .disk_journal_template
+                .as_ref()
+                .map_or("", |_| " with disk")
         ));
     }
     for built in outcome.built_materializations.iter() {
         let execution = built.spec.as_ref().and_then(|spec| spec.execution.as_ref());
         rows.push(format!(
-            "materialization {}: {execution:?}",
-            built.materialization
+            "materialization {}: {execution:?}{}",
+            built.materialization,
+            built
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.disk_journal_template.as_ref())
+                .map_or("", |_| " with disk")
         ));
     }
     for error in outcome.errors.iter() {

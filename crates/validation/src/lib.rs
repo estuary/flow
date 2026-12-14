@@ -872,7 +872,6 @@ mod test {
                 "acmeCo/capture",
                 models::CatalogType::Capture,
                 true,
-                false,
                 Some(&egress),
                 &models::ShardTemplate::default(),
                 &mut errors,
@@ -931,14 +930,10 @@ fn walk_execution(
     name: &str,
     task_type: models::CatalogType,
     vmm: bool,
-    has_persistent_disk: bool,
     egress: Option<&models::Egress>,
     shards: &models::ShardTemplate,
     errors: &mut tables::Errors,
 ) -> Option<Box<proto_flow::flow::ConnectorExecution>> {
-    if vmm && has_persistent_disk {
-        Error::VmmPersistentDisk.push(scope.push_prop("persistentDisk"), errors);
-    }
     if vmm && !shards.uses_runtime_v2(task_type) {
         Error::VmmRequiresRuntimeV2 {
             entity,

@@ -290,7 +290,6 @@ async fn walk_derivation(
         collection,
         models::CatalogType::Collection,
         vmm,
-        persistent_disk.is_some(),
         egress.as_ref(),
         &shards,
         errors,

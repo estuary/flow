@@ -184,7 +184,6 @@ async fn walk_materialization(
         materialization,
         models::CatalogType::Materialization,
         vmm,
-        persistent_disk.is_some(),
         egress.as_ref(),
         &shards,
         errors,

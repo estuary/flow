@@ -158,7 +158,6 @@ async fn walk_capture(
         capture,
         models::CatalogType::Capture,
         vmm,
-        persistent_disk.is_some(),
         egress.as_ref(),
         &shards,
         errors,

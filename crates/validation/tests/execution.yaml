@@ -18,8 +18,10 @@ test://example/catalog.yaml:
       derive:
         using:
           python:
-            module: python module placeholder
+            files: {pyproject.toml: "", vmm-derivation/__init__.py: ""}
         vmm: true
+        persistentDisk: {}
+        egress: {}
         shards:
           flags:
             enable-runtime-v2: "true"
@@ -71,10 +73,11 @@ test://example/catalog.yaml:
     # Captures default to the V2 runtime.
     acmeCo/vmm-capture:
       endpoint:
-        connector:
-          image: source/image
-          config: {}
+        python:
+          files: {pyproject.toml: "", vmm-capture/__init__.py: ""}
       vmm: true
+      persistentDisk: {}
+      egress: {}
       bindings:
         - resource: { table: one }
           target: acmeCo/source
@@ -106,10 +109,11 @@ test://example/catalog.yaml:
   materializations:
     acmeCo/vmm-materialization:
       endpoint:
-        connector:
-          image: materialize/image
-          config: {}
+        python:
+          files: {pyproject.toml: "", vmm-materialization/__init__.py: ""}
       vmm: true
+      persistentDisk: {}
+      egress: {}
       shards:
         flags:
           enable-runtime-v2: "true"
@@ -135,21 +139,24 @@ driver:
 
   derivations:
     acmeCo/vmm-derivation:
-      execution: { vmm: true }
+      execution: { vmm: true, egress: {} }
       connectorType: IMAGE
       config:
         image: ghcr.io/estuary/derive-python:stable
         config:
-          module: python module placeholder
+          _python: {files: {pyproject.toml: "", vmm-derivation/__init__.py: ""}, spec: {}}
       shuffleKeyTypes: []
       transforms:
         - readOnly: true
 
   captures:
     acmeCo/vmm-capture:
-      execution: { vmm: true }
+      execution: { vmm: true, egress: {} }
       connectorType: IMAGE
-      config: { image: source/image, config: {} }
+      config:
+        image: ghcr.io/estuary/capture-python:stable
+        config:
+          _python: {files: {pyproject.toml: "", vmm-capture/__init__.py: ""}, spec: {}}
       bindings:
         - resourcePath: [one]
     acmeCo/ordinary-capture:
@@ -160,9 +167,12 @@ driver:
 
   materializations:
     acmeCo/vmm-materialization:
-      execution: { vmm: true }
+      execution: { vmm: true, egress: {} }
       connectorType: IMAGE
-      config: { image: materialize/image, config: {} }
+      config:
+        image: ghcr.io/estuary/materialize-python:stable
+        config:
+          _python: {files: {pyproject.toml: "", vmm-materialization/__init__.py: ""}, spec: {}}
       bindings:
         - constraints:
             id: { type: 2, reason: "location required" }
