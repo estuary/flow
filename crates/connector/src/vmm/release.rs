@@ -178,7 +178,7 @@ pub(crate) async fn release(
                 );
             }
             Action::RemoveContainers(ids) => {
-                let mut args = vec!["rm", "--force", "--time=0", "--ignore"];
+                let mut args = vec!["rm", "--force", "--time=0", "--ignore", "--volumes"];
                 args.extend(ids.iter().map(String::as_str));
                 release.containers = removed(command(podman, &args).await.map(|_| ()));
             }
@@ -355,7 +355,7 @@ async fn remove_unrecorded(podman: &str, state_dir: &str, problems: &mut Vec<Pro
             "container",
             &["ps", "--all"],
             "{{.Names}}",
-            &["rm", "--force", "--time=0", "--ignore"],
+            &["rm", "--force", "--time=0", "--ignore", "--volumes"],
         ),
         (
             "network",

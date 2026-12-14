@@ -400,8 +400,9 @@ pub fn start(run: &Run, spec: Spec) -> Vmm {
             vcpus: 2,
             disk_mib: spec.disk_mib,
             persistent_disk: persistent_dir
-                .as_deref()
-                .map(|host_dir| connector::vmm_argv::PersistentDisk { host_dir }),
+                .clone()
+                .map(connector::proto::request::start::Volume::HostDir)
+                .as_ref(),
             options: &[],
         },
     );

@@ -40,6 +40,7 @@ pub(crate) struct Guard {
 
 struct Input {
     vmm: Vmm,
+    volume: Option<crate::proto::request::start::Volume>,
     eligible: &'static Eligible,
     egress: TaskEgress,
     /// TCP ports of the task's built spec.
@@ -99,11 +100,6 @@ pub(crate) async fn start(
     Guard,
     futures::future::BoxFuture<'static, anyhow::Error>,
 )> {
-    if ctx.start.volume.is_some() {
-        return Err(super::refuse(tonic::Status::invalid_argument(
-            "VMM execution does not support Start.volume",
-        )));
-    }
     // A VMM needs a Linux host, as does this launch's IO. Elsewhere the start
     // is refused before anything is pulled or created.
     if !cfg!(target_os = "linux") {
@@ -113,6 +109,7 @@ pub(crate) async fn start(
     }
     let input = Input {
         vmm: vmm.clone(),
+        volume: ctx.start.volume.clone(),
         eligible,
         egress,
         ports,
@@ -176,6 +173,7 @@ async fn launch(
 ) -> anyhow::Result<Launched> {
     let Input {
         vmm,
+        volume,
         eligible,
         egress,
         ports,
@@ -243,7 +241,7 @@ async fn launch(
             connector_mounts: &connector_mounts,
             plane: *plane,
             task_name,
-            persistent_disk: None,
+            persistent_disk: volume.as_ref(),
             egress,
             ports,
         },
@@ -725,7 +723,11 @@ async fn teardown(input: &Input, owned: Option<Owned>) {
 /// reported, by the release which follows.
 async fn stop(podman: &str, container: Option<&str>, attached: Option<Attached>) {
     if let Some(id) = container {
-        _ = release::command(podman, &["rm", "--force", "--time=0", "--ignore", id]).await;
+        _ = release::command(
+            podman,
+            &["rm", "--force", "--time=0", "--ignore", "--volumes", id],
+        )
+        .await;
     }
     let Some(Attached {
         mut child,

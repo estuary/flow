@@ -4,8 +4,9 @@
 //! probes nothing, so whether this host can carry the plan out is for the
 //! launch.
 
-use super::argv::{self, Exited, PersistentDisk};
+use super::argv::{self, Exited};
 use super::{Eligible, TaskEgress, Vmm};
+use crate::proto::request::start;
 use anyhow::Context;
 
 /// `sun_path` holds 108 bytes, its terminating NUL among them.
@@ -30,7 +31,7 @@ pub(crate) struct Launch<'a> {
     pub connector_mounts: &'a str,
     pub plane: crate::Plane,
     pub task_name: &'a str,
-    pub persistent_disk: Option<PersistentDisk<'a>>,
+    pub persistent_disk: Option<&'a start::Volume>,
     pub egress: &'a TaskEgress,
     /// TCP ports of the task's built spec, or none for a request lacking one.
     pub ports: &'a [u32],
@@ -110,7 +111,7 @@ pub(crate) fn plan(vmm: &Vmm, launch: &Launch) -> anyhow::Result<Plan> {
 
     check_mount_value(&image_inspection.id).context("inspected connector image ID")?;
     check_share(&mount).with_context(|| format!("connector mount {mount:?}"))?;
-    if let Some(PersistentDisk { host_dir }) = persistent_disk {
+    if let Some(start::Volume::HostDir(host_dir)) = persistent_disk {
         check_share(host_dir).with_context(|| format!("persistent disk {host_dir:?}"))?;
     }
 
@@ -289,7 +290,8 @@ fn check_mount_value(value: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod test {
-    use super::{Launch, PersistentDisk, Plan};
+    use super::{Launch, Plan};
+    use crate::proto::request::start;
     use crate::vmm::Vmm;
     use serde_json::json;
 
@@ -399,12 +401,8 @@ mod test {
             "--cgroup-parent=",
         ];
 
-        for persistent_disk in [
-            None,
-            Some(PersistentDisk {
-                host_dir: "/var/lib/flow/disks/acmeCo-state",
-            }),
-        ] {
+        let disk = start::Volume::HostDir("/var/lib/flow/disks/acmeCo-state".to_string());
+        for persistent_disk in [None, Some(&disk)] {
             let plan = super::plan(
                 &vmm,
                 &Launch {
@@ -891,6 +889,7 @@ host grant {grant:?}
 
         let vmm = vmm(&[]);
         let inspection = inspection(json!({}), json!({}));
+        let disk = start::Volume::HostDir("/var/lib/disk,rw".to_string());
         let cases: Vec<(&str, Launch)> = vec![
             (
                 "a relative mounts directory",
@@ -916,9 +915,7 @@ host grant {grant:?}
             (
                 "a comma in the persistent disk",
                 Launch {
-                    persistent_disk: Some(PersistentDisk {
-                        host_dir: "/var/lib/disk,rw",
-                    }),
+                    persistent_disk: Some(&disk),
                     ..launch(&inspection)
                 },
             ),
