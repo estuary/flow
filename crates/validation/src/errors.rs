@@ -291,8 +291,6 @@ pub enum Error {
     },
     #[error("connector returned wrong number of bindings (expected {expect}, got {got})")]
     WrongConnectorBindings { expect: usize, got: usize },
-    #[error("VMM execution does not support persistentDisk")]
-    VmmPersistentDisk,
     #[error(
         "{entity} {name} requests VMM execution, which requires the V2 runtime, but its shards select the V1 runtime (see shard flag {flag:?})"
     )]
