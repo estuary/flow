@@ -59,6 +59,18 @@ pub fn shape_to_avro(shape: doc::Shape) -> apache_avro::Schema {
     schema::shape_to_avro(&default_naming(), json::Location::Root, shape, true)
 }
 
+/// Map a [`doc::Shape`] into its equivalent AVRO schema, with a top-level
+/// record named `root`. Nested records share the namespace of `root` and
+/// extend its name with their location, as `com.acme.Order_obj_bar`.
+pub fn shape_to_avro_named(root: &RecordName, shape: doc::Shape) -> apache_avro::Schema {
+    schema::shape_to_avro(
+        &Naming::Flat(root.clone()),
+        json::Location::Root,
+        shape,
+        true,
+    )
+}
+
 /// Map the [`doc::Shape`] at `loc` into its equivalent AVRO schema, naming its
 /// records as if nested within a top-level record named [`DEFAULT_RECORD_NAME`].
 /// If the location is not required and has no non-null default, it may implicitly be none.
@@ -74,6 +86,17 @@ pub fn located_shape_to_avro(
 /// named `Key` in namespace [`DEFAULT_RECORD_NAME`].
 pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> apache_avro::Schema {
     schema::key_to_avro(&default_naming(), key, shape)
+}
+
+/// Map key pointers of a [`doc::Shape`] into an AVRO record of the key,
+/// named for `root` with suffix `Key`, as `com.acme.OrderKey`.
+/// Its nested records are named as by [`shape_to_avro_named`].
+pub fn key_to_avro_named(
+    root: &RecordName,
+    key: &[json::Pointer],
+    shape: doc::Shape,
+) -> apache_avro::Schema {
+    schema::key_to_avro(&Naming::Flat(root.clone()), key, shape)
 }
 
 /// Map a JSON schema bundle and key pointers into its equivalent AVRO schema.

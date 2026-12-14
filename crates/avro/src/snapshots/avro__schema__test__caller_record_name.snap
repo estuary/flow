@@ -1,0 +1,117 @@
+---
+source: crates/avro/src/schema.rs
+expression: "json!({ \"key\": &key, \"value\": &value, })"
+---
+{
+  "key": {
+    "fields": [
+      {
+        "name": "_flow_key",
+        "type": {
+          "fields": [
+            {
+              "name": "p1",
+              "type": "string"
+            }
+          ],
+          "name": "OrderKeyParts",
+          "namespace": "com.acme.orders",
+          "type": "record"
+        }
+      }
+    ],
+    "name": "OrderKey",
+    "namespace": "com.acme.orders",
+    "type": "record"
+  },
+  "value": {
+    "fields": [
+      {
+        "name": "id",
+        "type": "string"
+      },
+      {
+        "name": "lines",
+        "type": {
+          "items": {
+            "fields": [
+              {
+                "name": "sku",
+                "type": "string"
+              }
+            ],
+            "name": "Order_lines__items",
+            "namespace": "com.acme.orders",
+            "type": "record"
+          },
+          "type": "array"
+        }
+      },
+      {
+        "name": "maybe",
+        "type": [
+          {
+            "fields": [
+              {
+                "name": "qux",
+                "type": "string"
+              }
+            ],
+            "name": "Order_maybe",
+            "namespace": "com.acme.orders",
+            "type": "record"
+          },
+          "null"
+        ]
+      },
+      {
+        "name": "mixed",
+        "type": [
+          {
+            "fields": [
+              {
+                "name": "json",
+                "type": "string"
+              }
+            ],
+            "name": "Order_mixed_RawJSON",
+            "namespace": "com.acme.orders",
+            "type": "record"
+          },
+          "null"
+        ]
+      },
+      {
+        "name": "obj",
+        "type": {
+          "fields": [
+            {
+              "name": "bar",
+              "type": {
+                "fields": [
+                  {
+                    "name": "baz",
+                    "type": "long"
+                  }
+                ],
+                "name": "Order_obj_bar",
+                "namespace": "com.acme.orders",
+                "type": "record"
+              }
+            },
+            {
+              "name": "foo",
+              "type": "boolean"
+            }
+          ],
+          "name": "Order_obj",
+          "namespace": "com.acme.orders",
+          "type": "record"
+        }
+      }
+    ],
+    "name": "Order",
+    "namespace": "com.acme.orders",
+    "type": "record"
+  }
+}

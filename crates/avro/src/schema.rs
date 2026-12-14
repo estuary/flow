@@ -11,6 +11,11 @@ pub enum Naming {
     /// A nested record's fullname extends the root's fullname with each
     /// segment of its location, as `root.obj.RawJSON`.
     Dotted(avro::Name),
+    /// A nested record shares the root's namespace and extends its name with
+    /// each segment of its location, as `com.acme.Order_obj_RawJSON`.
+    /// Java and C# code generators map a namespace to a package, so a record
+    /// can't also be the namespace of others.
+    Flat(avro::Name),
 }
 
 impl Naming {
@@ -20,6 +25,10 @@ impl Naming {
             Self::Dotted(root) => {
                 Self::Dotted(avro::Name::new(&format!("{}.{suffix}", root.fullname(None))).unwrap())
             }
+            Self::Flat(root) => Self::Flat(avro::Name {
+                name: format!("{}{suffix}", root.name),
+                namespace: root.namespace.clone(),
+            }),
         }
     }
 
@@ -29,6 +38,10 @@ impl Naming {
             Self::Dotted(root) => {
                 avro::Name::new(&extend_name(root.fullname(None), '.', loc)).unwrap()
             }
+            Self::Flat(root) => avro::Name {
+                name: extend_name(root.name.clone(), '_', loc),
+                namespace: root.namespace.clone(),
+            },
         }
     }
 }
@@ -405,6 +418,64 @@ mod test {
         let key = &["/id"];
         let key: Vec<_> = key.iter().map(|p| json::Pointer::from(*p)).collect();
         insta::assert_json_snapshot!(schema_test(&fixture, &key));
+    }
+
+    #[test]
+    fn test_caller_record_name() {
+        let fixture = json!({
+          "type": "object",
+          "properties": {
+            "id": {"type": "string"},
+            "obj": {
+              "type": "object",
+              "properties": {
+                "foo": {"type": "boolean"},
+                "bar": {
+                  "type": "object",
+                  "properties": {"baz": {"type": "integer"}},
+                  "required": ["baz"],
+                  "additionalProperties": false,
+                },
+              },
+              "required": ["foo", "bar"],
+              "additionalProperties": false,
+            },
+            "maybe": {
+              "type": ["object", "null"],
+              "properties": {"qux": {"type": "string"}},
+              "required": ["qux"],
+              "additionalProperties": false,
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {"sku": {"type": "string"}},
+                "required": ["sku"],
+                "additionalProperties": false,
+              },
+            },
+            "mixed": {"type": ["integer", "string"]},
+          },
+          "required": ["id", "obj", "lines"],
+          "additionalProperties": false,
+        })
+        .to_string();
+
+        let key = &["/id"];
+        let key: Vec<_> = key.iter().map(|p| json::Pointer::from(*p)).collect();
+        let schema = doc::validation::build_bundle(fixture.as_bytes()).unwrap();
+        let validator = doc::Validator::new(schema).unwrap();
+        let shape = doc::Shape::infer(validator.schema(), validator.schema_index());
+
+        let root = crate::RecordName::new("com.acme.orders.Order").unwrap();
+        let key = crate::key_to_avro_named(&root, &key, shape.clone());
+        let value = crate::shape_to_avro_named(&root, shape);
+
+        insta::assert_json_snapshot!(json!({
+            "key": &key,
+            "value": &value,
+        }));
     }
 
     fn schema_test(json_schema: &str, key: &[json::Pointer]) -> serde_json::Value {
