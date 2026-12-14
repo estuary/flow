@@ -129,10 +129,13 @@ func (s *store) List(ctx context.Context, prefix string, callback func(path stri
 		q = storage.Query{
 			Prefix: prefix,
 		}
-		it  = s.client.Bucket(s.bucket).Objects(ctx, &q)
 		obj *storage.ObjectAttrs
 		err error
 	)
+	if err = q.SetAttrSelection([]string{"Name", "Updated"}); err != nil {
+		return fmt.Errorf("selecting GCS object attributes: %w", err)
+	}
+	var it = s.client.Bucket(s.bucket).Objects(ctx, &q)
 	for obj, err = it.Next(); err == nil; obj, err = it.Next() {
 		if strings.HasSuffix(obj.Name, "/") {
 			continue // Ignore directory-like objects
