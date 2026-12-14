@@ -68,7 +68,7 @@ integration suite.
 | `/rootfs` | ro | a private image-backed volume, mounted `readonly`, checked at startup and served read-only as the guest's root. |
 | `/sock` | rw | libkrun binds `init.sock` here, and the resolver binds `resolver.sock`, which libkrun dials for the guest's vsock port 49093. |
 | `/scratch-backing` | rw | holds the `O_TMPFILE` scratch, sized by `--disk-mib` and formatted ext4. `src/disk.rs` has the descriptor and format details. Guest discard releases deleted data blocks; the file is reclaimed when the VM exits. |
-| `/persistent-disk` | rw | only with `--persistent-disk`. `connector-guest-init` mounts it at `$CONNECTOR_MOUNT/persist`, `nodev,nosuid,noexec`, and does not chown it. |
+| `/persistent-disk` | rw | only with `--persistent-disk`. `connector-guest-init` mounts it at `$CONNECTOR_MOUNT/persist` with `nodev,nosuid,noexec,dax=always` and leaves ownership intact. DAX maps host file pages into the guest so the disk daemon can flush shared mappings at prepare. |
 
 These are the entire writable set: the launch line passes
 `--read-only-tmpfs=false`. `launch::check` verifies the read-only mounts

@@ -268,11 +268,20 @@ pub fn enter(krun: &dyn Krun, machine: &Machine) -> anyhow::Result<Infallible> {
     krun.set_vm_config(ctx, machine.vcpus, machine.memory_mib)?;
 
     // The container mounts also enforce read-only access (see `check_read_only`).
-    krun.add_virtiofs3(ctx, krun::ROOT_TAG, ROOTFS, true)?;
-    krun.add_virtiofs3(ctx, CONNECTOR_MOUNT_TAG, &machine.connector_mount, true)?;
+    krun.add_virtiofs3(ctx, krun::ROOT_TAG, ROOTFS, 0, true)?;
+    krun.add_virtiofs3(ctx, CONNECTOR_MOUNT_TAG, &machine.connector_mount, 0, true)?;
 
     if machine.persistent_disk {
-        krun.add_virtiofs3(ctx, PERSISTENT_DISK_TAG, PERSISTENT_DISK_SOURCE, false)?;
+        // DAX maps host pages into the guest so the disk daemon's syncfs
+        // includes shared mmap writes. The window is reused across files.
+        const DAX_WINDOW: u64 = 512 << 20;
+        krun.add_virtiofs3(
+            ctx,
+            PERSISTENT_DISK_TAG,
+            PERSISTENT_DISK_SOURCE,
+            DAX_WINDOW,
+            false,
+        )?;
     }
     // Each mount point follows its share: libkrun looks the share up by tag.
     let mut mount_points = vec![
@@ -693,10 +702,11 @@ mod tests {
             ctx: u32,
             tag: &str,
             path: &str,
+            shm_size: u64,
             read_only: bool,
         ) -> anyhow::Result<()> {
             self.record(format!(
-                "add_virtiofs3(ctx={ctx}, tag={tag:?}, path={path:?}, read_only={read_only})"
+                "add_virtiofs3(ctx={ctx}, tag={tag:?}, path={path:?}, shm_size={shm_size}, read_only={read_only})"
             ))
         }
 

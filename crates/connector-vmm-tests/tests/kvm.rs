@@ -1458,7 +1458,7 @@ fn persistent_disk() {
         .find(|line| line.starts_with(&format!("persistent-disk {persist} virtiofs ")))
         .unwrap_or_else(|| panic!("no persistent-disk mount in {mounts}"));
     let options: BTreeSet<&str> = line.split(' ').nth(3).unwrap_or("").split(',').collect();
-    for option in ["rw", "nosuid", "nodev", "noexec"] {
+    for option in ["rw", "nosuid", "nodev", "noexec", "dax=always"] {
         assert!(
             options.contains(option),
             "persistent-disk lacks {option}: {line}"
