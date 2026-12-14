@@ -46,7 +46,11 @@ loads through `bootstrap:vsock-loopback`.
   materialization through a local stack's control plane and reactor, with
   fixtures under `fixtures/platform/`. flowctl launches no VMM: each test
   attributes every launch to the reactor, and checks its egress, data,
-  restarts, teardown and pruning.
+  restarts, teardown and pruning. Run `mise run ci:connector-vmm-kvm --platform
+  journal_disk_round_trip` to check journal recovery across Docker and VMM
+  sessions. The probe repeats writes to the same byte across commits using
+  ordinary writes and a shared mapping, then crashes after syncing an
+  uncommitted overwrite.
 - `tests/release.rs`: the task's claim of its root and its resource
   cleanup, against stand-in commands and inert temporary fixtures.
 

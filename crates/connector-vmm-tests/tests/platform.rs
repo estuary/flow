@@ -788,3 +788,17 @@ fn a_python_materialization_through_the_platform() {
     delete_and_release(&platform, "materialize-delete");
     std::mem::drop(api);
 }
+
+#[test]
+fn journal_disk_round_trip() {
+    let platform = load();
+    expect_connector_init(&platform);
+    let status = std::process::Command::new("python3")
+        .arg(run::fixture("platform/disk/round_trip.py"))
+        .arg(&platform.flowctl)
+        .arg(platform.run_dir.join("disk"))
+        .status()
+        .expect("running disk recovery fixture");
+    assert!(status.success(), "{status}");
+    delete_and_release(&platform, "disk-delete");
+}
