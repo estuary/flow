@@ -1,0 +1,28 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/drafts/test.rs
+expression: denied
+---
+{
+  "data": null,
+  "errors": [
+    {
+      "extensions": {
+        "code": "FORBIDDEN",
+        "requiredBundleOptions": [
+          "Editor",
+          "Admin"
+        ]
+      },
+      "locations": [
+        {
+          "column": 7,
+          "line": 3
+        }
+      ],
+      "message": "PermissionDenied: the presented credential (user: bob@example.test) lacks the capability bits required for this operation. Retry with one of: Editor, Admin",
+      "path": [
+        "createDraft"
+      ]
+    }
+  ]
+}

@@ -21,6 +21,14 @@ expression: schema
     "ActivationStatus": {
       "description": "Status of the task shards running in the data-plane. This records information about\nthe activations of builds in the data-plane, including any subsequent re-activations\ndue to shard failures.",
       "properties": {
+        "healthy_since": {
+          "description": "The start of the task's current healthy period, used to resolve a\n`ShardFailed` alert. An `Ok` shard status check sets it, and an observed\nshard failure clears it. When shards return to `Ok` from `Pending`, it\nmoves forward by the time they spent `Pending`.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "last_activated": {
           "$ref": "#/$defs/Id",
           "description": "The build id that was last activated in the data plane.\nIf this is less than the `last_build_id` of the controlled spec,\nthen an activation is still pending."

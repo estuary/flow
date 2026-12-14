@@ -1810,7 +1810,7 @@ async fn exchange(
         })
         .unwrap();
     let mut spec = Box::pin(async move {
-        let mut responses = crate::image::open_connector(
+        let mut responses = crate::container::open_connector(
             channel,
             tokio_stream::wrappers::ReceiverStream::new(request_rx),
         )

@@ -233,13 +233,14 @@ const runtimeV2Flag = labels.FlagPrefix + "enable-runtime-v2"
 
 // useRuntimeV2 reports whether the shard's labels select the runtime-next path.
 //
-// Captures have ratcheted past opt-in: they run V2 unless the flag is
-// explicitly "false", which is now the only way to hold a capture on V1.
-// Derivations and materializations remain opt-in, requiring an explicit "true".
+// Captures and materializations have ratcheted past opt-in: they run V2
+// unless the flag is explicitly "false", which is now the only way to hold
+// them on V1. Derivations remain opt-in, requiring an explicit "true".
 func useRuntimeV2(set pf.LabelSet) bool {
 	var flag = set.ValueOf(runtimeV2Flag)
 
-	if set.ValueOf(labels.TaskType) == ops.TaskType_capture.String() {
+	switch set.ValueOf(labels.TaskType) {
+	case ops.TaskType_capture.String(), ops.TaskType_materialization.String():
 		return flag != "false"
 	}
 	return flag == "true"

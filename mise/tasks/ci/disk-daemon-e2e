@@ -7,7 +7,7 @@ set -euo pipefail
 # Prerequisites beyond those declared above. crates/e2e-support needs gazette to
 # spawn a real broker. See crates/disk-daemon/README.md for the rest:
 #  * build:rocksdb, run first -- build:gazette links RocksDB and Snappy
-#  * Linux 6.11 or later
+#  * Linux 6.15 or later
 #  * passwordless sudo -- the integration tests run as root, through `sudo -n`
 #  * e2fsprogs, for the cases which put ext4 on a disk
 #  * setpriv (util-linux), for the cases run as another uid

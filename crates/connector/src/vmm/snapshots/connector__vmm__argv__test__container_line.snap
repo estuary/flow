@@ -27,8 +27,8 @@ create
 --cpus=2
 --mount=type=volume,source=fv_0123456789abcdef,destination=/rootfs,readonly
 --mount=type=bind,source=/tmp/connector-mounts-0/mount-acme,target=/tmp/connector-mounts-0/mount-acme,readonly
---mount=type=bind,source=/var/lib/flow/connector-vmm/fv_0123456789abcdef/sock,target=/sock
---mount=type=bind,source=/var/lib/flow/connector-vmm/fv_0123456789abcdef/scratch,target=/scratch-backing
+--mount=type=bind,source=/var/lib/flow/connector-vmm/fv_0123456789abcdef/sock,target=/sock,relabel=private
+--mount=type=bind,source=/var/lib/flow/connector-vmm/fv_0123456789abcdef/scratch,target=/scratch-backing,relabel=private
 --label=acme=anvils
 ghcr.io/estuary/connector-vmm:dev
 run

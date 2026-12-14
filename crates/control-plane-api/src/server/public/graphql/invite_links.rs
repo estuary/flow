@@ -297,6 +297,14 @@ impl InviteLinksMutation {
         let env = ctx.data::<crate::Envelope>()?;
         let claims = env.claims()?;
 
+        // Redeeming adds a grant to the user, and a restricted token mustn't
+        // widen the user's own authority.
+        if claims.is_restricted() {
+            return Err(async_graphql::Error::new(
+                "Restricted tokens cannot redeem invite links",
+            ));
+        }
+
         // The paid check may call the billing provider, so it runs before the
         // transaction locks the invite link.
         let Some(catalog_prefix) = sqlx::query_scalar!(
@@ -526,6 +534,22 @@ mod test {
         insta::assert_json_snapshot!("create_invite", create_response, {
             ".data.createInviteLink.token" => "[token]"
         });
+
+        let redeem = serde_json::json!({
+            "query": r#"
+            mutation($token: UUID!) {
+                redeemInviteLink(token: $token) { catalogPrefix }
+            }"#,
+            "variables": { "token": invite_token }
+        });
+        let bob_restricted = server.make_restricted_access_token(
+            uuid::Uuid::from_bytes([0x22; 16]),
+            Some("bob@example.test"),
+            Some(vec!["CatalogRead".to_string()]),
+            Some(vec!["aliceCo/".to_string()]),
+        );
+        let refused: serde_json::Value = server.graphql(&redeem, Some(&bob_restricted)).await;
+        insta::assert_json_snapshot!("redeem_invite_restricted", refused);
 
         // Bob redeems the invite link.
         let redeem_response: serde_json::Value = server

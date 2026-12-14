@@ -69,6 +69,7 @@ StatusSnapshot {
                         status: Pending,
                     },
                 ),
+                healthy_since: None,
                 last_activated_at: Some(
                     2024-01-02T03:04:05.060Z,
                 ),
@@ -164,6 +165,7 @@ StatusSnapshot {
                         status: Pending,
                     },
                 ),
+                healthy_since: None,
                 last_activated_at: Some(
                     2024-01-02T03:04:05.060Z,
                 ),

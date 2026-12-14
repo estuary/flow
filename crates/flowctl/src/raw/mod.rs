@@ -594,7 +594,12 @@ impl GazctlEnv {
             }
             (None, None, Some(name)) => {
                 // New mode: --name (resolve data plane from catalog name)
-                let data_plane_name = self.resolve_data_plane_from_catalog_name(ctx, name).await?;
+                let Some(live) = crate::live_spec::fetch(ctx, name).await? else {
+                    anyhow::bail!("catalog spec '{name}' was not found");
+                };
+                let data_plane_name = live.data_plane_name.with_context(|| {
+                    format!("the data-plane of '{name}' isn't known yet; retry")
+                })?;
                 (data_plane_name, format!("{name}/"))
             }
             _ => {
@@ -629,44 +634,6 @@ impl GazctlEnv {
         println!("export CONSUMER_AUTH_TOKEN={reactor_token}");
 
         Ok(())
-    }
-
-    async fn resolve_data_plane_from_catalog_name(
-        &self,
-        ctx: &mut crate::CliContext,
-        catalog_name: &str,
-    ) -> anyhow::Result<String> {
-        #[derive(serde::Deserialize)]
-        struct LiveSpecResult {
-            data_plane_name: Option<String>,
-        }
-
-        let results: Vec<LiveSpecResult> = flow_client_next::postgrest::exec(
-            ctx.pg
-                .from("live_specs_ext")
-                .select("data_plane_name")
-                .eq("catalog_name", catalog_name)
-                .limit(1),
-            ctx.access_token().as_deref(),
-        )
-        .await?;
-
-        match results.first() {
-            Some(LiveSpecResult {
-                data_plane_name: Some(dp_name),
-            }) => Ok(dp_name.clone()),
-            Some(LiveSpecResult {
-                data_plane_name: None,
-            }) => {
-                anyhow::bail!(
-                    "Catalog spec '{}' exists but has no data plane assigned",
-                    catalog_name
-                )
-            }
-            None => {
-                anyhow::bail!("Catalog spec '{}' not found", catalog_name)
-            }
-        }
     }
 }
 

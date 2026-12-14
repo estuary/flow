@@ -100,23 +100,6 @@ pub(crate) fn plan(vmm: &Vmm, launch: &Launch) -> anyhow::Result<Plan> {
 
     let image_inspection = connector_init::inspect::Image::parse_from_json_slice(inspection)
         .context("parsing image inspection")?;
-    let inspected = crate::image::Declarations::parse(&image_inspection)?;
-    if !matches!(
-        (inspected.runtime_protocol, eligible.task_type),
-        (crate::RuntimeProtocol::Capture, ops::TaskType::Capture)
-            | (crate::RuntimeProtocol::Derive, ops::TaskType::Derivation)
-            | (
-                crate::RuntimeProtocol::Materialize,
-                ops::TaskType::Materialization
-            )
-    ) {
-        anyhow::bail!(
-            "connector protocol {:?} does not match requested type {:?}",
-            inspected.runtime_protocol,
-            eligible.task_type
-        );
-    }
-
     assert!(
         egress.cidrs.is_empty() || *plane != crate::Plane::Public,
         "vmm_for refuses CIDRs on a public plane"
@@ -845,11 +828,6 @@ host grant {grant:?}
                 "only a UDP port, which ordinary launches ignore too",
                 json!({}),
                 json!({"9000/udp": {}}),
-            ),
-            (
-                "another protocol",
-                json!({"FLOW_RUNTIME_PROTOCOL": "capture"}),
-                json!({}),
             ),
         ];
 

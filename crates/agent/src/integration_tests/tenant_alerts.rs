@@ -51,6 +51,14 @@ async fn test_tenant_alerts_happy_path() {
         "Estuary Free Trial",
         free_trial_alert.notifications[0].subject
     );
+    let trial_end = billing_types::trial_end(today);
+    assert!(
+        free_trial_alert.notifications[0]
+            .body
+            .contains(&format!("<strong>{trial_end}</strong>")),
+        "{}",
+        free_trial_alert.notifications[0].body
+    );
 
     // The trial ends in one to four days, as months have 28 to 31 days.
     set_free_trial_start_date(

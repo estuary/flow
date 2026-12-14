@@ -1,5 +1,4 @@
 use crate::{collection::CollectionJournalSelector, output::OutputType};
-use anyhow::Context;
 use time::OffsetDateTime;
 
 #[derive(clap::Args, Default, Debug, Clone)]
@@ -62,7 +61,8 @@ pub async fn read_collection(
             "cannot use --output {name} when reading collection data (only json is supported)",
         );
     }
-    let collection_spec = fetch_built_collection_spec(ctx, &selector.collection).await?;
+    let collection_spec =
+        crate::live_spec::fetch_built_collection(ctx, &selector.collection).await?;
 
     // The partition selector filters which of the collection's journals are read
     // (built from the real spec's partition template plus the user's --partitions).
@@ -88,41 +88,4 @@ pub async fn read_collection(
     );
 
     crate::shuffle_read::read_to_stdout(ctx.registry.clone(), task, factory, bounds.follow).await
-}
-
-/// Fetch the built `CollectionSpec` of a published collection from the control
-/// plane (`live_specs_ext`). The shuffle `Task::CollectionPartitions` needs the
-/// full spec: its key, schema, and partition template.
-async fn fetch_built_collection_spec(
-    ctx: &crate::CliContext,
-    collection: &str,
-) -> anyhow::Result<proto_flow::flow::CollectionSpec> {
-    #[derive(serde::Deserialize)]
-    struct LiveSpecResult {
-        built_spec: Option<models::RawValue>,
-    }
-
-    let results: Vec<LiveSpecResult> = flow_client_next::postgrest::exec(
-        ctx.pg
-            .from("live_specs_ext")
-            .select("built_spec")
-            .eq("catalog_name", collection)
-            .eq("spec_type", "collection")
-            .limit(1),
-        ctx.access_token().as_deref(),
-    )
-    .await
-    .context("fetching collection's built spec")?;
-
-    match results.into_iter().next() {
-        Some(LiveSpecResult {
-            built_spec: Some(spec),
-        }) => serde_json::from_str(spec.get()).context("parsing built CollectionSpec"),
-        Some(LiveSpecResult { built_spec: None }) => {
-            anyhow::bail!("collection '{collection}' exists but has no built spec")
-        }
-        None => anyhow::bail!(
-            "collection '{collection}' was not found (it may not exist, or you may not have access)"
-        ),
-    }
 }

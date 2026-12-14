@@ -25,10 +25,13 @@ async fn freezes_once_and_retains_invoices_and_stripe_ids(pool: sqlx::PgPool) {
     ).execute(&pool).await.unwrap();
 
     assert_eq!(
-        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August)
+        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August, None)
             .await
             .unwrap(),
-        500
+        billing_types::invoices::Frozen {
+            inserted: 500,
+            replaced: Vec::new()
+        }
     );
     let invoices: Vec<(String, chrono::DateTime<chrono::Utc>, serde_json::Value, Option<String>)> =
         sqlx::query_as("SELECT tenant::text, billed_month, report, stripe_invoice_id FROM internal.billing_historicals ORDER BY tenant, billed_month")
@@ -53,14 +56,80 @@ async fn freezes_once_and_retains_invoices_and_stripe_ids(pool: sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(
-        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August)
+        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August, None)
             .await
             .unwrap(),
-        0
+        billing_types::invoices::Frozen::default()
     );
     let after = sqlx::query_as("SELECT tenant::text, billed_month, report, stripe_invoice_id FROM internal.billing_historicals ORDER BY tenant, billed_month")
         .fetch_all(&pool).await.unwrap();
     assert_eq!(invoices, after);
+}
+
+#[sqlx::test(migrations = "../../supabase/migrations")]
+async fn named_tenants_replace_reports_and_retain_stripe_ids(pool: sqlx::PgPool) {
+    let client = catalog_stats::test_util::connect_emulator("estuary-local").await;
+    catalog_stats::test_util::delete_rows_with_prefix(&client, "freezeReplace")
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO tenants (tenant, recurring_usd_cents, created_at) VALUES
+         ('freezeReplaceDraft/', 500, '2026-01-01'),
+         ('freezeReplaceNew/', 700, '2026-01-01'),
+         ('freezeReplaceUnnamed/', 900, '2026-01-01');
+         INSERT INTO internal.billing_historicals (tenant, billed_month, report, stripe_invoice_id)
+         VALUES ('freezeReplaceDraft/', '2026-08-01T00:00:00Z', '{\"subtotal\":73}', 'in_draft'),
+                ('freezeReplaceUnnamed/', '2026-08-01T00:00:00Z', '{\"subtotal\":91}', 'in_unnamed');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let tenants = [
+        "freezeReplaceDraft/".to_string(),
+        "freezeReplaceNew/".to_string(),
+    ];
+    assert_eq!(
+        billing_types::invoices::freeze(
+            &pool,
+            &client,
+            2026,
+            chrono::Month::August,
+            Some(tenants.as_slice())
+        )
+        .await
+        .unwrap(),
+        billing_types::invoices::Frozen {
+            inserted: 1,
+            replaced: vec![("freezeReplaceDraft/".to_string(), 73, 500)],
+        }
+    );
+    let invoices: Vec<(String, serde_json::Value, Option<String>)> = sqlx::query_as(
+        "SELECT tenant::text, report->'subtotal', stripe_invoice_id FROM internal.billing_historicals ORDER BY tenant",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        invoices,
+        vec![
+            (
+                "freezeReplaceDraft/".to_string(),
+                serde_json::json!(500),
+                Some("in_draft".to_string())
+            ),
+            (
+                "freezeReplaceNew/".to_string(),
+                serde_json::json!(700),
+                None
+            ),
+            (
+                "freezeReplaceUnnamed/".to_string(),
+                serde_json::json!(91),
+                Some("in_unnamed".to_string())
+            ),
+        ]
+    );
 }
 
 #[sqlx::test(migrations = "../../supabase/migrations")]
@@ -86,7 +155,7 @@ async fn insertion_failure_rolls_back_the_whole_month(pool: sqlx::PgPool) {
          FOR EACH ROW EXECUTE FUNCTION internal.reject_test_invoice();",
     ).execute(&pool).await.unwrap();
     track_completed_batches(&pool).await;
-    let error = billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August)
+    let error = billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August, None)
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("forced invoice insertion failure"));
@@ -115,7 +184,7 @@ async fn stats_failure_does_not_freeze_any_invoices(pool: sqlx::PgPool) {
     .unwrap();
     let client = catalog_stats::test_util::connect_emulator("nonexistent-instance").await;
     assert!(
-        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August)
+        billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August, None)
             .await
             .is_err()
     );
@@ -133,7 +202,7 @@ async fn refuses_a_month_that_has_not_ended(pool: sqlx::PgPool) {
     let client = catalog_stats::test_util::connect_emulator("estuary-local").await;
     let today = chrono::Utc::now().date_naive();
     let month = chrono::Month::try_from(today.month() as u8).unwrap();
-    let error = billing_types::invoices::freeze(&pool, &client, today.year(), month)
+    let error = billing_types::invoices::freeze(&pool, &client, today.year(), month, None)
         .await
         .unwrap_err();
     assert!(
@@ -165,7 +234,7 @@ async fn late_calculation_failure_rolls_back_completed_batch(pool: sqlx::PgPool)
     .unwrap();
     track_completed_batches(&pool).await;
 
-    let error = billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August)
+    let error = billing_types::invoices::freeze(&pool, &client, 2026, chrono::Month::August, None)
         .await
         .unwrap_err();
     assert!(

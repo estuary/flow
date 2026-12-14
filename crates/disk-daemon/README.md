@@ -444,7 +444,7 @@ holders of the device to release it.
 ### io_uring
 
 The daemon uses io_uring only to carry ublk commands. Each ring holds one entry,
-and the thread that uses it blocks in `submit_and_wait` until its command
+and the thread that uses it blocks in `io_uring_enter` until its command
 completes. Each `Control` has a private control ring on its own handle on
 `/dev/ublk-control` (`device/ublk.rs`). Each owner thread has an I/O ring on its
 `/dev/ublkcN` (`device/owner.rs`).
@@ -456,7 +456,7 @@ An attachment task awaits the client and the brokers, but never the device.
 **Owner thread** (`device/owner.rs`): One per primary. It's a thread because:
 
 - The kernel binds the device's tag to one thread (see `device/owner.rs`).
-- It blocks in `submit_and_wait` for each request, and serves it with blocking
+- It blocks in `io_uring_enter` for each request, and serves it with blocking
   `pread`, `pwrite`, and `fallocate`.
 - It blocks when the one-slot live-chunk channel fills. This is how a prepared
   delta pauses the device (see [How the device pauses](#how-the-device-pauses)).
@@ -590,9 +590,9 @@ host lacks.
 
 ### Kernel
 
-- Linux 6.11 or later, with `ublk_drv` loaded. Teardown and the reaper use
-  `UBLK_U_CMD_DEL_DEV_ASYNC`, which 6.11 added. On older kernels every delete
-  fails, and every device is left behind.
+- Linux 6.15 or later, with `ublk_drv` loaded. The owner thread waits for
+  requests with `IORING_ENTER_NO_IOWAIT`, which 6.15 added (`device/owner.rs`).
+  Older kernels refuse the flag, so each owner thread fails on its first wait.
 - On Ubuntu, `ublk_drv` ships in `linux-modules-extra-$(uname -r)`.
   `mise run bootstrap:ublk-drv` installs and loads it.
 - On Linux 6.17 and 6.18, a daemon in its own PID namespace can't start a

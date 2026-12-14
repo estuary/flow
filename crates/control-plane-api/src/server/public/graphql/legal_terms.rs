@@ -16,8 +16,6 @@ pub struct LegalTermsQuery;
 pub enum LegalTermsType {
     /// Master Services Agreement.
     Msa,
-    /// Consent to use sandboxes.
-    Sandbox,
 }
 
 #[derive(async_graphql::SimpleObject, sqlx::FromRow)]
@@ -182,18 +180,6 @@ impl LegalTermsMutation {
         if crate::server::is_service_account(&env.pg_pool, claims.sub).await? {
             return Err(async_graphql::Error::new(
                 "Service accounts cannot accept legal terms",
-            ));
-        }
-
-        // TODO: Enable sandbox consent when sandboxes are ready for external use.
-        let terms_type: Option<LegalTermsType> =
-            sqlx::query_scalar("SELECT type FROM internal.legal_terms WHERE id = $1")
-                .bind(terms_id)
-                .fetch_optional(&env.pg_pool)
-                .await?;
-        if terms_type == Some(LegalTermsType::Sandbox) {
-            return Err(async_graphql::Error::new(
-                "Sandbox legal terms cannot be accepted at this time",
             ));
         }
 

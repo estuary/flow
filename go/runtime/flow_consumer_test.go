@@ -117,7 +117,7 @@ func TestUseRuntimeV2(t *testing.T) {
 			labels: []pb.Label{capture, {Name: labels.FlagPrefix + "some-other-flag", Value: "true"}},
 			want:   true,
 		},
-		// Derivations and materializations remain opt-in.
+		// Derivations remain opt-in; materializations default to V2.
 		{
 			name:   "derivation with no flag",
 			labels: []pb.Label{derivation},
@@ -131,7 +131,7 @@ func TestUseRuntimeV2(t *testing.T) {
 		{
 			name:   "materialization with no flag",
 			labels: []pb.Label{materialization},
-			want:   false,
+			want:   true,
 		},
 		{
 			name:   "materialization with enable-runtime-v2=true",

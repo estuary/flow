@@ -25,7 +25,3 @@ labels {} ports {"8080/tcp":{},"9090":{}}
 # only a UDP port, which ordinary launches ignore too
 labels {} ports {"9000/udp":{}}
 => --egress-host=task.acmeco.example
-
-# another protocol
-labels {"FLOW_RUNTIME_PROTOCOL":"capture"} ports {}
-=> refused: connector protocol Capture does not match requested type Derivation

@@ -14,12 +14,9 @@ name: Label deploy scope
 # read); the OPS_APP_ID repository variable identifies that app, and a
 # short-lived installation token is minted from the two each run.
 #
-# Migration PRs are labeled on merge and cleared manually after applying the
-# migration: application deploys do not establish a database migration baseline.
+# Migration PRs are labeled when their merge reaches master and cleared manually
+# after applying the migration: deploys do not establish a migration baseline.
 on:
-  pull_request_target:
-    branches: [master]
-    types: [closed]
   push:
     branches: [master]
   workflow_run:
@@ -29,31 +26,76 @@ on:
     workflows: ["Deploy agent-api", "Flowctl release"]
     types: [completed]
   workflow_dispatch: {}
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || 'reconcile' }}
-  cancel-in-progress: true
 jobs:
   migration:
     name: Label pending migration
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged == true
+    if: github.event_name == 'push' && !github.event.created && !github.event.deleted
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pull-requests: write
       issues: write
     steps:
       - uses: actions/github-script@v7
         with:
           script: |
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              ...context.repo,
-              pull_number: context.payload.pull_request.number,
-              per_page: 100,
-            });
-            if (!files.some(file =>
-              file.status !== 'removed' &&
-              file.filename.startsWith('supabase/migrations/') &&
-              file.filename.endsWith('.sql')
-            )) return;
+            // Add pending:migration only for PRs whose merge commit is in this push.
+            // Applied migrations are cleared manually and must not be relabeled by a
+            // later push that happens to share commits with an older PR.
+            const commits = new Set();
+            for (let page = 1; ; page++) {
+              const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                ...context.repo,
+                basehead: `${context.payload.before}...${context.payload.after}`,
+                per_page: 100,
+                page,
+              });
+              for (const commit of data.commits) commits.add(commit.sha);
+              if (data.commits.length < 100) break;
+            }
+
+            const prs = new Set();
+            // GitHub may not have linked the pushed commits to their PRs yet.
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (attempt) {
+                core.info('No merged PR found; retrying in 10 seconds.');
+                await new Promise(resolve => setTimeout(resolve, 10000));
+              }
+              for (const commit_sha of commits) {
+                const associated = await github.paginate(
+                  github.rest.repos.listPullRequestsAssociatedWithCommit,
+                  { ...context.repo, commit_sha, per_page: 100 },
+                );
+                for (const pr of associated) {
+                  if (
+                    pr.merged_at &&
+                    pr.base.ref === 'master' &&
+                    pr.base.repo.full_name === `${context.repo.owner}/${context.repo.repo}` &&
+                    commits.has(pr.merge_commit_sha)
+                  ) prs.add(pr.number);
+                }
+              }
+              if (prs.size) break;
+            }
+            if (!prs.size) {
+              core.warning('No merged PR found after 3 attempts. This may be a direct push; if a PR was merged, rerun this job to retry migration labeling.');
+              return;
+            }
+
+            const migrations = [];
+            for (const pull_number of prs) {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                ...context.repo,
+                pull_number,
+                per_page: 100,
+              });
+              if (files.some(file =>
+                file.status !== 'removed' &&
+                file.filename.startsWith('supabase/migrations/') &&
+                file.filename.endsWith('.sql')
+              )) migrations.push(pull_number);
+            }
+            if (!migrations.length) return;
 
             const name = 'pending:migration';
             try {
@@ -68,19 +110,24 @@ jobs:
                   description: 'Merged, contains a database migration awaiting application',
                 });
               } catch (error) {
-                // Another PR may have created the label concurrently.
+                // Separate master pushes may create the label concurrently.
                 if (error.status !== 422) throw error;
                 await github.rest.issues.getLabel({ ...context.repo, name });
               }
             }
-            await github.rest.issues.addLabels({
-              ...context.repo,
-              issue_number: context.payload.pull_request.number,
-              labels: [name],
-            });
+            for (const issue_number of migrations) {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number,
+                labels: [name],
+              });
+            }
   reconcile:
     name: ${{ matrix.target }}
-    if: github.event_name != 'pull_request_target' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      group: ${{ github.workflow }}-reconcile-${{ matrix.target }}
+      cancel-in-progress: true
     strategy:
       # One job per target so a failing target is visible by name, and one
       # target's failure does not cancel the others.

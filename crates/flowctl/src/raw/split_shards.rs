@@ -21,41 +21,23 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
     } = args;
     let task_name = &task.task;
 
-    #[derive(serde::Deserialize)]
-    struct Row {
-        spec_type: String,
-        built_spec: Option<models::RawValue>,
-        data_plane_name: String,
-    }
-    let rows: Vec<Row> = flow_client_next::postgrest::exec(
-        ctx.pg
-            .from("live_specs_ext")
-            .select("spec_type,built_spec,data_plane_name")
-            .eq("catalog_name", task_name),
-        ctx.access_token().as_deref(),
-    )
-    .await?;
-
-    anyhow::ensure!(
-        rows.len() <= 1,
-        "found {} live specs matching {task_name}, but expected exactly one",
-        rows.len(),
-    );
-    let Some(Row {
-        spec_type,
+    let Some(crate::live_spec::LiveSpec {
+        catalog_type,
         built_spec: Some(built_spec),
         data_plane_name,
-    }) = rows.into_iter().next()
+    }) = crate::live_spec::fetch(ctx, task_name).await?
     else {
         anyhow::bail!("task {task_name} was not found, or has no built specification");
     };
+    let data_plane_name = data_plane_name
+        .with_context(|| format!("the data-plane of task {task_name} isn't known yet; retry"))?;
 
     let collection_spec: proto_flow::flow::CollectionSpec;
     let materialization_spec: proto_flow::flow::MaterializationSpec;
 
-    let (task_type, template) = match spec_type.as_str() {
-        "capture" => anyhow::bail!("capture shards cannot be split yet"),
-        "collection" => {
+    let (task_type, template) = match catalog_type {
+        models::CatalogType::Capture => anyhow::bail!("capture shards cannot be split yet"),
+        models::CatalogType::Collection => {
             collection_spec = serde_json::from_str(built_spec.get())
                 .context("parsing built collection specification")?;
             (
@@ -63,7 +45,7 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
                 activate::collection_template(Some(&collection_spec))?.1,
             )
         }
-        "materialization" => {
+        models::CatalogType::Materialization => {
             materialization_spec = serde_json::from_str(built_spec.get())
                 .context("parsing built materialization specification")?;
             (
@@ -83,11 +65,7 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
     {
         // TODO(whb): This check can be removed once the runtime-v2 migration is
         // complete.
-        let is_runtime_v2 = template.shard.labels.as_ref().is_some_and(|set| {
-            set.labels
-                .iter()
-                .any(|label| label.name == labels::RUNTIME_V2_FLAG && label.value == "true")
-        });
+        let is_runtime_v2 = activate::non_zero_shards_are_stateless(template.shard);
         anyhow::ensure!(
             is_runtime_v2,
             "task {task_name} is not running the V2 runtime (its shards lack the \

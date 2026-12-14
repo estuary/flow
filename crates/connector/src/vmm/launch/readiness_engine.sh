@@ -86,9 +86,9 @@ case "$1 ${2:-}" in
     for arg; do
         case "$arg" in
         --name=*) printf '%s\n' "${arg#--name=}" >"$dir/container-name" ;;
-        --mount=type=bind,source=*,target=/sock)
+        --mount=type=bind,source=*,target=/sock,relabel=private)
             sock=${arg#--mount=type=bind,source=}
-            printf '%s/init.sock' "${sock%,target=/sock}" >"$dir/socket"
+            printf '%s/init.sock' "${sock%,target=/sock,relabel=private}" >"$dir/socket"
             ;;
         esac
     done

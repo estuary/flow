@@ -210,24 +210,14 @@ async fn launch(
 
     let inspected = connector_init::inspect::Image::parse_from_json_slice(&inspection)
         .context("parsing image inspection")?;
-    let declarations = crate::image::Declarations::parse(&inspected)?;
     // Eligibility already confines VMMs to approved first-party images. It
     // supplies the sandbox that ordinary public-plane Python admission requires.
-    let policy = crate::policy::Image::check(crate::Plane::Private, image)?;
-    crate::policy::check_secrets(
+    let admitted = crate::policy::admit(
+        &crate::policy::Image::check(crate::Plane::Private, image)?,
+        crate::image::Declarations::parse(&inspected)?,
+        eligible.task_type,
         task_name,
-        secrets
-            .iter()
-            .map(|(name, pointer)| (name.as_str(), pointer.as_str())),
-        crate::policy::SecretIdentity::Image {
-            image,
-            repository: policy.repository(),
-            declared: &declarations.secrets,
-        },
-    )?;
-    policy.usage_rate(
-        declarations.runtime_protocol,
-        declarations.declared_usage_rate,
+        secrets,
     )?;
 
     let connector_init = locate_bin::locate("flow-connector-init")
@@ -354,7 +344,7 @@ async fn launch(
         .with_context(|| format!("the VMM network {}, as podman made it", plan.name))
         .map_err(precondition)?;
 
-    run_vmm(input, owner, launched_tx, &plan, &inspection, nameserver).await
+    run_vmm(input, owner, launched_tx, &plan, admitted, nameserver).await
 }
 
 async fn run_vmm(
@@ -362,7 +352,7 @@ async fn run_vmm(
     owner: &mut Owned,
     launched_tx: &mut LaunchedTx,
     plan: &plan::Plan,
-    inspection: &[u8],
+    admitted: crate::policy::Admitted,
     nameserver: std::net::Ipv4Addr,
 ) -> anyhow::Result<Launched> {
     let Input {
@@ -449,14 +439,6 @@ async fn run_vmm(
     };
     let stderr_overflow = crate::container::stderr_overflow(overflow_rx, plan.name.clone());
 
-    let inspected = connector_init::inspect::Image::parse_from_json_slice(inspection)
-        .context("parsing image inspection")?;
-    let declarations = crate::image::Declarations::parse(&inspected)?;
-    let usage_rate = crate::policy::Image::check(crate::Plane::Private, image)?.usage_rate(
-        declarations.runtime_protocol,
-        declarations.declared_usage_rate,
-    )?;
-
     let ip_addr = if plan.ports.is_empty() {
         String::new()
     } else {
@@ -480,8 +462,8 @@ async fn run_vmm(
     };
     let container = runtime::Container {
         ip_addr,
-        advertised_ports: declarations.advertised_ports,
-        usage_rate: usage_rate.value,
+        advertised_ports: admitted.advertised_ports,
+        usage_rate: admitted.usage_rate,
         mapped_host_ports: Default::default(),
     };
     log_sink

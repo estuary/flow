@@ -30,10 +30,24 @@ impl UserToken {
 /// token (for example a `FLOW_AUTH_TOKEN` access token used in automation) is
 /// surfaced as-is and allowed to expire, so we never strand abandoned refresh
 /// tokens on the control-plane.
+///
+/// A restricted access token, which carries a capability or prefix mask, is
+/// always surfaced as-is and allowed to expire. The control plane refuses to
+/// create a refresh token from it, and exchanging a refresh token would
+/// replace it with an unrestricted one.
 pub struct UserTokenSource {
     pub rest: crate::rest::Client,
     pub tokens: UserToken,
     pub may_create: bool,
+}
+
+/// The claims of an access token which mark it as restricted.
+#[derive(serde::Deserialize)]
+struct MaskClaims {
+    #[serde(default)]
+    capability_mask: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    prefix_mask: Option<serde::de::IgnoredAny>,
 }
 
 impl tokens::Source for UserTokenSource {
@@ -44,11 +58,15 @@ impl tokens::Source for UserTokenSource {
         &mut self,
         _started: tokens::DateTime,
     ) -> tonic::Result<Result<(Self::Token, TimeDelta, Self::Revoke), TimeDelta>> {
-        // Map a Some(access_token) into Some((access_token, valid_for)).
+        // Map a Some(access_token) into Some((access_token, valid_for, restricted)).
         let access_token = if let Some(token) = &self.tokens.access_token {
-            let unverified =
-                tokens::jwt::parse_unverified::<serde::de::IgnoredAny>(token.as_bytes())?;
-            Some((token, unverified.valid_for()))
+            let unverified = tokens::jwt::parse_unverified::<MaskClaims>(token.as_bytes())?;
+            let MaskClaims {
+                capability_mask,
+                prefix_mask,
+            } = unverified.claims();
+            let restricted = capability_mask.is_some() || prefix_mask.is_some();
+            Some((token, unverified.valid_for(), restricted))
         } else {
             None
         };
@@ -57,13 +75,26 @@ impl tokens::Source for UserTokenSource {
             // No access or refresh token.
             (None, None) => TimeDelta::MAX,
 
+            // A restricted access token is surfaced as-is until it expires,
+            // whether or not there's a refresh token.
+            (Some((_access_token, valid_for, true)), _) => {
+                if valid_for <= TimeDelta::zero() {
+                    return Err(tonic::Status::unauthenticated(
+                        "restricted access token has expired, and cannot be refreshed",
+                    ));
+                }
+                valid_for
+            }
+
             // If `valid_for` is at least a minute in the future, then return it.
             // Common case when resuming from a recent, saved configuration.
-            (Some((_, valid_for)), Some(_)) if valid_for > TimeDelta::minutes(1) => valid_for,
+            (Some((_, valid_for, false)), Some(_)) if valid_for > TimeDelta::minutes(1) => {
+                valid_for
+            }
 
             // We have an access token but no refresh token, and we're permitted
             // to create one.
-            (Some((access_token, _valid_for)), None) if self.may_create => {
+            (Some((access_token, _valid_for, false)), None) if self.may_create => {
                 let (refresh_token, access_token, valid_for) =
                     create_refresh_token(&self.rest, access_token).await?;
 
@@ -79,7 +110,7 @@ impl tokens::Source for UserTokenSource {
             // never minting or rotating a refresh token (e.g. a FLOW_AUTH_TOKEN
             // access token used in automation). Once it has expired, fail rather
             // than attempt a rotation we cannot perform.
-            (Some((_access_token, valid_for)), None) => {
+            (Some((_access_token, valid_for, false)), None) => {
                 if valid_for <= TimeDelta::zero() {
                     return Err(tonic::Status::unauthenticated(
                         "access token has expired and there is no refresh token with which to obtain a new one",
@@ -260,6 +291,16 @@ mod tests {
         .unwrap()
     }
 
+    // Like `access_token`, but restricted by a prefix mask.
+    fn restricted_access_token(valid_for: TimeDelta) -> String {
+        let exp = (tokens::now() + valid_for).timestamp();
+        tokens::jwt::sign(
+            serde_json::json!({ "exp": exp, "prefix_mask": ["acmeCo/"] }),
+            &tokens::jwt::EncodingKey::from_secret(b"test"),
+        )
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn anonymous_source_surfaces_no_tokens() {
         let mut source = UserTokenSource {
@@ -330,5 +371,47 @@ mod tests {
         assert_eq!(token.access_token.as_deref(), Some(jwt.as_str()));
         assert!(token.refresh_token.is_some());
         assert!(valid_for > TimeDelta::minutes(30));
+    }
+
+    #[tokio::test]
+    async fn restricted_access_token_is_never_refreshed() {
+        let refresh_token = Some(RefreshToken {
+            id: models::Id::zero(),
+            secret: "secret".to_string(),
+        });
+
+        // Neither permission to create a refresh token, nor an available
+        // refresh token and a nearly-expired access token, causes a refresh.
+        for (valid_for, refresh_token, may_create) in [
+            (TimeDelta::hours(1), None, true),
+            (TimeDelta::seconds(30), refresh_token.clone(), false),
+        ] {
+            let jwt = restricted_access_token(valid_for);
+            let mut source = UserTokenSource {
+                rest: dummy_rest(),
+                tokens: UserToken {
+                    access_token: Some(jwt.clone()),
+                    refresh_token,
+                },
+                may_create,
+            };
+            let (token, _valid_for, _) = source.refresh(tokens::now()).await.unwrap().unwrap();
+            assert_eq!(token.access_token.as_deref(), Some(jwt.as_str()));
+        }
+
+        // Once expired, it fails rather than exchange the refresh token for an
+        // unrestricted one.
+        let mut source = UserTokenSource {
+            rest: dummy_rest(),
+            tokens: UserToken {
+                access_token: Some(restricted_access_token(TimeDelta::minutes(-5))),
+                refresh_token,
+            },
+            may_create: false,
+        };
+        let Err(status) = source.refresh(tokens::now()).await else {
+            panic!("expected an unauthenticated error");
+        };
+        assert_eq!(status.code(), tonic::Code::Unauthenticated);
     }
 }

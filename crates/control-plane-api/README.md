@@ -33,8 +33,6 @@ user's direct grants; role grants cannot authorize consent.
 and returns whether it has accepted a matching version. Supply exactly one of
 `version.eq` or `version.gte`; consent from a deleted tenant does not carry over
 when its name is reused.
-`sandboxCreate` requires CreateSandbox and an accepted sandbox agreement for
-the current tenant containing `catalogName`.
 
 GraphQL terminal authorization failures carry an
 `authorization::AuthorizationDenied` source with the required capability bits.
@@ -55,10 +53,11 @@ of the expanded draft. The executor verifies it after expansion on every attempt
 before applying runtime defaults. A null hash preserves PostgREST publication
 behavior.
 
-`server/public/token_exchange.rs` handles refresh-token exchange and restricted
-access-token minting. `mint_restricted_token` requires an unrestricted token,
-and refuses masks that a verifier would reject. It takes parsed bundles, and
-writes their names into the claims. The `Envelope` extractor parses
+`server/public/token_exchange.rs` exchanges refresh tokens for access tokens.
+The GraphQL `createRestrictedToken` mutation (`graphql/restricted_tokens.rs`)
+mints restricted access tokens, which carry capability and prefix masks and
+last at most an hour. It requires an unrestricted user session, and refuses
+masks that a verifier would reject. The `Envelope` extractor parses
 a bearer's masks once, through `ControlClaims::parse_subject`, and rejects the
 token if they don't parse. Handlers authorize the parsed `Envelope::subject`
 through the `Snapshot` (`is_user_authorized`, `user_capability_bits_at`,
@@ -75,6 +74,12 @@ APPLY also requires the full `Admin` bundle to `estuary_support/`
 task read a collection with `JournalRead` or write it with `JournalAppend`.
 Publication (`publications::specs::spec_collection_denials`) and discover
 merges require the same bits, so a published spec may run.
+
+`billing/db.rs` serves GraphQL invoices: frozen invoices and manual bills from
+PostgreSQL, plus previews for unfrozen months starting at the later of August
+2023 and the tenant's creation month. [`billing-types`](../billing-types/README.md)
+calculates previews from Bigtable usage. Reports are read and previews
+calculated only for the requested page.
 
 `server/telemetry.rs` defines `export_filter` and the HTTP span for
 `/api/graphql`; see the [agent README](../agent/README.md#tracing) for export

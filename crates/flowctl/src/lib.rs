@@ -11,6 +11,7 @@ mod discover;
 mod draft;
 mod generate;
 mod graphql;
+mod live_spec;
 mod local_connector;
 pub mod local_specs;
 mod ops;
@@ -217,7 +218,7 @@ impl CliContext {
 
 impl Cli {
     pub async fn run(&self, registry: service_kit::Registry) -> anyhow::Result<()> {
-        let config = config::Config::load(&self.profile)?;
+        let config = config::Config::load(&self.profile).await?;
         let output = self.output.clone();
 
         let pg = config.build_pg();
@@ -275,7 +276,7 @@ impl Cli {
         let user_tokens_watch = user_tokens.clone().ready_owned().await;
         match user_tokens_watch.token().result() {
             Ok(tokens) if tokens.access_token.is_some() && !from_env => {
-                config::Config::persist_tokens(&self.profile, tokens)?;
+                config::Config::persist_tokens(&self.profile, tokens).await?;
             }
             // `auth` subcommands are how an anonymous user authenticates.
             Ok(tokens)
@@ -330,8 +331,11 @@ impl Cli {
             connector_router,
         };
 
-        // Version check runs concurrently with the command
-        let version_check = tokio::spawn(version::check_latest());
+        // The version check runs concurrently with the command, and only for a
+        // person at a terminal. Agents and CI run without one, and some agent
+        // sandboxes flag the request to GitHub.
+        let version_check = std::io::IsTerminal::is_terminal(&std::io::stderr())
+            .then(|| tokio::spawn(version::check_latest()));
 
         let result = match &self.cmd {
             Command::Alerts(alerts) => alerts.run(&mut context).await,
@@ -349,7 +353,9 @@ impl Cli {
         };
 
         // Print before `result?` so the warning is visible even when the command fails
-        if let Ok(Some((current, latest))) = version_check.await {
+        if let Some(version_check) = version_check
+            && let Ok(Some((current, latest))) = version_check.await
+        {
             tracing::warn!(
                 current,
                 latest,
@@ -399,7 +405,7 @@ async fn persist_token_rotations(
         // token (e.g. an anonymous startup watch that never authenticated).
         if let Ok(tokens) = refresh.result() {
             if tokens.access_token.is_some() {
-                if let Err(err) = config::Config::persist_tokens(&profile, tokens) {
+                if let Err(err) = config::Config::persist_tokens(&profile, tokens).await {
                     tracing::warn!(?err, "failed to persist rotated tokens to config");
                 }
                 latest = Some(tokens.clone());

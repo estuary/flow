@@ -1486,7 +1486,7 @@ mod test {
 
         // A grant may hold bundles beyond its legacy tier.
         sqlx::query(
-            "UPDATE user_grants SET bundles = ARRAY['create_sandbox']::capability_bundle[]
+            "UPDATE user_grants SET bundles = ARRAY['view_billing']::capability_bundle[]
              WHERE object_role = 'aliceCo/data/' AND detail = 'service account grant'",
         )
         .execute(&pool)
@@ -1566,7 +1566,7 @@ mod test {
         assert_eq!(listed_grants[1]["capability"], "read");
         assert_eq!(
             listed_grants[1]["capabilityBundles"],
-            serde_json::json!(["Viewer", "CreateSandbox"]),
+            serde_json::json!(["Viewer", "ViewBilling"]),
         );
 
         // Bob sees no service accounts.

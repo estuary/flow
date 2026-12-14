@@ -43,10 +43,6 @@ expression: errors
         error: at test://example/db-views?ptr=/materializations/testing~1materialize-acme/endpoint/python/spec/resourceConfigSchema#/type: invalid type name: 'not-a-type',
     },
     Error {
-        scope: test://example/db-views#/materializations/testing~1materialize-other/endpoint/python,
-        error: materialization testing/materialize-other uses `python`, which requires the V2 task runtime: set `enable-runtime-v2: "true"` under its `shards.flags`,
-    },
-    Error {
         scope: test://example/db-views#/materializations/testing~1materialize-other/endpoint/python/files,
         error: list `pyproject.toml` and `materialize-other/__init__.py` in `files`: they're this task's manifest and entry point,
     },

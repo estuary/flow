@@ -1,3 +1,4 @@
+use anyhow::Context;
 use clap::Parser;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -5,6 +6,12 @@ use tracing_subscriber::{EnvFilter, Layer, filter::LevelFilter};
 
 fn main() -> Result<(), anyhow::Error> {
     let cli = flowctl::Cli::parse();
+
+    // An agent sandbox may run each command in a fresh filesystem, which
+    // lacks the directory that `TMPDIR` names.
+    let tmp = std::env::temp_dir();
+    std::fs::create_dir_all(&tmp)
+        .with_context(|| format!("creating temporary directory {}", tmp.display()))?;
 
     // Required in order for libraries to use `rustls` for TLS.
     // See: https://docs.rs/rustls/latest/rustls/crypto/struct.CryptoProvider.html
