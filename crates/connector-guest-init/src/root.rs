@@ -178,7 +178,7 @@ pub fn mount_persistent_disk(guest_path: &str) -> Result<()> {
         rustix::mount::MountFlags::NODEV
             | rustix::mount::MountFlags::NOSUID
             | rustix::mount::MountFlags::NOEXEC,
-        None,
+        Some(c"dax=always"),
     )
 }
 

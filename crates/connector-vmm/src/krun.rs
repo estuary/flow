@@ -36,8 +36,14 @@ pub trait Krun {
     fn init_log(&self, target: RawFd, debug: bool) -> anyhow::Result<()>;
     fn create_ctx(&self) -> anyhow::Result<u32>;
     fn set_vm_config(&self, ctx: u32, vcpus: u8, memory_mib: u32) -> anyhow::Result<()>;
-    fn add_virtiofs3(&self, ctx: u32, tag: &str, path: &str, read_only: bool)
-    -> anyhow::Result<()>;
+    fn add_virtiofs3(
+        &self,
+        ctx: u32,
+        tag: &str,
+        path: &str,
+        shm_size: u64,
+        read_only: bool,
+    ) -> anyhow::Result<()>;
     fn add_overlay_file(
         &self,
         ctx: u32,
@@ -172,13 +178,14 @@ impl Krun for Dynamic {
         ctx: u32,
         tag: &str,
         path: &str,
+        shm_size: u64,
         read_only: bool,
     ) -> anyhow::Result<()> {
         let (tag_c, path_c) = (cstring(tag)?, cstring(path)?);
         // SAFETY: both strings are bound to locals that outlive the call, and
-        // libkrun copies what it keeps. `shm_size` is zero: no DAX window.
+        // libkrun copies what it keeps.
         check(&format!("krun_add_virtiofs3({tag})"), unsafe {
-            (self.add_virtiofs3)(ctx, tag_c.as_ptr(), path_c.as_ptr(), 0, read_only)
+            (self.add_virtiofs3)(ctx, tag_c.as_ptr(), path_c.as_ptr(), shm_size, read_only)
         })?;
         Ok(())
     }
