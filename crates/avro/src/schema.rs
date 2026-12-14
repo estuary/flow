@@ -4,9 +4,61 @@ use json::schema::formats::Format;
 use json::schema::types;
 use std::fmt::Write;
 
+/// Naming of the records of a schema, from the fullname of the record at the
+/// document root.
+#[derive(Clone, Debug)]
+pub enum Naming {
+    /// A nested record's fullname extends the root's fullname with each
+    /// segment of its location, as `root.obj.RawJSON`.
+    Dotted(avro::Name),
+}
+
+impl Naming {
+    // Naming of a separate record derived from the root, such as its key.
+    fn derive(&self, suffix: &str) -> Self {
+        match self {
+            Self::Dotted(root) => {
+                Self::Dotted(avro::Name::new(&format!("{}.{suffix}", root.fullname(None))).unwrap())
+            }
+        }
+    }
+
+    // Name of the record at `loc`.
+    fn name(&self, loc: json::Location) -> avro::Name {
+        match self {
+            Self::Dotted(root) => {
+                avro::Name::new(&extend_name(root.fullname(None), '.', loc)).unwrap()
+            }
+        }
+    }
+}
+
+// Extend `root` with each segment of `loc`, preceded by `sep`.
+fn extend_name(root: String, sep: char, loc: json::Location) -> String {
+    loc.fold(root, move |loc, mut n: String| {
+        match loc {
+            json::Location::Root => {}
+            json::Location::Property(json::LocatedProperty { name, .. }) => {
+                n.push(sep);
+                n.push_str(name);
+            }
+            json::Location::Item(json::LocatedItem { index, .. }) => {
+                write!(&mut n, "{sep}{index}").unwrap();
+            }
+            _ => unreachable!(),
+        };
+        n
+    })
+}
+
 /// Map a Shape at the given location into an AVRO schema.
 /// If the location is not required and has no non-null default, it may implicitly be none.
-pub fn shape_to_avro(loc: json::Location, shape: doc::Shape, required: bool) -> avro::Schema {
+pub fn shape_to_avro(
+    naming: &Naming,
+    loc: json::Location,
+    shape: doc::Shape,
+    required: bool,
+) -> avro::Schema {
     let mut type_ = shape.type_;
 
     // Is this location nullable ? NULL may union with any other schema.
@@ -43,17 +95,17 @@ pub fn shape_to_avro(loc: json::Location, shape: doc::Shape, required: bool) -> 
             // A regular string.
             (types::INVALID, _) => avro::Schema::String,
             // Other combinations fall back to JSON encoding.
-            _ => raw_json_schema(loc),
+            _ => raw_json_schema(naming, loc),
         }
     } else {
         match type_ {
-            types::ARRAY => array_to_avro(loc, shape.array),
+            types::ARRAY => array_to_avro(naming, loc, shape.array),
             types::BOOLEAN => avro::Schema::Boolean,
             types::INTEGER => avro::Schema::Long,
             types::INT_OR_FRAC | types::FRACTIONAL => avro::Schema::Double,
-            types::OBJECT => object_to_avro(loc, shape.object),
+            types::OBJECT => object_to_avro(naming, loc, shape.object),
             // Other combinations fall back to JSON encoding.
-            _ => raw_json_schema(loc),
+            _ => raw_json_schema(naming, loc),
         }
     };
 
@@ -64,11 +116,12 @@ pub fn shape_to_avro(loc: json::Location, shape: doc::Shape, required: bool) -> 
     }
 }
 
-// Map a key extracted from a Shape into a flattened Avro Record.
-pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
-    let loc_root = json::Location::Root;
-    let loc_key = loc_root.push_prop("Key");
-    let loc_parts = loc_key.push_prop("Parts");
+// Map a key extracted from a Shape into a flattened Avro Record,
+// named for `naming` with suffix `Key`.
+pub fn key_to_avro(naming: &Naming, key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
+    let key_naming = naming.derive("Key");
+    let parts_naming = key_naming.derive("Parts");
+    let loc_parts = json::Location::Root;
 
     let mut parts = Vec::new();
 
@@ -78,7 +131,12 @@ pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
         let (shape, _) = shape.locate(ptr);
 
         let default = shape.default.as_ref().map(|d| d.0.clone());
-        let schema = shape_to_avro(loc_parts.push_prop(&name), shape.clone(), true);
+        let schema = shape_to_avro(
+            &parts_naming,
+            loc_parts.push_prop(&name),
+            shape.clone(),
+            true,
+        );
 
         parts.push(avro::RecordField {
             aliases: None,
@@ -94,7 +152,7 @@ pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
 
     // Wrap the record of key components in a single-field parent record.
     let parts_schema = avro::Schema::Record(avro::RecordSchema {
-        name: location_to_name(loc_parts),
+        name: parts_naming.name(loc_parts),
         aliases: None,
         doc: None,
         fields: parts,
@@ -103,7 +161,7 @@ pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
     });
 
     avro::Schema::Record(avro::RecordSchema {
-        name: location_to_name(loc_key),
+        name: key_naming.name(json::Location::Root),
         aliases: None,
         doc: None,
         fields: vec![avro::RecordField {
@@ -122,7 +180,7 @@ pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> avro::Schema {
 }
 
 // Map an Object Shape into an Avro schema (a Record or Map).
-fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schema {
+fn object_to_avro(naming: &Naming, loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schema {
     let mut fields: Vec<avro::RecordField> = Vec::new();
     let mut extra = doc::Shape::nothing();
 
@@ -138,7 +196,7 @@ fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schem
     // If there are no explicit properties, but this object may have pattern or
     // additional properties, then interpret it as an Avro map.
     if extra.type_ != types::INVALID && obj.properties.is_empty() {
-        let schema = shape_to_avro(loc, extra, true);
+        let schema = shape_to_avro(naming, loc, extra, true);
         return avro::Schema::map(schema);
     }
 
@@ -156,7 +214,12 @@ fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schem
         }
 
         let default = prop.shape.default.as_ref().map(|d| d.0.clone());
-        let schema = shape_to_avro(loc.push_prop(&prop.name), prop.shape, prop.is_required);
+        let schema = shape_to_avro(
+            naming,
+            loc.push_prop(&prop.name),
+            prop.shape,
+            prop.is_required,
+        );
 
         fields.push(avro::RecordField {
             aliases: None,
@@ -174,7 +237,7 @@ fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schem
     // This field MUST appear last in the record schema.
 
     if extra.type_ != types::INVALID {
-        let schema = shape_to_avro(loc.push_prop(FLOW_EXTRA_NAME), extra, true);
+        let schema = shape_to_avro(naming, loc.push_prop(FLOW_EXTRA_NAME), extra, true);
         let schema = avro::Schema::map(schema);
 
         fields.push(avro::RecordField {
@@ -190,7 +253,7 @@ fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schem
     }
 
     avro::Schema::Record(avro::RecordSchema {
-        name: location_to_name(loc),
+        name: naming.name(loc),
         aliases: None,
         doc: None,
         fields,
@@ -200,7 +263,11 @@ fn object_to_avro(loc: json::Location, obj: doc::shape::ObjShape) -> avro::Schem
 }
 
 // Map an Array Shape into an Avro Array.
-fn array_to_avro(loc: json::Location, shape: doc::shape::ArrayShape) -> avro::Schema {
+fn array_to_avro(
+    naming: &Naming,
+    loc: json::Location,
+    shape: doc::shape::ArrayShape,
+) -> avro::Schema {
     let mut items = doc::Shape::nothing();
 
     if let Some(addl) = shape.additional_items {
@@ -213,12 +280,12 @@ fn array_to_avro(loc: json::Location, shape: doc::shape::ArrayShape) -> avro::Sc
         items = doc::Shape::union(items, shape);
     }
 
-    let items = shape_to_avro(loc.push_prop("_items"), items, true);
+    let items = shape_to_avro(naming, loc.push_prop("_items"), items, true);
     avro::Schema::array(items)
 }
 
 // Map a location into a special Schema holding a string-encoded JSON value.
-fn raw_json_schema(loc: json::Location) -> avro::Schema {
+fn raw_json_schema(naming: &Naming, loc: json::Location) -> avro::Schema {
     let fields = vec![avro::RecordField {
         aliases: None,
         custom_attributes: Default::default(),
@@ -231,33 +298,13 @@ fn raw_json_schema(loc: json::Location) -> avro::Schema {
     }];
 
     avro::Schema::Record(avro::RecordSchema {
-        name: location_to_name(loc.push_prop("RawJSON")),
+        name: naming.name(loc.push_prop("RawJSON")),
         aliases: None,
         doc: None,
         fields,
         attributes: Default::default(),
         lookup: Default::default(),
     })
-}
-
-// Map a Location into an Avro dot-separated namespace and name.
-fn location_to_name(loc: json::Location) -> avro::Name {
-    let name = loc.fold(String::new(), move |loc, mut n: String| {
-        match loc {
-            json::Location::Root => n.push_str("root"),
-            json::Location::Property(json::LocatedProperty { name, .. }) => {
-                n.push('.');
-                n.push_str(name);
-            }
-            json::Location::Item(json::LocatedItem { index, .. }) => {
-                write!(&mut n, ".{index}").unwrap();
-            }
-            _ => unreachable!(),
-        };
-        n
-    });
-
-    avro::Name::new(&name).unwrap()
 }
 
 lazy_static::lazy_static! {

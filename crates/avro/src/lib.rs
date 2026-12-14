@@ -1,7 +1,8 @@
 mod encode;
 mod schema;
 
-pub use schema::{AVRO_FIELD_RE, key_to_avro, shape_to_avro as located_shape_to_avro};
+pub use schema::AVRO_FIELD_RE;
+use schema::Naming;
 
 // Re-export fundamental schema types so crates don't have to depend on apache_avro.
 pub use apache_avro::{
@@ -21,6 +22,14 @@ pub const FLOW_KEY_NAME: &str = "_flow_key";
 // For example, properties which don't conform to Avro naming restrictions
 // are placed into `_flow_extra`.
 pub const FLOW_EXTRA_NAME: &str = "_flow_extra";
+
+// DEFAULT_RECORD_NAME is the fullname of a document's top-level record
+// when the caller doesn't choose one.
+pub const DEFAULT_RECORD_NAME: &str = "root";
+
+fn default_naming() -> Naming {
+    Naming::Dotted(RecordName::new(DEFAULT_RECORD_NAME).unwrap())
+}
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
@@ -44,9 +53,27 @@ pub enum Error {
     ParseFloat(String, #[source] std::num::ParseFloatError),
 }
 
-/// Map a [`doc::Shape`] into its equivalent AVRO schema.
+/// Map a [`doc::Shape`] into its equivalent AVRO schema,
+/// with a top-level record named [`DEFAULT_RECORD_NAME`].
 pub fn shape_to_avro(shape: doc::Shape) -> apache_avro::Schema {
-    schema::shape_to_avro(json::Location::Root, shape, true)
+    schema::shape_to_avro(&default_naming(), json::Location::Root, shape, true)
+}
+
+/// Map the [`doc::Shape`] at `loc` into its equivalent AVRO schema, naming its
+/// records as if nested within a top-level record named [`DEFAULT_RECORD_NAME`].
+/// If the location is not required and has no non-null default, it may implicitly be none.
+pub fn located_shape_to_avro(
+    loc: json::Location,
+    shape: doc::Shape,
+    required: bool,
+) -> apache_avro::Schema {
+    schema::shape_to_avro(&default_naming(), loc, shape, required)
+}
+
+/// Map key pointers of a [`doc::Shape`] into an AVRO record of the key,
+/// named `Key` in namespace [`DEFAULT_RECORD_NAME`].
+pub fn key_to_avro(key: &[json::Pointer], shape: doc::Shape) -> apache_avro::Schema {
+    schema::key_to_avro(&default_naming(), key, shape)
 }
 
 /// Map a JSON schema bundle and key pointers into its equivalent AVRO schema.
