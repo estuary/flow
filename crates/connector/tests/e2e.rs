@@ -1285,7 +1285,7 @@ mod execution {
     }
 
     #[tokio::test]
-    async fn vmm_refuses_volumes() {
+    async fn vmm_starts_with_volumes() {
         let (_service, router) = vmm_service(true);
         for mut start in [json!({"hostDir": "/a/dir"}), json!({"ephemeral": {}})] {
             start["execution"] = json!({"vmm": true, "egress": {}});
@@ -1298,10 +1298,8 @@ mod execution {
                 }}}))],
             )
             .await;
-            assert_eq!(
-                render(responses),
-                "Status(InvalidArgument): VMM execution does not support Start.volume"
-            );
+            let result = render(responses);
+            assert!(result.contains(LAUNCH_FAILURE), "{result}");
         }
     }
 

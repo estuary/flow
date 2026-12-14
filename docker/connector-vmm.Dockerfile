@@ -52,6 +52,9 @@ COPY --from=libkrun /staging/usr/lib64/libkrun.so.${LIBKRUN_VERSION} /usr/lib64/
 RUN ln -s libkrun.so.${LIBKRUN_VERSION} /usr/lib64/libkrun.so.1 \
  && ldconfig
 
+# Podman copies this mode into each anonymous volume for an ephemeral disk.
+RUN install -d -m 1777 /persistent-disk
+
 ARG TARGETARCH
 COPY ${TARGETARCH}/flow-connector-vmm /usr/local/bin/
 # launch::GUEST_INIT, which the VMM maps into the guest root.

@@ -121,7 +121,9 @@ a defined file layout of resources handed to the connector for its use.
     group own it, mode 0770. It is on the VM's scratch disk, as are `/tmp`
     and `/var/tmp`, and `CONNECTOR_VMM_DISK_MIB` bounds all three together.
     The disk is discarded with the VM.
-  - Ordinary execution mounts `persist/` when `Start.volume` is set. VMM execution refuses volume requests.
+  - A `Start.volume` mounts `persist/`. A runtime-supplied directory holds
+    the journal disk's state. An ephemeral volume starts empty and lives with
+    its container. The VMM shares either directory into the guest with virtiofs.
 - The host parent `$TMPDIR/connector-mounts-<euid>` is owned by the launcher
   and mode 0700. Each child is mode 0711, with credentials mode 0444, so an
   image-defined UID can read its explicit bind mount. Local connectors access

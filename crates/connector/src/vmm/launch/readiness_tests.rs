@@ -1985,7 +1985,7 @@ fn left(dir: &Path, name: &str, ended: &str) -> Vec<String> {
     }
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     for removal in [
-        format!("rm --force --time=0 --ignore {CONTAINER}"),
+        format!("rm --force --time=0 --ignore --volumes {CONTAINER}"),
         format!("network rm {name}"),
         format!("volume rm {name}"),
     ] {

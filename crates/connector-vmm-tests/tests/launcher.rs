@@ -485,7 +485,7 @@ fn removals(root: &launcher::Root, footprint: &launcher::Footprint) -> Vec<Strin
 /// A release's one removal of launch `footprint`'s containers.
 fn removal(footprint: &launcher::Footprint) -> String {
     sorted_ids(format!(
-        "rm --force --time=0 --ignore {} {}",
+        "rm --force --time=0 --ignore --volumes {} {}",
         footprint.id, footprint.grant
     ))
 }
@@ -493,12 +493,12 @@ fn removal(footprint: &launcher::Footprint) -> String {
 /// `call`, with the IDs of a container removal sorted: they come from `ps`,
 /// whose order podman does not fix.
 fn sorted_ids(call: String) -> String {
-    let Some(ids) = call.strip_prefix("rm --force --time=0 --ignore ") else {
+    let Some(ids) = call.strip_prefix("rm --force --time=0 --ignore --volumes ") else {
         return call;
     };
     let mut ids: Vec<&str> = ids.split(' ').collect();
     ids.sort_unstable();
-    format!("rm --force --time=0 --ignore {}", ids.join(" "))
+    format!("rm --force --time=0 --ignore --volumes {}", ids.join(" "))
 }
 
 #[test]
@@ -2677,7 +2677,7 @@ fn a_late_grant_which_ran_is_revoked() {
     insta::assert_snapshot!(calls.join("\n"), @r"
     container inspect fv_<id>-ingress
     ps --all --no-trunc --filter label=dev.estuary.vmm-owner=<token> --format {{.ID}}
-    rm --force --time=0 --ignore <id>
+    rm --force --time=0 --ignore --volumes <id>
     run --rm --network=host --log-driver=none --read-only --cap-drop=all --cap-add=CAP_NET_ADMIN --name=fv_<id>-revoke --label=dev.estuary.vmm-owner=<token> --label=dev.estuary.vmm-state-dir=<state> <granting image id> boundary revoke --owner=<token>
     network ls --filter label=dev.estuary.vmm-owner=<token> --format {{.Name}}
     volume ls --filter label=dev.estuary.vmm-owner=<token> --format {{.Name}}

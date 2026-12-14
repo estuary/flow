@@ -1,5 +1,6 @@
 //! Podman commands and network inspection shared by VMM launches and the KVM harness.
 
+use crate::proto::request::start;
 use anyhow::Context;
 
 /// Must match `boundary::BRIDGE_PREFIX` of `flow-connector-vmm`: a bridge so
@@ -51,16 +52,9 @@ pub struct Container<'a> {
     pub cpus: &'a str,
     pub vcpus: u8,
     pub disk_mib: u64,
-    pub persistent_disk: Option<PersistentDisk<'a>>,
+    pub persistent_disk: Option<&'a start::Volume>,
     /// Podman options before the image.
     pub options: &'a [String],
-}
-
-/// The task's persistent storage: a host directory, which the guest mounts
-/// at `$CONNECTOR_MOUNT/persist`.
-#[derive(Clone, Copy)]
-pub struct PersistentDisk<'a> {
-    pub host_dir: &'a str,
 }
 
 /// `podman <command>` of the VMM's container: `create` or `run`. Its last
@@ -106,10 +100,14 @@ pub fn container(command: &str, container: &Container) -> Vec<String> {
         format!("--mount=type=bind,source={state}/sock,target=/sock,relabel=private"),
         format!("--mount=type=bind,source={state}/scratch,target=/scratch-backing,relabel=private"),
     ]);
-    if let Some(PersistentDisk { host_dir }) = persistent_disk {
-        args.push(format!(
-            "--mount=type=bind,source={host_dir},target=/persistent-disk"
-        ));
+    match persistent_disk {
+        Some(start::Volume::HostDir(dir)) => args.push(format!(
+            "--mount=type=bind,source={dir},target=/persistent-disk"
+        )),
+        Some(start::Volume::Ephemeral(_)) => {
+            args.push("--mount=type=volume,target=/persistent-disk".to_string());
+        }
+        None => (),
     }
     args.extend_from_slice(options);
     args.extend([
@@ -232,7 +230,7 @@ pub fn host_boundary(image: &str, action: &str, exited: Exited, options: &[Strin
 
 #[cfg(test)]
 mod test {
-    fn container(persistent_disk: Option<super::PersistentDisk>) -> String {
+    fn container(persistent_disk: Option<&super::start::Volume>) -> String {
         super::container(
             "create",
             &super::Container {
@@ -261,9 +259,9 @@ mod test {
 
     #[test]
     fn container_line_with_a_persistent_disk() {
-        insta::assert_snapshot!(container(Some(super::PersistentDisk {
-            host_dir: "/var/lib/flow/disks/acmeCo-state",
-        })));
+        insta::assert_snapshot!(container(Some(&super::start::Volume::HostDir(
+            "/var/lib/flow/disks/acmeCo-state".to_string()
+        ))));
     }
 
     #[test]
