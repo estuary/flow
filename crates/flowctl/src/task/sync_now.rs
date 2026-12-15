@@ -1,6 +1,6 @@
-//! `flowctl raw sync-now`: force a materialization to immediately commit its
+//! `flowctl task sync-now`: force a materialization to immediately commit its
 //! open transaction, and exit once that transaction is fully acknowledged --
-//! so that `flowctl raw sync-now --task X && run-analytics.sh` does what it
+//! so that `flowctl task sync-now --task X && run-analytics.sh` does what it
 //! says. See the TaskControl service in `go/protocols/runtime/runtime.proto`.
 //!
 //! We call the reactor front door's HTTP/NDJSON endpoint, the same one the

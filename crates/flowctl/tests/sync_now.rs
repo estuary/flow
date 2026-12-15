@@ -1,8 +1,8 @@
-//! Integration tests of `flowctl raw sync-now`'s single-attempt core, driven
+//! Integration tests of `flowctl task sync-now`'s single-attempt core, driven
 //! over real HTTP against a stub reactor front door which replays scripted
 //! NDJSON responses.
 
-use flowctl::raw::sync_now::{Failed, FailedKind, SYNC_NOW_PATH, attempt};
+use flowctl::task::sync_now::{Failed, FailedKind, SYNC_NOW_PATH, attempt};
 use proto_flow::runtime::{SyncNowResponse, sync_now_response};
 
 /// A full stream — ack, heartbeat, done — completes, and heartbeats

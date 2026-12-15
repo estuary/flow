@@ -1,0 +1,16 @@
+query FetchNetworkPorts($name: Name!) {
+    liveSpecs(by: { names: [$name] }) {
+        edges {
+            node {
+                liveSpec {
+                    networkPorts {
+                        number
+                        public
+                        protocol
+                        address
+                    }
+                }
+            }
+        }
+    }
+}

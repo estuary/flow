@@ -15,10 +15,8 @@ mod discover;
 mod materialize_fixture;
 mod oauth;
 pub(crate) mod preview_next;
-mod shards;
 mod spec;
 mod split_shards;
-pub mod sync_now;
 mod test;
 
 #[derive(Debug, clap::Args)]
@@ -82,12 +80,16 @@ pub enum Command {
     /// Stream logs associated with the given bearer token.
     BearerLogs(BearerLogs),
     /// Print information about the shards for a given task
+    // Former name of `task list-shards`.
+    #[clap(hide = true)]
     ListShards(TaskSelector),
     /// Split each shard of a task on either shuffled key or rotated clock.
     SplitShards(split_shards::Split),
     /// Force a materialization to immediately commit its open transaction,
     /// and wait until that transaction is acknowledged by its endpoint.
-    SyncNow(sync_now::SyncNow),
+    // Former name of `task sync-now`.
+    #[clap(hide = true)]
+    SyncNow(crate::task::sync_now::SyncNow),
     /// Print environment variables for working with a given data-plane
     /// and prefix using Gazette's `gazctl`.
     GazctlEnv(GazctlEnv),
@@ -282,9 +284,11 @@ impl Advanced {
             Command::Graphql(graphql) => do_graphql(ctx, graphql).await,
             Command::Stats(stats) => stats.run(ctx).await,
             Command::BearerLogs(bearer_logs) => bearer_logs.run(ctx).await,
-            Command::ListShards(selector) => shards::do_list_shards(ctx, selector).await,
+            Command::ListShards(selector) => {
+                crate::task::list_shards::do_list_shards(ctx, selector).await
+            }
             Command::SplitShards(split) => split_shards::do_split(ctx, split).await,
-            Command::SyncNow(sync_now) => sync_now::do_sync_now(ctx, sync_now).await,
+            Command::SyncNow(sync_now) => crate::task::sync_now::do_sync_now(ctx, sync_now).await,
             Command::GazctlEnv(gazctl_env) => gazctl_env.run(ctx).await,
             Command::PreviewNext(preview) => preview.run(ctx).await,
             Command::Test(test) => test.run(ctx).await,
