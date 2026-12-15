@@ -36,7 +36,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v7.1.0
         with:
           script: |
             // Add pending:migration only for PRs whose merge commit is in this push.
@@ -145,7 +145,7 @@ jobs:
       # other trigger the script finds the newest successful deploy itself.
       DEPLOY_RUN_ID: ${{ github.event.workflow_run.name == 'Deploy agent-api' && github.event.workflow_run.id || '' }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
         with:
           # Blobless partial clone: the reconciler needs the full commit graph
           # and the manifests at HEAD, but none of the historical file
@@ -157,7 +157,7 @@ jobs:
       - name: Mint ops read token
         id: ops-token
         if: matrix.target == 'agent'
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v2.2.2
         with:
           app-id: ${{ vars.OPS_APP_ID }}
           private-key: ${{ secrets.OPS_READ_TOKEN }}

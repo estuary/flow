@@ -27,7 +27,7 @@ jobs:
         os: [ubuntu-22.04, macos-latest]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v2.8.0
       - uses: dtolnay/rust-toolchain@stable
       # mise sources mise/tasks/local/stack-env for every command, and it locks
       # with flock, which macOS lacks.
@@ -35,7 +35,7 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install flock
       - name: Install build tools
-        uses: jdx/mise-action@9dc7d5dd454262207dea3ab5a06a3df6afc8ff26 # v3.4.1
+        uses: jdx/mise-action@v3.4.1
         with:
           # Of mise's tools, a release needs only Go, which builds sops.
           install_args: go
