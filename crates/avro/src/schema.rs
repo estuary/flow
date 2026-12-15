@@ -320,6 +320,30 @@ fn raw_json_schema(naming: &Naming, loc: json::Location) -> avro::Schema {
     })
 }
 
+// Fail if two distinct records of `schema` share a fullname,
+// because Avro parsers reject a schema that redefines a name.
+pub fn check_unique_names(schema: &avro::Schema) -> Result<(), crate::Error> {
+    fn walk(
+        schema: &avro::Schema,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> Result<(), crate::Error> {
+        match schema {
+            avro::Schema::Record(record) => {
+                let name = record.name.fullname(None);
+                if !seen.insert(name.clone()) {
+                    return Err(crate::Error::DuplicateRecordName(name));
+                }
+                record.fields.iter().try_for_each(|f| walk(&f.schema, seen))
+            }
+            avro::Schema::Array(array) => walk(&array.items, seen),
+            avro::Schema::Map(map) => walk(&map.types, seen),
+            avro::Schema::Union(union) => union.variants().iter().try_for_each(|v| walk(v, seen)),
+            _ => Ok(()),
+        }
+    }
+    walk(schema, &mut Default::default())
+}
+
 lazy_static::lazy_static! {
     // The set of allowed characters in an AVRO field name.
     pub static ref AVRO_FIELD_RE : regex::Regex = regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap();
@@ -469,13 +493,54 @@ mod test {
         let shape = doc::Shape::infer(validator.schema(), validator.schema_index());
 
         let root = crate::RecordName::new("com.acme.orders.Order").unwrap();
-        let key = crate::key_to_avro_named(&root, &key, shape.clone());
-        let value = crate::shape_to_avro_named(&root, shape);
+        let key = crate::key_to_avro_named(&root, &key, shape.clone()).unwrap();
+        let value = crate::shape_to_avro_named(&root, shape).unwrap();
 
         insta::assert_json_snapshot!(json!({
             "key": &key,
             "value": &value,
         }));
+    }
+
+    #[test]
+    fn test_caller_record_name_collision() {
+        // Property `a_b` and nested property `b` of `a` both map to `Order_a_b`.
+        let fixture = json!({
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "object",
+              "properties": {
+                "b": {
+                  "type": "object",
+                  "properties": {"x": {"type": "integer"}},
+                  "required": ["x"],
+                  "additionalProperties": false,
+                },
+              },
+              "required": ["b"],
+              "additionalProperties": false,
+            },
+            "a_b": {
+              "type": "object",
+              "properties": {"y": {"type": "string"}},
+              "required": ["y"],
+              "additionalProperties": false,
+            },
+          },
+          "required": ["a", "a_b"],
+          "additionalProperties": false,
+        })
+        .to_string();
+
+        let schema = doc::validation::build_bundle(fixture.as_bytes()).unwrap();
+        let validator = doc::Validator::new(schema).unwrap();
+        let shape = doc::Shape::infer(validator.schema(), validator.schema_index());
+
+        let root = crate::RecordName::new("com.acme.orders.Order").unwrap();
+        let err = crate::shape_to_avro_named(&root, shape).unwrap_err();
+
+        insta::assert_snapshot!(err, @"schema has two different records named com.acme.orders.Order_a_b, which Avro forbids");
     }
 
     fn schema_test(json_schema: &str, key: &[json::Pointer]) -> serde_json::Value {

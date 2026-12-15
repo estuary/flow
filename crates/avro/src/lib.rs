@@ -51,6 +51,8 @@ pub enum Error {
     KeyComponentsMismatch { expected: usize, actual: usize },
     #[error("failed to parse string {0:?} into double")]
     ParseFloat(String, #[source] std::num::ParseFloatError),
+    #[error("schema has two different records named {0}, which Avro forbids")]
+    DuplicateRecordName(String),
 }
 
 /// Map a [`doc::Shape`] into its equivalent AVRO schema,
@@ -62,13 +64,20 @@ pub fn shape_to_avro(shape: doc::Shape) -> apache_avro::Schema {
 /// Map a [`doc::Shape`] into its equivalent AVRO schema, with a top-level
 /// record named `root`. Nested records share the namespace of `root` and
 /// extend its name with their location, as `com.acme.Order_obj_bar`.
-pub fn shape_to_avro_named(root: &RecordName, shape: doc::Shape) -> apache_avro::Schema {
-    schema::shape_to_avro(
+/// It's an error if distinct locations map to the same name,
+/// such as `/a/b` and `/a_b`.
+pub fn shape_to_avro_named(
+    root: &RecordName,
+    shape: doc::Shape,
+) -> Result<apache_avro::Schema, Error> {
+    let schema = schema::shape_to_avro(
         &Naming::Flat(root.clone()),
         json::Location::Root,
         shape,
         true,
-    )
+    );
+    schema::check_unique_names(&schema)?;
+    Ok(schema)
 }
 
 /// Map the [`doc::Shape`] at `loc` into its equivalent AVRO schema, naming its
@@ -95,8 +104,10 @@ pub fn key_to_avro_named(
     root: &RecordName,
     key: &[json::Pointer],
     shape: doc::Shape,
-) -> apache_avro::Schema {
-    schema::key_to_avro(&Naming::Flat(root.clone()), key, shape)
+) -> Result<apache_avro::Schema, Error> {
+    let schema = schema::key_to_avro(&Naming::Flat(root.clone()), key, shape);
+    schema::check_unique_names(&schema)?;
+    Ok(schema)
 }
 
 /// Map a JSON schema bundle and key pointers into its equivalent AVRO schema.
