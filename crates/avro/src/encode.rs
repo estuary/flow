@@ -1,4 +1,5 @@
-use super::{Error, FLOW_EXTRA_NAME, RecordName, RecordSchema, Schema};
+use super::schema::is_raw_json;
+use super::{Error, FLOW_EXTRA_NAME, Schema};
 use json::{AsNode, Field, Fields, Node};
 
 /// Encode `node` at `loc` with the given `schema` into buffer `b`.
@@ -199,13 +200,7 @@ fn maybe_encode<'s, 'n, N: AsNode>(
         }
 
         // A RawJSON encodes the JSON serialization of `node` as a string.
-        (
-            Schema::Record(RecordSchema {
-                name: RecordName { name, .. },
-                ..
-            }),
-            _,
-        ) if name == "RawJSON" => {
+        (Schema::Record(record), _) if is_raw_json(record) => {
             let enc = serde_json::to_vec(&doc::SerPolicy::noop().on(node)).unwrap();
             zig_zag(b, enc.len() as i64);
             b.extend_from_slice(enc.as_slice());
@@ -213,7 +208,7 @@ fn maybe_encode<'s, 'n, N: AsNode>(
         }
         (Schema::Record(schema), Node::Object(fields)) => {
             // RawJSON encodes the JSON serialization of `node` as a string.
-            if schema.name.name == "RawJSON" {
+            if is_raw_json(schema) {
                 let enc = serde_json::to_vec(&doc::SerPolicy::noop().on(node)).unwrap();
                 zig_zag(b, enc.len() as i64);
                 b.extend_from_slice(enc.as_slice());

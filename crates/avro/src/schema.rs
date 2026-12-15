@@ -297,6 +297,27 @@ fn array_to_avro(
     avro::Schema::array(items)
 }
 
+// Final segment of the location naming a record which holds a
+// string-encoded JSON value.
+const RAW_JSON_NAME: &str = "RawJSON";
+
+/// Whether `record` holds a string-encoded JSON value, under either
+/// [`Naming`]. Its sole field is checked too, because a caller-chosen root
+/// name may itself end in the raw-JSON suffix.
+pub fn is_raw_json(record: &avro::RecordSchema) -> bool {
+    let named = record
+        .name
+        .name
+        .strip_suffix(RAW_JSON_NAME)
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('_'));
+
+    named
+        && matches!(
+            record.fields.as_slice(),
+            [avro::RecordField { name, schema: avro::Schema::String, .. }] if name == "json"
+        )
+}
+
 // Map a location into a special Schema holding a string-encoded JSON value.
 fn raw_json_schema(naming: &Naming, loc: json::Location) -> avro::Schema {
     let fields = vec![avro::RecordField {
@@ -311,7 +332,7 @@ fn raw_json_schema(naming: &Naming, loc: json::Location) -> avro::Schema {
     }];
 
     avro::Schema::Record(avro::RecordSchema {
-        name: naming.name(loc.push_prop("RawJSON")),
+        name: naming.name(loc.push_prop(RAW_JSON_NAME)),
         aliases: None,
         doc: None,
         fields,
