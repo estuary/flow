@@ -20,6 +20,7 @@ mod poll;
 pub mod raw;
 mod secret;
 mod shuffle_read;
+pub mod task;
 mod version;
 
 use models::authorizations::ControlClaims;
@@ -116,6 +117,8 @@ pub enum Command {
     /// Then when you're ready, publish your draft to make your changes live.
     Draft(draft::Draft),
     /// Read operational logs of your tasks (captures, derivations, and materializations).
+    // Former name of `task logs`.
+    #[clap(hide = true)]
     Logs(ops::Logs),
     /// Advanced, low-level, and experimental commands which are less common.
     Raw(raw::Advanced),
@@ -127,6 +130,11 @@ pub enum Command {
     /// is never part of a published specification.
     #[clap(name = "secret", alias = "secrets")]
     Secrets(secret::Secrets),
+    /// Work with your running tasks (captures, derivations, and materializations).
+    ///
+    /// Read a task's logs, see the status of its shards, or connect to the
+    /// network ports of its connector.
+    Task(task::Task),
 }
 
 pub struct CliContext {
@@ -147,6 +155,9 @@ pub struct CliContext {
     registry: service_kit::Registry,
     /// Shared router for all locally-run connectors in this invocation.
     connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
+    /// Command which replaces this process, once flowctl is done and has
+    /// persisted its configuration.
+    exec: Option<std::process::Command>,
 }
 
 impl CliContext {
@@ -329,6 +340,7 @@ impl Cli {
             output,
             registry,
             connector_router,
+            exec: None,
         };
 
         // The version check runs concurrently with the command, and only for a
@@ -350,6 +362,7 @@ impl Cli {
             Command::Logs(logs) => logs.run(&mut context).await,
             Command::Raw(advanced) => advanced.run(&mut context).await,
             Command::Secrets(secrets) => secrets.run(&mut context).await,
+            Command::Task(task) => task.run(&mut context).await,
         };
 
         // Print before `result?` so the warning is visible even when the command fails
@@ -383,6 +396,15 @@ impl Cli {
             context.config.user_refresh_token = tokens.refresh_token;
         }
         context.config.write(&self.profile)?;
+
+        // Replacing this process, rather than spawning a child, gives the
+        // command our terminal and signals, and our caller its exit status.
+        if let Some(mut command) = context.exec {
+            let err = std::os::unix::process::CommandExt::exec(&mut command);
+            return Err(
+                anyhow::Error::new(err).context(format!("running {:?}", command.get_program()))
+            );
+        }
 
         Ok(())
     }
@@ -580,6 +602,42 @@ mod test {
         ])
         .expect("global network option parses after a nested command");
         assert_eq!(configured.connector_network, "host");
+    }
+
+    /// Commands which moved into `flowctl task` still parse under their former
+    /// names, which help doesn't show.
+    #[test]
+    fn moved_task_commands() {
+        let shown = |path: &[&str]| {
+            let mut cmd = <Cli as clap::CommandFactory>::command();
+            for name in path {
+                cmd = cmd.find_subcommand(name).unwrap().clone();
+            }
+            !cmd.is_hide_set()
+        };
+        for (former, current) in [
+            (vec!["logs"], vec!["task", "logs"]),
+            (vec!["raw", "list-shards"], vec!["task", "list-shards"]),
+            (vec!["raw", "sync-now"], vec!["task", "sync-now"]),
+        ] {
+            for path in [&former, &current] {
+                let args = [&["flowctl"], path.as_slice(), &["--task", "acmeCo/task"]].concat();
+                Cli::try_parse_from(args).expect("command parses");
+            }
+            assert!(!shown(&former), "{former:?}");
+            assert!(shown(&current), "{current:?}");
+        }
+    }
+
+    #[test]
+    fn task_exec_passes_its_command_verbatim() {
+        let exec = ["flowctl", "task", "exec", "--task", "acmeCo/task"];
+
+        // Options which follow `--` are the command's, even if flowctl has them.
+        Cli::try_parse_from([&exec[..], &["--", "curl", "--task", "-o", "x"]].concat())
+            .expect("command parses");
+        Cli::try_parse_from([&exec[..], &["--"]].concat()).expect_err("command is required");
+        Cli::try_parse_from(exec).expect_err("command is required");
     }
 
     #[test]

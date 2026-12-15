@@ -227,7 +227,7 @@ admit — merged at `/credentials`.
 The task's ops logs carry both sides:
 
 ```bash
-mise exec -- flowctl logs --task test/secrets/source --since 10m
+mise exec -- flowctl task logs --task test/secrets/source --since 10m
 ```
 
 Abbreviated to their messages and the fields that matter, in order:

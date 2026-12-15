@@ -465,7 +465,7 @@ fn kill_and_restart(task: &str) {
 fn task_logs(platform: &Platform, name: &str, task: &str, expected: &[&str]) -> Output {
     run::eventually(&format!("the logs of {task}"), DERIVED, || {
         std::thread::sleep(Duration::from_secs(2));
-        let logs = flowctl_status(platform, name, &["logs", "--task", task]);
+        let logs = flowctl_status(platform, name, &["task", "logs", "--task", task]);
         (logs.status.success() && expected.iter().all(|line| logs.stdout.contains(line)))
             .then_some(logs)
     })

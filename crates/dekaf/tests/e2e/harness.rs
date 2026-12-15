@@ -154,7 +154,7 @@ impl DekafTestEnv {
 
         loop {
             let output = async_process::output(flowctl_command()?.args([
-                "raw",
+                "task",
                 "list-shards",
                 "--task",
                 task_name,
@@ -209,7 +209,7 @@ impl DekafTestEnv {
         let capture = self.capture_name().context("no capture in fixture")?;
 
         let output = async_process::output(flowctl_command()?.args([
-            "raw",
+            "task",
             "list-shards",
             "--task",
             capture,

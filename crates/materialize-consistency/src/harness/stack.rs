@@ -227,7 +227,7 @@ impl Stack {
         task: &str,
     ) -> anyhow::Result<Vec<proto_gazette::consumer::list_response::Shard>> {
         let stdout = self
-            .run(&["raw", "list-shards", "--task", task, "-o", "json"])
+            .run(&["task", "list-shards", "--task", task, "-o", "json"])
             .await?;
 
         // One JSON value per shard, concatenated.
