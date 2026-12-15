@@ -650,9 +650,9 @@ fn the_vmm_image_is_one_image_throughout() {
 }
 
 #[test]
-fn a_public_vmm_start_has_only_its_launch_mount() {
+fn a_private_vmm_start_has_only_its_launch_mount() {
     in_child(
-        "a_public_vmm_start_has_only_its_launch_mount",
+        "a_private_vmm_start_has_only_its_launch_mount",
         |mut h| async move {
             std::fs::write(h.dir.join("stderr"), " ").unwrap();
             let Prepared {
@@ -661,7 +661,7 @@ fn a_public_vmm_start_has_only_its_launch_mount() {
                 logs: _,
                 read_through,
             } = prepare(&h);
-            ctx.plane = crate::Plane::Public;
+            ctx.plane = crate::Plane::Private;
             ctx.vmm = Some(config);
             ctx.task_update = Some(crate::TaskUpdate::for_test());
             let execution = ctx.start.execution.as_deref().unwrap().clone();

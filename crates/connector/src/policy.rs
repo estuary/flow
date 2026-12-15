@@ -34,21 +34,15 @@ impl Image {
             );
         }
         if matches!(plane, crate::Plane::Public) && repository == "ghcr.io/estuary/derive-python" {
-            anyhow::bail!(
-                "Python derivations may only run in private data-planes, or within a VMM (`vmm: true`)"
-            );
+            anyhow::bail!("Python derivations may only run in private data-planes");
         }
         if matches!(plane, crate::Plane::Public) && repository == "ghcr.io/estuary/capture-python" {
-            anyhow::bail!(
-                "Python captures may only run in private data-planes, or within a VMM (`vmm: true`)"
-            );
+            anyhow::bail!("Python captures may only run in private data-planes");
         }
         if matches!(plane, crate::Plane::Public)
             && repository == "ghcr.io/estuary/materialize-python"
         {
-            anyhow::bail!(
-                "Python materializations may only run in private data-planes, or within a VMM (`vmm: true`)"
-            );
+            anyhow::bail!("Python materializations may only run in private data-planes");
         }
 
         Ok(Self {
@@ -552,7 +546,7 @@ mod test {
                 Image::check(crate::Plane::Public, image)
                     .unwrap_err()
                     .to_string(),
-                "Python derivations may only run in private data-planes, or within a VMM (`vmm: true`)"
+                "Python derivations may only run in private data-planes"
             );
             Image::check(crate::Plane::Private, image).unwrap();
         }
@@ -573,7 +567,7 @@ mod test {
                 Image::check(crate::Plane::Public, image)
                     .unwrap_err()
                     .to_string(),
-                "Python captures may only run in private data-planes, or within a VMM (`vmm: true`)"
+                "Python captures may only run in private data-planes"
             );
             Image::check(crate::Plane::Private, image).unwrap();
         }
@@ -585,7 +579,7 @@ mod test {
             )
             .unwrap_err()
             .to_string(),
-            "Python materializations may only run in private data-planes, or within a VMM (`vmm: true`)"
+            "Python materializations may only run in private data-planes"
         );
         Image::check(
             crate::Plane::Private,

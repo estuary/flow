@@ -258,7 +258,7 @@ mechanism. What an operator needs:
 | "the task requests VMM execution but declares no egress" | `vmm: true` without `egress`. Declare the hosts the task needs, or `egress: {}` for none. |
 | "task egress.hosts ..." or "declares an invalid egress host" | An invalid host name; the message names the rule. |
 | "task egress.cidrs ..." or "declares an invalid egress CIDR" | An invalid address range; the message names the rule. |
-| "the task declares egress.cidrs, which only private data planes accept" | `egress.cidrs` on a public data plane, which never accepts one. |
+| "public data planes do not support VMM execution" | Public data planes refuse VMM starts even when the operator has enabled VMM execution. |
 | A `CONNECTOR_VMM_*` variable named with its value | Configuration refused at service construction. |
 | "CONNECTOR_VMM_STATE_DIR ..." (FailedPrecondition) | The state directory is missing, a link, owned by another UID, or not mode 0700. |
 | "opening an O_TMPFILE scratch disk in ..." or "sizing a scratch disk in ..." | The state directory's filesystem cannot hold the scratch disk. |

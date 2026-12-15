@@ -393,12 +393,9 @@ impl std::fmt::Display for TaskEgress {
 ///
 /// Every connector start is decided here, before any image is pulled or any
 /// connector is started. A request for VMM execution is either launched in a
-/// VMM or fails: it never falls back to an ordinary container. A VMM request
-/// must declare egress, and is refused by a service whose memory or CPU limit
-/// cannot size a VMM. Declared egress is refused by any execution which
-/// cannot enforce it, its hosts and CIDRs are validated here, and CIDRs are
-/// refused on a public plane, so that a direct caller cannot skip any of
-/// these checks.
+/// VMM or fails: it never falls back to an ordinary container. Public planes
+/// refuse VMM execution. A VMM request must declare egress and the service
+/// must be able to size the VMM within its memory and CPU limits.
 pub(crate) fn vmm_for<'a>(
     vmm: Option<&'a Vmm>,
     plane: crate::Plane,
@@ -425,6 +422,11 @@ pub(crate) fn vmm_for<'a>(
     }
     if !execution.vmm {
         return Ok(Execution::Ordinary);
+    }
+    if plane == crate::Plane::Public {
+        return Err(refuse(tonic::Status::failed_precondition(
+            "public data planes do not support VMM execution",
+        )));
     }
     let Some(image) = image else {
         return Err(refuse(tonic::Status::invalid_argument(
@@ -1033,8 +1035,6 @@ mod test {
         ");
     }
 
-    /// Only a private or local plane accepts CIDRs, and every plane accepts
-    /// an empty list. CIDRs are validated and normalized whatever the plane.
     #[test]
     fn vmm_for_cidrs_by_plane() {
         let capable = super::fixture();
@@ -1087,12 +1087,12 @@ mod test {
             }
         }
         insta::assert_snapshot!(rows.join("\n"), @r#"
-        PUBLIC  []                                 => vmm, task cidrs []
-        PUBLIC  [10/8, 10.2/16, 192.168.4.7/32]    => InvalidArgument: the task declares egress.cidrs, which only private data planes accept
-        PUBLIC  [0/0]                              => InvalidArgument: the task declares egress.cidrs, which only private data planes accept
-        PUBLIC  [93.184.216/24] (public)           => InvalidArgument: the task declares egress.cidrs, which only private data planes accept
-        PUBLIC  [fd00::/8]                         => InvalidArgument: the task declares egress.cidrs, which only private data planes accept
-        PUBLIC  [10.1.2.3/8]                       => InvalidArgument: the task declares egress.cidrs, which only private data planes accept
+        PUBLIC  []                                 => FailedPrecondition: public data planes do not support VMM execution
+        PUBLIC  [10/8, 10.2/16, 192.168.4.7/32]    => FailedPrecondition: public data planes do not support VMM execution
+        PUBLIC  [0/0]                              => FailedPrecondition: public data planes do not support VMM execution
+        PUBLIC  [93.184.216/24] (public)           => FailedPrecondition: public data planes do not support VMM execution
+        PUBLIC  [fd00::/8]                         => FailedPrecondition: public data planes do not support VMM execution
+        PUBLIC  [10.1.2.3/8]                       => FailedPrecondition: public data planes do not support VMM execution
         PRIVATE []                                 => vmm, task cidrs []
         PRIVATE [10/8, 10.2/16, 192.168.4.7/32]    => vmm, task cidrs ["10.0.0.0/8", "192.168.4.7/32"]
         PRIVATE [0/0]                              => vmm, task cidrs ["0.0.0.0/0"]

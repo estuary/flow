@@ -191,9 +191,6 @@ async fn launch(
         .with_context(|| format!("CONNECTOR_VMM_STATE_DIR {}", vmm.state_dir))
         .map_err(precondition)?;
 
-    // Ordinary admission's public-plane refusal of Python is not applied:
-    // eligibility, which `vmm_for` decided, is narrower than it, and this
-    // launch is the protection that refusal stands in for.
     let inspection = unless_abandoned(launched_tx, async {
         if !image.ends_with(":local") {
             crate::container::pull(podman, image, log_sink)
@@ -208,10 +205,8 @@ async fn launch(
 
     let inspected = connector_init::inspect::Image::parse_from_json_slice(&inspection)
         .context("parsing image inspection")?;
-    // Eligibility already confines VMMs to approved first-party images. It
-    // supplies the sandbox that ordinary public-plane Python admission requires.
     let admitted = crate::policy::admit(
-        &crate::policy::Image::check(crate::Plane::Private, image)?,
+        &crate::policy::Image::check(*plane, image)?,
         crate::image::Declarations::parse(&inspected)?,
         eligible.task_type,
         task_name,

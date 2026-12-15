@@ -370,9 +370,10 @@ each start as `FAILED_PRECONDITION` before it pulls or creates anything.
    the tag `ci:docker-images` publishes for the same build, unless
    `CONNECTOR_VMM_IMAGE` names another for development.
 2. **Admit.** `vmm::vmm_for` decides each start's `Execution` before
-   anything is pulled. A VMM start names an eligible Python image of its own
-   protocol, declares `egress`, and never falls back to an ordinary
-   container. Egress without a VMM is refused. `vmm::check_egress_limits`
+   anything is pulled. Public data planes refuse all VMM starts. A VMM
+   start names an eligible Python image of its own protocol, declares
+   `egress`, and never falls back to an ordinary container.
+   Egress without a VMM is refused. `vmm::check_egress_limits`
    refuses egress lists over their limits before they're read or copied.
    Refusals carry
    `proto_grpc::connector::refuse_execution`'s mark. A stream's first Apply
