@@ -80,7 +80,57 @@ func (p parsedSNI) String() string {
 	}
 }
 
-func newResolvedSNI(parsed parsedSNI, shard *pc.ShardSpec) resolvedSNI {
+// ambiguousHostnameError is returned when shards of more than one task have the
+// requested hostname, and we cannot know which task the client intends.
+type ambiguousHostnameError struct {
+	tasks []string // Names of two such tasks. There may be more.
+}
+
+// Error is served to unauthenticated clients, and must not disclose task names.
+func (e *ambiguousHostnameError) Error() string {
+	return "the requested subdomain does not identify a single task"
+}
+
+// shardLabels are the labels which a shard must have to match `p`.
+func (p parsedSNI) shardLabels() pb.LabelSet {
+	// Don't use MustLabelSet, which panics if a value isn't a valid label.
+	// These values are sent by clients.
+	var set pb.LabelSet
+	set.SetValue(labels.ExposePort, p.port)
+	set.SetValue(labels.Hostname, p.hostname)
+
+	if p.keyBegin != "" {
+		set.SetValue(labels.KeyBegin, p.keyBegin)
+	}
+	if p.rClockBegin != "" {
+		set.SetValue(labels.RClockBegin, p.rClockBegin)
+	}
+	return set
+}
+
+// resolveSNI resolves `parsed` given all `shards` having its hostname.
+// The hostname must identify exactly one task, regardless of the ports and
+// shard ranges which the tasks sharing it happen to have.
+func resolveSNI(parsed parsedSNI, shards []pc.ListResponse_Shard) (resolvedSNI, error) {
+	var selector = pb.LabelSelector{Include: parsed.shardLabels()}
+	var shard *pc.ShardSpec // First shard matching `parsed`.
+
+	for i := range shards {
+		var spec = &shards[i].Spec
+		var first = shards[0].Spec.LabelSet.ValueOf(labels.TaskName)
+		var task = spec.LabelSet.ValueOf(labels.TaskName)
+
+		if task != first {
+			return resolvedSNI{}, &ambiguousHostnameError{tasks: []string{first, task}}
+		}
+		if shard == nil && selector.Matches(spec.LabelSet) {
+			shard = spec
+		}
+	}
+	if shard == nil {
+		return resolvedSNI{}, errors.New("the requested subdomain does not match a known task and port combination")
+	}
+
 	var shardIDPrefix = shard.Id.String()
 
 	// Strip final Shard ID suffix, like `00000000-00000000`.
@@ -88,8 +138,8 @@ func newResolvedSNI(parsed parsedSNI, shard *pc.ShardSpec) resolvedSNI {
 		shardIDPrefix = shardIDPrefix[:ind]
 	}
 	// Strip embedded creation publication ID, like `0123457890abcdef`.
-	// If we didn't do this, a deletion and creation of a task with the
-	// same name would break our resolution index cache.
+	// If we didn't do this, resetting a task would break our resolution
+	// index cache.
 	if ind := strings.LastIndexByte(shardIDPrefix, '/'); ind != -1 {
 		shardIDPrefix = shardIDPrefix[:ind+1] // Retain trailing '/'.
 	}
@@ -108,28 +158,14 @@ func newResolvedSNI(parsed parsedSNI, shard *pc.ShardSpec) resolvedSNI {
 		portProtocol:  portProtocol,
 		portIsPublic:  portIsPublic,
 		taskName:      shard.LabelSet.ValueOf(labels.TaskName),
-	}
+	}, nil
 }
 
-func listShards(ctx context.Context, shards pc.ShardClient, parsed parsedSNI, shardIDPrefix string) ([]pc.ListResponse_Shard, error) {
-	var include = []pb.Label{
-		{Name: labels.ExposePort, Value: parsed.port},
-		{Name: labels.Hostname, Value: parsed.hostname},
-	}
-	if parsed.keyBegin != "" {
-		include = append(include, pb.Label{Name: labels.KeyBegin, Value: parsed.keyBegin})
-	}
-	if parsed.rClockBegin != "" {
-		include = append(include, pb.Label{Name: labels.RClockBegin, Value: parsed.rClockBegin})
-	}
-	if shardIDPrefix != "" {
-		include = append(include, pb.Label{Name: "id", Value: shardIDPrefix, Prefix: true})
-	}
-
+func listShards(ctx context.Context, shards pc.ShardClient, include pb.LabelSet) ([]pc.ListResponse_Shard, error) {
 	var resp, err = shards.List(
 		pb.WithDispatchDefault(ctx),
 		&pc.ListRequest{
-			Selector: pb.LabelSelector{Include: pb.LabelSet{Labels: include}},
+			Selector: pb.LabelSelector{Include: include},
 		},
 	)
 	if err == nil && resp.Status != pc.Status_OK {

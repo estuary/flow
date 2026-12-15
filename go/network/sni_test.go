@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	pc "github.com/estuary/flow/go/gazette/consumer/protocol"
 	"github.com/estuary/flow/go/labels"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 )
 
 func TestParseSNI(t *testing.T) {
@@ -107,17 +109,114 @@ func TestResolveSNIMapping(t *testing.T) {
 			hostname: "abcdefg",
 			port:     "8080",
 		}
-		shard = &pc.ShardSpec{
+		shard = pc.ShardSpec{
 			Id: "capture/AcmeCo/My/Capture/source-http-ingest/0f05593ad1800023/00000000-00000000",
 			LabelSet: pb.MustLabelSet(
+				labels.ExposePort, "8080",
+				labels.Hostname, "abcdefg",
 				labels.PortProtoPrefix+"8080", "leet",
 				labels.PortPublicPrefix+"8080", "true",
 			),
 		}
 	)
+	var resolved, err = resolveSNI(parsed, []pc.ListResponse_Shard{{Spec: shard}})
+	require.NoError(t, err)
 	require.Equal(t, resolvedSNI{
 		shardIDPrefix: "capture/AcmeCo/My/Capture/source-http-ingest/",
 		portProtocol:  "leet",
 		portIsPublic:  true,
-	}, newResolvedSNI(parsed, shard))
+	}, resolved)
+}
+
+func TestResolveSNI(t *testing.T) {
+	var shard = func(id, task, hostname, keyBegin string, ports ...string) pc.ListResponse_Shard {
+		var set = pb.MustLabelSet(
+			labels.Hostname, hostname,
+			labels.KeyBegin, keyBegin,
+			labels.RClockBegin, "00000000",
+			labels.TaskName, task,
+		)
+		for _, port := range ports {
+			set.AddValue(labels.ExposePort, port)
+		}
+		return pc.ListResponse_Shard{Spec: pc.ShardSpec{Id: pc.ShardID(id), LabelSet: set}}
+	}
+	var (
+		one      = shard("capture/acmeCo/one/0000000000000001/00000000-00000000", "acmeCo/one", "shared", "00000000", "8080", "9090")
+		oneSplit = shard("capture/acmeCo/one/0000000000000001/80000000-00000000", "acmeCo/one", "shared", "80000000", "8080", "9090")
+		// The same task, after it was reset.
+		oneReset = shard("capture/acmeCo/one/0000000000000002/00000000-00000000", "acmeCo/one", "shared", "00000000", "8080")
+		// Tasks which share a hostname with `one`, with and without its port.
+		two      = shard("capture/acmeCo/two/0000000000000003/00000000-00000000", "acmeCo/two", "shared", "00000000", "8080")
+		twoPorts = shard("materialize/acmeCo/two/0000000000000003/80000000-00000000", "acmeCo/two", "shared", "80000000", "7070")
+		noPorts  = shard("derivation/acmeCo/three/0000000000000004/00000000-00000000", "acmeCo/three", "shared", "00000000")
+	)
+
+	const noMatch = "the requested subdomain does not match a known task and port combination"
+	const ambiguous = "the requested subdomain does not identify a single task"
+
+	for _, tc := range []struct {
+		name   string
+		sni    string
+		shards []pc.ListResponse_Shard
+		err    string
+		tasks  []string
+	}{
+		{"one shard", "shared-8080", []pc.ListResponse_Shard{one}, "", nil},
+		{"shards of one task", "shared-9090", []pc.ListResponse_Shard{one, oneSplit}, "", nil},
+		{"generations of one task", "shared-8080", []pc.ListResponse_Shard{one, oneReset}, "", nil},
+		{"explicit shard", "shared-80000000-00000000-8080", []pc.ListResponse_Shard{one, oneSplit}, "", nil},
+		{"no shards", "shared-8080", nil, noMatch, nil},
+		{"invalid label value", "\xff {-8080", []pc.ListResponse_Shard{one}, noMatch, nil},
+		{"unknown port", "shared-7070", []pc.ListResponse_Shard{one}, noMatch, nil},
+		{"unknown explicit shard", "shared-80000000-00000000-8080", []pc.ListResponse_Shard{one}, noMatch, nil},
+		{"two tasks with the port", "shared-8080", []pc.ListResponse_Shard{one, two}, ambiguous, []string{"acmeCo/one", "acmeCo/two"}},
+		{"two tasks in the other order", "shared-8080", []pc.ListResponse_Shard{two, one}, ambiguous, []string{"acmeCo/two", "acmeCo/one"}},
+		{"two tasks with different ports", "shared-8080", []pc.ListResponse_Shard{one, twoPorts}, ambiguous, []string{"acmeCo/one", "acmeCo/two"}},
+		{"two tasks, one without ports", "shared-8080", []pc.ListResponse_Shard{one, noPorts}, ambiguous, []string{"acmeCo/one", "acmeCo/three"}},
+		{"explicit shard of two tasks", "shared-00000000-00000000-8080", []pc.ListResponse_Shard{one, twoPorts}, ambiguous, []string{"acmeCo/one", "acmeCo/two"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parsed, err = parseSNI(tc.sni)
+			require.NoError(t, err)
+
+			resolved, err := resolveSNI(parsed, tc.shards)
+			if tc.err == "" {
+				require.NoError(t, err)
+				require.Equal(t, resolvedSNI{
+					shardIDPrefix: "capture/acmeCo/one/",
+					portProtocol:  protoHTTP11,
+					taskName:      "acmeCo/one",
+				}, resolved)
+				return
+			}
+			require.EqualError(t, err, tc.err)
+			require.Equal(t, resolvedSNI{}, resolved)
+
+			var asAmbiguous *ambiguousHostnameError
+			if tc.tasks == nil {
+				require.NotErrorAs(t, err, &asAmbiguous)
+			} else {
+				require.ErrorAs(t, err, &asAmbiguous)
+				require.Equal(t, tc.tasks, asAmbiguous.tasks)
+			}
+		})
+	}
+}
+
+// fakeShardClient serves List from a fixed set of shard specs.
+type fakeShardClient struct {
+	pc.ShardClient
+	specs []pc.ShardSpec
+}
+
+func (c *fakeShardClient) List(_ context.Context, req *pc.ListRequest, _ ...grpc.CallOption) (*pc.ListResponse, error) {
+	var resp = &pc.ListResponse{Status: pc.Status_OK}
+
+	for _, spec := range c.specs {
+		if req.Selector.Matches(spec.LabelSetExt(pb.LabelSet{})) {
+			resp.Shards = append(resp.Shards, pc.ListResponse_Shard{Spec: spec})
+		}
+	}
+	return resp, nil
 }
