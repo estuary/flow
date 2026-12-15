@@ -198,9 +198,6 @@ expression: "(partition_changes, task_changes)"
         "expectModRevision": "111",
         "upsert": {
           "id": "derivation/example/disabled/2020202020202020/10000000-60000000",
-          "recoveryLogPrefix": "recovery",
-          "hintPrefix": "/estuary/flow/hints",
-          "hintBackups": 2,
           "maxTxnDuration": "1s",
           "minTxnDuration": "0s",
           "disable": true,
@@ -265,61 +262,10 @@ expression: "(partition_changes, task_changes)"
       }
     },
     {
-      "Journal": {
-        "expectModRevision": "111",
-        "upsert": {
-          "name": "recovery/derivation/example/disabled/2020202020202020/10000000-60000000",
-          "replication": 3,
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/disabled"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "fragment": {
-            "length": "268435456",
-            "compressionCodec": "SNAPPY",
-            "stores": [
-              "gs://example-bucket/"
-            ],
-            "refreshInterval": "300s",
-            "flushInterval": "172800s"
-          },
-          "flags": 4,
-          "maxAppendRate": "4194304",
-          "suspend": {
-            "level": "FULL",
-            "offset": "778899"
-          }
-        }
-      }
-    },
-    {
       "Shard": {
         "expectModRevision": "111",
         "upsert": {
           "id": "derivation/example/disabled/2020202020202020/30000000-60000000",
-          "recoveryLogPrefix": "recovery",
-          "hintPrefix": "/estuary/flow/hints",
-          "hintBackups": 2,
           "maxTxnDuration": "1s",
           "minTxnDuration": "0s",
           "disable": true,
@@ -384,61 +330,10 @@ expression: "(partition_changes, task_changes)"
       }
     },
     {
-      "Journal": {
-        "expectModRevision": "111",
-        "upsert": {
-          "name": "recovery/derivation/example/disabled/2020202020202020/30000000-60000000",
-          "replication": 3,
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/disabled"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "fragment": {
-            "length": "268435456",
-            "compressionCodec": "SNAPPY",
-            "stores": [
-              "gs://example-bucket/"
-            ],
-            "refreshInterval": "300s",
-            "flushInterval": "172800s"
-          },
-          "flags": 4,
-          "maxAppendRate": "4194304",
-          "suspend": {
-            "level": "FULL",
-            "offset": "778899"
-          }
-        }
-      }
-    },
-    {
       "Shard": {
         "expectModRevision": "111",
         "upsert": {
           "id": "derivation/example/disabled/2020202020202020/30000000-80000000",
-          "recoveryLogPrefix": "recovery",
-          "hintPrefix": "/estuary/flow/hints",
-          "hintBackups": 2,
           "maxTxnDuration": "1s",
           "minTxnDuration": "0s",
           "disable": true,
@@ -503,54 +398,6 @@ expression: "(partition_changes, task_changes)"
         },
         "primaryHints": {
           "log": "some/log"
-        }
-      }
-    },
-    {
-      "Journal": {
-        "expectModRevision": "111",
-        "upsert": {
-          "name": "recovery/derivation/example/disabled/2020202020202020/30000000-80000000",
-          "replication": 3,
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/disabled"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "fragment": {
-            "length": "268435456",
-            "compressionCodec": "SNAPPY",
-            "stores": [
-              "gs://example-bucket/"
-            ],
-            "refreshInterval": "300s",
-            "flushInterval": "172800s"
-          },
-          "flags": 1,
-          "maxAppendRate": "4194304",
-          "suspend": {
-            "level": "FULL",
-            "offset": "778899"
-          }
         }
       }
     }

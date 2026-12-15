@@ -62,18 +62,6 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
         anyhow::bail!("only derivations can split on r-clock");
     }
 
-    {
-        // TODO(whb): This check can be removed once the runtime-v2 migration is
-        // complete.
-        let is_runtime_v2 = activate::non_zero_shards_are_stateless(template.shard);
-        anyhow::ensure!(
-            is_runtime_v2,
-            "task {task_name} is not running the V2 runtime (its shards lack the \
-         `{}: true` flag) and cannot be split",
-            labels::RUNTIME_V2_FLAG,
-        );
-    }
-
     let (ops_logs_journal, ops_stats_journal, shard_client, journal_client) =
         crate::dataplane::user_task_admin(
             &ctx.rest,
