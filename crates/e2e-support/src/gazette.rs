@@ -1,4 +1,6 @@
 use crate::etcd::EtcdInstance;
+use futures::StreamExt;
+use proto_gazette::broker;
 
 /// A single gazette broker process.
 pub struct GazetteBroker {
@@ -139,5 +141,72 @@ impl GazetteCluster {
             gazette::Router::new("local"),
             tokens::watch(source),
         ))
+    }
+}
+
+impl crate::DataPlane {
+    pub async fn create_json_lines(
+        &self,
+        name: &str,
+        suspend_at: Option<i64>,
+    ) -> anyhow::Result<()> {
+        let spec = broker::JournalSpec {
+            name: name.into(),
+            replication: self.gazette.brokers.len() as i32,
+            labels: Some(labels::build_set([(
+                labels::CONTENT_TYPE,
+                labels::CONTENT_TYPE_JSON_LINES,
+            )])),
+            fragment: Some(broker::journal_spec::Fragment {
+                length: 1 << 30,
+                compression_codec: broker::CompressionCodec::Gzip as i32,
+                stores: vec!["file:///".into()],
+                refresh_interval: Some(std::time::Duration::from_secs(1).into()),
+                flush_interval: Some(std::time::Duration::from_secs(48 * 3600).into()),
+                ..Default::default()
+            }),
+            flags: broker::journal_spec::Flag::ORdwr as u32,
+            suspend: suspend_at.map(|offset| broker::journal_spec::Suspend {
+                level: broker::journal_spec::suspend::Level::Full as i32,
+                offset,
+            }),
+            ..Default::default()
+        };
+        self.journal_client
+            .apply(broker::ApplyRequest {
+                changes: vec![broker::apply_request::Change {
+                    upsert: Some(spec),
+                    ..Default::default()
+                }],
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Append at an expected offset (zero uses the current head) and return the new head.
+    pub async fn append(
+        &self,
+        journal: &str,
+        offset: i64,
+        content: impl Into<bytes::Bytes>,
+    ) -> anyhow::Result<i64> {
+        let content = content.into();
+        let req = broker::AppendRequest {
+            journal: journal.into(),
+            offset,
+            ..Default::default()
+        };
+        let mut stream = std::pin::pin!(self.journal_client.append(req, move || {
+            futures::stream::once(std::future::ready(Ok(content.clone())))
+        }));
+        while let Some(result) = stream.next().await {
+            match result {
+                // The allocator elects a primary asynchronously after Apply.
+                Err(e) if e.attempt < 5 && e.inner.is_transient() => continue,
+                Err(e) => return Err(e.inner.into()),
+                Ok(resp) => return Ok(resp.commit.expect("successful append").end),
+            }
+        }
+        anyhow::bail!("append to {journal} ended without a response")
     }
 }

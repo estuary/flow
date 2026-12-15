@@ -3491,9 +3491,11 @@ dependencies = [
  "anyhow",
  "async-process",
  "build",
+ "bytes",
  "futures",
  "gazette",
  "insta",
+ "labels",
  "libc",
  "models",
  "proto-gazette",
@@ -9463,6 +9465,25 @@ dependencies = [
  "filetime",
  "libc",
  "xattr",
+]
+
+[[package]]
+name = "task-logs"
+version = "0.0.0"
+dependencies = [
+ "async-stream",
+ "chrono",
+ "e2e-support",
+ "flate2",
+ "futures",
+ "gazette",
+ "labels",
+ "memchr",
+ "proto-gazette",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid 1.29.0",
 ]
 
 [[package]]

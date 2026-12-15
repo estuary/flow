@@ -1,0 +1,332 @@
+use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+use serde_json::value::RawValue;
+use std::borrow::Cow;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+pub struct Filter {
+    pub levels: Vec<Level>,
+    pub since: Option<chrono::DateTime<chrono::Utc>>,
+    pub until: Option<chrono::DateTime<chrono::Utc>>,
+    pub text: Option<String>,
+}
+
+/// A record's identity is its byte position, even for duplicate appends.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Record {
+    pub position: i64,
+    pub ts: chrono::DateTime<chrono::Utc>,
+    pub level: Level,
+    pub message: String,
+    pub fields: Option<Box<RawValue>>,
+    pub shard: Option<Box<RawValue>>,
+    pub uuid: Option<uuid::Uuid>,
+    pub match_path: Option<String>,
+    pub match_excerpt: Option<String>,
+    pub truncated: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Document<'a> {
+    #[serde(rename = "_meta", default)]
+    meta: Meta,
+    ts: Option<chrono::DateTime<chrono::Utc>>,
+    level: Option<Level>,
+    #[serde(default, borrow)]
+    message: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    fields: Option<&'a RawValue>,
+    #[serde(borrow)]
+    shard: Option<&'a RawValue>,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct Meta {
+    uuid: Option<uuid::Uuid>,
+    #[serde(default)]
+    ack: bool,
+}
+
+pub(crate) enum Decision {
+    Ignore,
+    Skip,
+    Match(Record),
+}
+
+pub(crate) struct Matcher {
+    filter: Filter,
+    needle: Option<String>,
+}
+
+impl Matcher {
+    pub fn new(mut filter: Filter) -> Self {
+        let needle = filter
+            .text
+            .take()
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase());
+        Self { filter, needle }
+    }
+
+    pub fn evaluate(&self, position: i64, line: &[u8]) -> Decision {
+        let Ok(doc) = serde_json::from_slice::<Document>(line) else {
+            return Decision::Skip;
+        };
+        if doc.meta.ack
+            || doc
+                .meta
+                .uuid
+                .and_then(|id| proto_gazette::uuid::parse(id).ok())
+                .is_some_and(|(_, _, flags)| flags.is_ack())
+        {
+            return Decision::Ignore;
+        }
+        let (Some(ts), Some(level)) = (doc.ts, doc.level) else {
+            return Decision::Skip;
+        };
+        if self.filter.since.is_some_and(|bound| ts < bound)
+            || self.filter.until.is_some_and(|bound| ts >= bound)
+            || (!self.filter.levels.is_empty() && !self.filter.levels.contains(&level))
+        {
+            return Decision::Ignore;
+        }
+
+        let message = doc.message.unwrap_or_default();
+        let (match_path, match_excerpt) = if let Some(needle) = &self.needle {
+            let mut search = Search {
+                needle,
+                path: String::from("/message"),
+                found: None,
+            };
+            if !search.check(&message) {
+                search.path = String::from("/fields");
+                if let Some(fields) = doc.fields
+                    && search.visit(fields, 0).is_err()
+                {
+                    return Decision::Skip;
+                }
+            }
+            let Some((path, excerpt)) = search.found else {
+                return Decision::Ignore;
+            };
+            (path, Some(excerpt))
+        } else {
+            (None, None)
+        };
+
+        // Keep the hit even when the raw diagnostic is too large for an event.
+        // Reserve space for the path, excerpt, and serialized metadata.
+        let truncated = line.len() > super::MAX_RECORD_BYTES - (8 << 10);
+        Decision::Match(Record {
+            position,
+            ts,
+            level,
+            uuid: doc.meta.uuid,
+            message: if truncated {
+                message.chars().take(1024).collect()
+            } else {
+                message.into_owned()
+            },
+            fields: doc.fields.filter(|_| !truncated).map(ToOwned::to_owned),
+            shard: doc.shard.filter(|_| !truncated).map(ToOwned::to_owned),
+            match_path,
+            match_excerpt,
+            truncated,
+        })
+    }
+}
+
+/// Parse strings before matching, and preserve the literal spelling of numbers.
+/// Borrow subtrees so a large array doesn't expand into a second JSON tree.
+struct Search<'a> {
+    needle: &'a str,
+    path: String,
+    found: Option<(Option<String>, String)>,
+}
+
+impl Search<'_> {
+    fn check(&mut self, value: &str) -> bool {
+        let lower = value.to_lowercase();
+        let Some(index) = lower.find(self.needle) else {
+            return false;
+        };
+        // Lowercasing can change byte lengths. Locate the original scalar by
+        // counting the lowercase bytes generated by its characters.
+        let mut n = 0;
+        let at = value
+            .char_indices()
+            .find_map(|(i, ch)| {
+                n += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+                (n > index).then_some(i)
+            })
+            .unwrap_or_default();
+        let left = value[..at]
+            .char_indices()
+            .rev()
+            .nth(79)
+            .map_or(0, |(i, _)| i);
+        let excerpt = value[left..].chars().take(420).collect();
+        // A shortened JSON Pointer could identify a different field.
+        let path = self
+            .path
+            .chars()
+            .nth(512)
+            .is_none()
+            .then(|| self.path.clone());
+        self.found = Some((path, excerpt));
+        true
+    }
+
+    fn visit(&mut self, raw: &RawValue, depth: usize) -> serde_json::Result<()> {
+        let s = raw.get();
+        if depth >= 64 {
+            return Err(serde::de::Error::custom("field nesting limit"));
+        }
+        match s.as_bytes()[0] {
+            b'{' | b'[' => {
+                serde_json::Deserializer::from_str(s).deserialize_any(Children(self, depth + 1))?;
+            }
+            b'"' => {
+                self.check(&serde_json::from_str::<String>(s)?);
+            }
+            _ => {
+                self.check(s);
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Children<'a, 'b>(&'a mut Search<'b>, usize);
+
+impl<'de> Visitor<'de> for Children<'_, '_> {
+    type Value = ();
+
+    fn expecting(&self, fmt: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fmt.write_str("object or array")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
+        let Self(search, depth) = self;
+        let parent = search.path.len();
+        while let Some((key, value)) = map.next_entry::<String, &RawValue>()? {
+            if search.found.is_some() {
+                continue;
+            }
+            search.path.push('/');
+            search
+                .path
+                .push_str(&key.replace('~', "~0").replace('/', "~1"));
+            if !search.check(&key) {
+                search
+                    .visit(value, depth)
+                    .map_err(serde::de::Error::custom)?;
+            }
+            search.path.truncate(parent);
+        }
+        Ok(())
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<(), S::Error> {
+        let Self(search, depth) = self;
+        let parent = search.path.len();
+        let mut index = 0;
+        while let Some(value) = seq.next_element::<&RawValue>()? {
+            if search.found.is_some() {
+                continue;
+            }
+            search.path.push('/');
+            search.path.push_str(&index.to_string());
+            search
+                .visit(value, depth)
+                .map_err(serde::de::Error::custom)?;
+            search.path.truncate(parent);
+            index += 1;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    fn select(needle: &str) -> Decision {
+        Matcher::new(Filter { text: Some(needle.into()), ..Default::default() }).evaluate(101,
+            br#"{"ts":"2026-12-14T20:54:29Z", "level": "warn","message":"tr\u0061nsaction","fields":{"a/b~":[{"error":"Bad \u00dcber","val":1.20e-5,"flag":true,"empty":null}]}}"#)
+    }
+
+    #[test]
+    fn decoded_fields() {
+        for (needle, path) in [
+            ("TRANSACTION", "/message"),
+            ("über", "/fields/a~1b~0/0/error"),
+            ("ERROR", "/fields/a~1b~0/0/error"),
+            ("1.20E-5", "/fields/a~1b~0/0/val"),
+            ("true", "/fields/a~1b~0/0/flag"),
+            ("null", "/fields/a~1b~0/0/empty"),
+        ] {
+            let Decision::Match(record) = select(needle) else {
+                panic!("expected {needle}")
+            };
+            assert_eq!(record.match_path.as_deref(), Some(path));
+        }
+        let mut long = Search {
+            needle: "match",
+            path: "/".repeat(513),
+            found: None,
+        };
+        assert!(long.check("match"));
+        assert_eq!(long.found, Some((None, "match".into())));
+        for needle in [":", "warn", "2026", "val1.2", ".*"] {
+            assert!(matches!(select(needle), Decision::Ignore));
+        }
+    }
+
+    #[test]
+    fn controls_and_corruption() {
+        let matcher = Matcher::new(Filter::default());
+        let ack = proto_gazette::uuid::build(
+            proto_gazette::uuid::Producer([1, 2, 3, 4, 5, 6]),
+            proto_gazette::uuid::Clock::from_unix(1700000000, 0),
+            proto_gazette::uuid::Flags::ACK_TXN,
+        );
+        let line = serde_json::to_vec(&serde_json::json!({"_meta":{"uuid":ack}})).unwrap();
+        assert!(matches!(matcher.evaluate(0, &line), Decision::Ignore));
+        assert!(matches!(
+            matcher.evaluate(0, br#"{"_meta":{"ack":true}}"#),
+            Decision::Ignore
+        ));
+        assert!(matches!(matcher.evaluate(0, b"invalid"), Decision::Skip));
+    }
+
+    #[test]
+    fn truncated_diagnostics_keep_the_matching_excerpt() {
+        let line = serde_json::to_vec(&serde_json::json!({
+            "ts":"2026-12-01T00:00:00Z","level":"error","message":"",
+            "fields":{"detail":format!("{}Needle", "x".repeat(crate::MAX_RECORD_BYTES))}
+        }))
+        .unwrap();
+        let matcher = Matcher::new(Filter {
+            text: Some("needle".into()),
+            ..Default::default()
+        });
+        let Decision::Match(hit) = matcher.evaluate(0, &line) else {
+            panic!("expected hit")
+        };
+        assert!(hit.truncated && hit.fields.is_none());
+        assert_eq!(hit.match_path.as_deref(), Some("/fields/detail"));
+        assert!(hit.match_excerpt.as_ref().unwrap().ends_with("Needle"));
+        assert!(serde_json::to_vec(&hit).unwrap().len() < crate::MAX_RECORD_BYTES);
+    }
+}
