@@ -19,8 +19,10 @@ import (
 
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	pc "github.com/estuary/flow/go/gazette/consumer/protocol"
+	"github.com/estuary/flow/go/labels"
 	pf "github.com/estuary/flow/go/protocols/flow"
-	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/hashicorp/golang-lru/v2/expirable"
+	log "github.com/sirupsen/logrus"
 )
 
 // hstsHeaderValue instructs clients to only ever reach us over HTTPS.
@@ -29,6 +31,13 @@ import (
 // address (no matching SNI) is served an error and would otherwise see
 // no HSTS header at all.
 const hstsHeaderValue = "max-age=31536000; includeSubDomains"
+
+// sniCacheSize and sniCacheTTL bound the cache of resolved SNIs. The TTL bounds
+// how long a change to a task's hostname or port configuration can go unseen.
+const (
+	sniCacheSize = 1024
+	sniCacheTTL  = 5 * time.Minute
+)
 
 // Frontend accepts connections over its configured Listener,
 // matches on the TLS ServerName (SNI), and either:
@@ -56,7 +65,7 @@ type Frontend struct {
 	fwdErr *error
 
 	// Cache of mappings from parsed to resolved SNIs.
-	sniCache *lru.Cache[parsedSNI, resolvedSNI]
+	sniCache *expirable.LRU[parsedSNI, resolvedSNI]
 
 	// Map of frontend connections currently undergoing TLS handshake.
 	handshake   map[uintptr]*frontendConn
@@ -116,10 +125,6 @@ func NewFrontend(
 	for i := range fqdnParts {
 		domains = append(domains, strings.Join(fqdnParts[i:], "."))
 	}
-	var sniCache, err = lru.New[parsedSNI, resolvedSNI](1024)
-	if err != nil {
-		panic(err)
-	}
 
 	var proxy = &Frontend{
 		controlAPI:    controlAPI,
@@ -132,7 +137,7 @@ func NewFrontend(
 		tlsConfig:     tap.config,
 		fwdCh:         tap.fwdCh,
 		fwdErr:        &tap.fwdErr,
-		sniCache:      sniCache,
+		sniCache:      expirable.NewLRU[parsedSNI, resolvedSNI](sniCacheSize, nil, sniCacheTTL),
 		handshake:     make(map[uintptr]*frontendConn),
 	}
 	if proxy.tlsConfig != nil {
@@ -181,6 +186,21 @@ func (p *Frontend) serveConn(ctx context.Context, raw net.Conn) {
 	p.handshakeMu.Lock()
 	delete(p.handshake, conn.id)
 	p.handshakeMu.Unlock()
+
+	// Handle a refusal first, because its handshake may have also failed: our error
+	// is served as HTTP/1.1, which the client might not support. In that case the
+	// client doesn't receive the error, but we still log and count the refusal.
+	var ambiguous *ambiguousHostnameError
+	if errors.As(conn.sniErr, &ambiguous) {
+		log.WithFields(log.Fields{
+			"hostname": conn.parsed.hostname,
+			"tasks":    ambiguous.tasks,
+		}).Error("refused a connection because its hostname is shared by multiple tasks")
+
+		handshakeCounter.WithLabelValues("ErrAmbiguous").Inc()
+		p.serveConnErr(conn.tls, 404, fmt.Sprintf("Failed to match the connection to a task:\n\t%s\n", conn.sniErr))
+		return
+	}
 
 	if err != nil {
 		if conn.dialed != nil {
@@ -232,16 +252,17 @@ func (p *Frontend) getTLSConfigForClient(hello *tls.ClientHelloInfo) (*tls.Confi
 		// No need to wrap error.
 	} else if conn.resolved, ok = p.sniCache.Get(conn.parsed); !ok {
 		// We didn't hit cache while resolving the parsed SNI.
-		// We must fetch matching shard specs to inspect their shard ID prefix and port config.
+		// We must fetch all shard specs of the hostname, to verify that they're of one task
+		// and to inspect their shard ID prefix and port config.
+		var include pb.LabelSet
+		include.SetValue(labels.Hostname, conn.parsed.hostname)
+
 		var shards []pc.ListResponse_Shard
-		shards, conn.sniErr = listShards(hello.Context(), p.shardClient, conn.parsed, "")
+		shards, conn.sniErr = listShards(hello.Context(), p.shardClient, include)
 
 		if conn.sniErr != nil {
 			conn.sniErr = fmt.Errorf("fetching shards: %w", conn.sniErr)
-		} else if len(shards) == 0 {
-			conn.sniErr = errors.New("the requested subdomain does not match a known task and port combination")
-		} else {
-			conn.resolved = newResolvedSNI(conn.parsed, &shards[0].Spec)
+		} else if conn.resolved, conn.sniErr = resolveSNI(conn.parsed, shards); conn.sniErr == nil {
 			p.sniCache.Add(conn.parsed, conn.resolved)
 		}
 	}

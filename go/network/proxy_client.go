@@ -41,7 +41,10 @@ func dialShard(
 	var labels = []string{resolved.taskName, parsed.port, resolved.portProtocol}
 	shardStartedCounter.WithLabelValues(labels...).Inc()
 
-	var fetched, err = listShards(ctx, shardClient, parsed, resolved.shardIDPrefix)
+	var include = parsed.shardLabels()
+	include.SetValue("id:prefix", resolved.shardIDPrefix)
+
+	var fetched, err = listShards(ctx, shardClient, include)
 	if err == context.Canceled {
 		shardHandledCounter.WithLabelValues(append(labels, "ListCancelled")...).Inc()
 		return nil, err
