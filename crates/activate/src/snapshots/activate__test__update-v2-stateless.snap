@@ -30,10 +30,6 @@ expression: changes
               "value": "true"
             },
             {
-              "name": "estuary.dev/flag/enable-runtime-v2",
-              "value": "true"
-            },
-            {
               "name": "estuary.dev/hostname",
               "value": "e69f283e52a6f5c36fc8f3cb"
             },
@@ -176,10 +172,6 @@ expression: changes
             {
               "name": "estuary.dev/build",
               "value": "0101010101010101"
-            },
-            {
-              "name": "estuary.dev/flag/enable-runtime-v2",
-              "value": "true"
             },
             {
               "name": "estuary.dev/hostname",

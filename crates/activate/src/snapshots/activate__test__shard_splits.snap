@@ -131,9 +131,6 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
       "Shard": {
         "expectModRevision": "111",
         "upsert": {
-          "hintBackups": 2,
-          "hintPrefix": "/estuary/flow/hints",
-          "hotStandbys": 3,
           "id": "derivation/example/derivation/2020202020202020/10000000-60000000",
           "labels": {
             "labels": [
@@ -190,64 +187,13 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
           "maxTxnDuration": "60s",
           "minTxnDuration": "0s",
           "readChannelSize": 4096,
-          "recoveryLogPrefix": "recovery",
           "ringBufferSize": 65536
-        }
-      }
-    },
-    {
-      "Journal": {
-        "expectModRevision": "111",
-        "upsert": {
-          "flags": 4,
-          "fragment": {
-            "compressionCodec": "SNAPPY",
-            "flushInterval": "172800s",
-            "length": "268435456",
-            "refreshInterval": "300s",
-            "stores": [
-              "gs://example-bucket/"
-            ]
-          },
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/derivation"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "maxAppendRate": "4194304",
-          "name": "recovery/derivation/example/derivation/2020202020202020/10000000-60000000",
-          "replication": 3,
-          "suspend": {
-            "offset": "445566"
-          }
         }
       }
     },
     {
       "Shard": {
         "upsert": {
-          "hintBackups": 2,
-          "hintPrefix": "/estuary/flow/hints",
-          "hotStandbys": 3,
           "id": "derivation/example/derivation/2020202020202020/20000000-60000000",
           "labels": {
             "labels": [
@@ -304,51 +250,7 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
           "maxTxnDuration": "60s",
           "minTxnDuration": "0s",
           "readChannelSize": 4096,
-          "recoveryLogPrefix": "recovery",
           "ringBufferSize": 65536
-        }
-      }
-    },
-    {
-      "Journal": {
-        "upsert": {
-          "flags": 4,
-          "fragment": {
-            "compressionCodec": "SNAPPY",
-            "flushInterval": "172800s",
-            "length": "268435456",
-            "refreshInterval": "300s",
-            "stores": [
-              "gs://example-bucket/"
-            ]
-          },
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/derivation"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "maxAppendRate": "4194304",
-          "name": "recovery/derivation/example/derivation/2020202020202020/20000000-60000000",
-          "replication": 3
         }
       }
     }
@@ -359,9 +261,6 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
       "Shard": {
         "expectModRevision": "111",
         "upsert": {
-          "hintBackups": 2,
-          "hintPrefix": "/estuary/flow/hints",
-          "hotStandbys": 3,
           "id": "derivation/example/derivation/2020202020202020/10000000-60000000",
           "labels": {
             "labels": [
@@ -418,64 +317,13 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
           "maxTxnDuration": "60s",
           "minTxnDuration": "0s",
           "readChannelSize": 4096,
-          "recoveryLogPrefix": "recovery",
           "ringBufferSize": 65536
-        }
-      }
-    },
-    {
-      "Journal": {
-        "expectModRevision": "111",
-        "upsert": {
-          "flags": 4,
-          "fragment": {
-            "compressionCodec": "SNAPPY",
-            "flushInterval": "172800s",
-            "length": "268435456",
-            "refreshInterval": "300s",
-            "stores": [
-              "gs://example-bucket/"
-            ]
-          },
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/derivation"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "maxAppendRate": "4194304",
-          "name": "recovery/derivation/example/derivation/2020202020202020/10000000-60000000",
-          "replication": 3,
-          "suspend": {
-            "offset": "445566"
-          }
         }
       }
     },
     {
       "Shard": {
         "upsert": {
-          "hintBackups": 2,
-          "hintPrefix": "/estuary/flow/hints",
-          "hotStandbys": 3,
           "id": "derivation/example/derivation/2020202020202020/10000000-80000000",
           "labels": {
             "labels": [
@@ -532,51 +380,7 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
           "maxTxnDuration": "60s",
           "minTxnDuration": "0s",
           "readChannelSize": 4096,
-          "recoveryLogPrefix": "recovery",
           "ringBufferSize": 65536
-        }
-      }
-    },
-    {
-      "Journal": {
-        "upsert": {
-          "flags": 4,
-          "fragment": {
-            "compressionCodec": "SNAPPY",
-            "flushInterval": "172800s",
-            "length": "268435456",
-            "refreshInterval": "300s",
-            "stores": [
-              "gs://example-bucket/"
-            ]
-          },
-          "labels": {
-            "labels": [
-              {
-                "name": "app.gazette.dev/managed-by",
-                "value": "estuary.dev/flow"
-              },
-              {
-                "name": "content-type",
-                "value": "application/x-gazette-recoverylog"
-              },
-              {
-                "name": "estuary.dev/build",
-                "value": "0101010101010101"
-              },
-              {
-                "name": "estuary.dev/task-name",
-                "value": "example/derivation"
-              },
-              {
-                "name": "estuary.dev/task-type",
-                "value": "derivation"
-              }
-            ]
-          },
-          "maxAppendRate": "4194304",
-          "name": "recovery/derivation/example/derivation/2020202020202020/10000000-80000000",
-          "replication": 3
         }
       }
     }

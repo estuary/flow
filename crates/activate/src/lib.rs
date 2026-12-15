@@ -464,30 +464,6 @@ pub fn unpack_journal_listing(resp: broker::ListResponse) -> anyhow::Result<Vec<
     Ok(v)
 }
 
-pub fn non_zero_shards_are_stateless(shard_template: &ShardSpec) -> bool {
-    let Some(set) = shard_template.labels.as_ref() else {
-        return false;
-    };
-    let task_type = labels::values(set, labels::TASK_TYPE)
-        .first()
-        .map(|l| l.value.as_str());
-
-    if !matches!(
-        task_type,
-        Some(labels::TASK_TYPE_DERIVATION) | Some(labels::TASK_TYPE_MATERIALIZATION)
-    ) {
-        return false;
-    }
-
-    // TODO(whb): Remove this check when all tasks are running runtime v2.
-    let flag = labels::values(set, labels::RUNTIME_V2_FLAG)
-        .first()
-        .map(|l| l.value.as_str());
-
-    flag == Some("true")
-        || (task_type == Some(labels::TASK_TYPE_MATERIALIZATION) && flag != Some("false"))
-}
-
 /// Determine the consumer shard and broker recovery log, disk, and ops journal
 /// changes required to converge the desired splits towards the `template`.
 pub fn task_changes<'a>(
@@ -549,9 +525,8 @@ pub fn task_changes<'a>(
         // recovery logs or hints.
         let range_spec = labels::shard::decode_range_spec(&split)?;
         let is_zero = labels::shard::is_zero(&range_spec);
-        let stateless = non_zero_shards_are_stateless(template.shard) && !is_zero;
 
-        if stateless {
+        if !is_zero {
             shard_spec.recovery_log_prefix = String::new();
             shard_spec.hint_prefix = String::new();
             shard_spec.hint_backups = 0;
@@ -560,19 +535,6 @@ pub fn task_changes<'a>(
 
         // Next resolve the shard's recovery-log JournalSpec.
         let recovery_name = format!("{}/{}", template.shard.recovery_log_prefix, shard_spec.id);
-
-        {
-            // TODO(whb): Safety check that no multi-shard V1 task gets flipped
-            // to the V2 runtime, which would delete its recovery logs for
-            // non-zero shards. This can be removed once there are no more
-            // multi-shard V1 tasks.
-            if stateless && recovery.contains_key(&recovery_name) {
-                anyhow::bail!(
-                    "stateless shard {} must not have a recovery log, but {recovery_name} exists",
-                    shard_spec.id,
-                );
-            }
-        }
 
         let recovery_split = recovery.remove(&recovery_name).unwrap_or_default();
         let mut recovery_spec = JournalSpec {
@@ -647,7 +609,7 @@ pub fn task_changes<'a>(
             primary_hints,
         }));
 
-        if !stateless {
+        if is_zero {
             changes.push(Change::Journal(broker::apply_request::Change {
                 expect_mod_revision: recovery_split.mod_revision,
                 upsert: Some(recovery_spec),
@@ -1338,17 +1300,9 @@ mod test {
             insta::assert_json_snapshot!("update", (partition_changes, task_changes));
         }
 
-        // Case: leaderful tasks have stateless non-zero shards. Only shard
-        // zero, which is cordoned, has a recovery log and a persistent disk.
+        // Case: non-zero shards are stateless. Only shard zero, which is
+        // cordoned, has a recovery log and a persistent disk.
         {
-            let shard_template = ShardSpec {
-                labels: Some(labels::set_value(
-                    shard_template.labels.clone().unwrap_or_default(),
-                    labels::RUNTIME_V2_FLAG,
-                    "true",
-                )),
-                ..shard_template.clone()
-            };
             let disk_template = JournalSpec {
                 name: format!("recovery/disk/{}", shard_template.id),
                 labels: Some(labels::build_set([(
@@ -1358,7 +1312,7 @@ mod test {
                 ..recovery_template.clone()
             };
             let v2_template = TaskTemplate {
-                shard: &shard_template,
+                shard: shard_template,
                 recovery: recovery_template,
                 disk: Some(&disk_template),
             };
@@ -1431,7 +1385,7 @@ mod test {
 
             let changes = task_changes(
                 Some(v2_template),
-                shards.clone(),
+                shards,
                 recovery_logs,
                 (ops_logs_spec.name.clone(), None, Vec::new()),
                 (ops_stats_spec.name.clone(), None, Vec::new()),
@@ -1439,29 +1393,6 @@ mod test {
             .unwrap();
 
             insta::assert_json_snapshot!("update-v2-stateless", changes);
-
-            // A recovery log paired with a stateless shard is refused.
-            let stray = JournalSplit {
-                name: format!("{}/{}", shard_template.recovery_log_prefix, shards[1].id),
-                labels: LabelSet::default(),
-                mod_revision: 333,
-                suspend: None,
-            };
-            let err = task_changes(
-                Some(v2_template),
-                shards.clone(),
-                vec![stray.clone()],
-                (ops_logs_spec.name.clone(), None, Vec::new()),
-                (ops_stats_spec.name.clone(), None, Vec::new()),
-            )
-            .unwrap_err();
-            assert_eq!(
-                err.to_string(),
-                format!(
-                    "stateless shard {} must not have a recovery log, but {} exists",
-                    shards[1].id, stray.name
-                )
-            );
         }
 
         // Case: test creation of new specs.
