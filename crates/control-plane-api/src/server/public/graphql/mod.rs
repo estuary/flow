@@ -27,7 +27,7 @@ mod alert_types;
 mod alerts;
 mod authorization;
 mod authorized_prefixes;
-use authorization::verify_authorization;
+use authorization::{verify_authorization, verify_masks};
 pub(crate) mod billing;
 mod catalog_stats;
 mod data_planes;
@@ -46,7 +46,7 @@ mod prefixes;
 mod publication_history;
 mod publications;
 mod refresh_tokens;
-mod sandboxes;
+mod restricted_tokens;
 mod scalars;
 mod secrets;
 mod service_accounts;
@@ -110,7 +110,6 @@ pub struct QueryRoot(
     secrets::SecretsQuery,
     drafts::DraftsQuery,
     catalog_stats::CatalogStatsQuery,
-    sandboxes::SandboxesQuery,
     discovers::DiscoversQuery,
     publications::PublicationsQuery,
 );
@@ -127,7 +126,7 @@ pub struct MutationRoot(
     invite_links::InviteLinksMutation,
     data_planes::DataPlanesMutation,
     refresh_tokens::RefreshTokensMutation,
-    sandboxes::SandboxesMutation,
+    restricted_tokens::RestrictedTokensMutation,
     service_accounts::ServiceAccountsMutation,
     secrets::SecretsMutation,
     drafts::DraftsMutation,

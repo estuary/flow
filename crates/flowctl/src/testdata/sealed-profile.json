@@ -1,0 +1,19 @@
+{
+	"agent_url": "https://agent.example.test/",
+	"config_encryption_url": "https://config-encryption.example.test/",
+	"dashboard_url": "https://dashboard.example.test/",
+	"user_access_token_sops": "ENC[AES256_GCM,data:G12nRAVMWEFyDWGX9Z8nd4m3ruDa6wlEbvg35hTidJnBRDrUtyRdj6hYSCf3n5dJK4/7kdjflI8fVGFAayYX4gZ2fVhGLsJGZ9G5FRqBMfnuJ6zRBWZtz6SJrScBacxcF9HDjzGW6N90Q6YqODfn4xg6a7aCG9VeSshfCkX6QMppNG6ImC4ce+kK4dDQAWdi6wXGSH3G7lOSBkmPD/qBvz07x3V9VZx8YBDPlpROW/BAP1mjvaoTkG/2HxUuvETnfrKAkGxlwm73Eyk40672AkP6Vh/Mf1ART2MACYJfJU1sZK3CuiZKEfgcNCHLTsCnNlfCbL9iu0Y3zhwjat+BaHozVrc46dw51FqoXapYm89C/bPsSWGPSnTYxygc+YAOhnOVVq7oOocWVfa8x0PUIxjk2fnH18jA5igM/31Rw2F2xBsmYFmOSGlqyIAUsKZpQdmMn4JjFg==,iv:OQfhNZ+cjMhNhQGOpJ5TmSkUu91YQu58NsZ1JGpn2f0=,tag:60VOrgjKitb1MaqnjLf3OA==,type:str]",
+	"sops": {
+		"age": [
+			{
+				"enc": "-----BEGIN AGE ENCRYPTED FILE-----\nYWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLRUgwbno0WTFCemFuOWp4\nTmcvRVM5MFN6TVZsUDhERFI5a1ZKZnFLWGdjCmRmZGtXUTEvWEVKNEN6MWhnQXpU\ncTVRMU9OY2orSFBsaFJqRHprT1dneWcKLS0tIGpuMS9YZUcrd2tZTUlRZS9nOTdk\nVnZ1NXl3VFRXa0hZUEFiRWdiSWdtbTgK+qcvR5AnTe3wZv6N6C1r9B+s33ffaZ6q\n5xGql/oavSi9wfCEnriCxjtOrxW6rx6waeDVXhdEp46AilzK7F0/zg==\n-----END AGE ENCRYPTED FILE-----\n",
+				"recipient": "age1ggdlt5l4hhr6s0q837trx2xmj9t7c3a0mkt5udqkk97w2mem8cfq4yhk2x"
+			}
+		],
+		"encrypted_suffix": "_sops",
+		"lastmodified": "2026-12-10T03:04:44Z",
+		"mac": "ENC[AES256_GCM,data:lKEWYwrbpqaMHvdkW8dd4JUiLoqyVhkFgG5F4zEjNOnyXEUTEkucdNyEr4IDDbHNz6bJWtiv73k23TWLFiP2XSpBgYygDVZzGVXHgaezDCpSA34FspDRIXmnW5FCohwsT7oFOZdvLZ0PnSww9zG7+zEzvDPdnRiMLKlzps4pO+M=,iv:aKI153+g7N0GcAD/nbUQEHzEayQw2IZ9rOmKcBnbNxY=,tag:gh1cZVVwYFc9+WLTh/egHQ==,type:str]",
+		"mac_only_encrypted": true,
+		"version": "3.13.3"
+	}
+}

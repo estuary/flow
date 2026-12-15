@@ -299,7 +299,9 @@ by `locate_bin`, beside flowctl or on the host's `PATH`.
 Connector images are `linux/amd64`. Another architecture needs a binfmt_misc
 handler with flag `F`, such as Rosetta in a Lima VM. bwrap needs unprivileged
 user namespaces, which AppArmor restricts on Ubuntu 24.04 and later unless
-`sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+`sysctl kernel.apparmor_restrict_unprivileged_userns=0`. bwrap also mounts
+the sandbox's root upon the host's `/tmp`, whatever `TMPDIR` is, and
+`bwrap::connect` refuses to start without that directory.
 
 1. **Pull.** `bwrap::pull` resolves the tag's digest with one registry
    request, unless it resolved it within the last 10 minutes. The digest
@@ -310,8 +312,9 @@ user namespaces, which AppArmor restricts on Ubuntu 24.04 and later unless
    without a retry, as whoever runs flowctl can run it again. `:local` images
    are refused, as there's no local image store.
 2. **Flatten.** `bwrap::flatten` applies layers with containerd's semantics,
-   into `$XDG_CACHE_HOME/flowctl/bwrap/images/<digest>/`. A whiteout never
-   deletes what its own layer writes, whatever their order. An image whose
+   into `$XDG_CACHE_HOME/flowctl/bwrap/images/<digest>/`, or `.bwrap_layers/`
+   of the working directory for ChatGPT's sandbox (`pull::cache_dir`). A
+   whiteout never deletes what its own layer writes, whatever their order. An image whose
    `/etc` isn't a directory is refused. The image is
    renamed into place, so concurrent pulls are safe. Nothing removes a
    cached image.

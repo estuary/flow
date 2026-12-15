@@ -1,27 +1,21 @@
-use crate::{catalog::SpecSummaryItem, draft::encrypt, local_specs};
-use anyhow::Context;
+use crate::{
+    catalog::SpecSummaryItem,
+    draft::encrypt,
+    local_specs,
+    output::{CliOutput, JsonCell, to_table_row},
+};
 use models::CatalogType;
 
 #[derive(Debug, clap::Args)]
 #[clap(rename_all = "kebab-case")]
+#[clap(group(clap::ArgGroup::new("action").required(true).args(["source", "remove"])))]
 pub struct Author {
     /// Path or URL to a Flow specification file to author.
     #[clap(long)]
-    source: String,
-}
-
-pub async fn clear_draft(ctx: &crate::CliContext, draft_id: models::Id) -> anyhow::Result<()> {
-    tracing::info!(%draft_id, "clearing existing specs from draft");
-    let catalog_names = super::fetch_draft_specs(ctx, draft_id, false)
-        .await?
-        .into_iter()
-        .map(|spec| spec.catalog_name)
-        .collect();
-
-    super::unstage_draft_specs(ctx, draft_id, catalog_names)
-        .await
-        .context("failed to clear existing draft specs")?;
-    Ok(())
+    source: Option<String>,
+    /// Name of a specification to remove from the draft. May be repeated.
+    #[clap(long, value_name = "NAME")]
+    remove: Vec<String>,
 }
 
 /// Encrypts any unencrypted endpoint configurations in the draft catalog,
@@ -117,13 +111,51 @@ fn to_raw_model<M: serde::Serialize>(model: &Option<M>) -> Option<models::RawVal
 
 pub async fn do_author(
     ctx: &mut crate::CliContext,
-    Author { source }: &Author,
+    Author { source, remove }: &Author,
 ) -> anyhow::Result<()> {
     let draft_id = ctx.config.selected_draft()?;
-    let mut draft = local_specs::load_and_validate(ctx, &source).await?.draft;
 
-    clear_draft(ctx, draft_id).await?;
+    let Some(source) = source else {
+        return do_remove(ctx, draft_id, remove).await;
+    };
+    let mut draft = local_specs::load_and_validate(ctx, source).await?.draft;
     let rows = author(ctx, draft_id, &mut draft).await?;
 
     ctx.write_all(rows, ())
+}
+
+/// Removes specs from the draft, which is distinct from drafting their
+/// deletion. Names which aren't in the draft are skipped, with a warning.
+async fn do_remove(
+    ctx: &mut crate::CliContext,
+    draft_id: models::Id,
+    names: &[String],
+) -> anyhow::Result<()> {
+    #[derive(serde::Serialize)]
+    struct Row {
+        catalog_name: models::Name,
+    }
+    impl CliOutput for Row {
+        type TableAlt = ();
+        type CellValue = JsonCell;
+
+        fn table_headers(_alt: Self::TableAlt) -> Vec<&'static str> {
+            vec!["Removed"]
+        }
+
+        fn into_table_row(self, _alt: Self::TableAlt) -> Vec<Self::CellValue> {
+            to_table_row(self, &["/catalog_name"])
+        }
+    }
+
+    let names: Vec<_> = names.iter().map(models::Name::new).collect();
+    let removed = super::unstage_draft_specs(ctx, draft_id, names.clone()).await?;
+    for name in names.iter().filter(|name| !removed.contains(name)) {
+        tracing::warn!(%name, "specification is not in the draft");
+    }
+
+    ctx.write_all(
+        removed.into_iter().map(|catalog_name| Row { catalog_name }),
+        (),
+    )
 }

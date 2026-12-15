@@ -522,6 +522,30 @@ impl Snapshot {
             })
     }
 
+    /// Retrieve the data plane named `name`, if user `user_id` may use it.
+    ///
+    /// A restricted token uses the data planes its user may use. Its masks
+    /// apply where callers check `SpecEdit`: at the names of the specs placed
+    /// into the data plane. So a token limited to `acmeCo/foo/` needs no mask
+    /// covering the data plane, and can't use one its user may not.
+    ///
+    /// TODO: no capability bit means "may use this data plane", so this
+    /// requires the `Viewer` bundle. Such a bit would authorize deploying
+    /// tasks into the data plane, and operating on them there.
+    pub fn usable_data_plane<'s>(
+        &'s self,
+        user_id: uuid::Uuid,
+        name: &str,
+    ) -> Option<&'s DataPlane> {
+        self.is_user_authorized(
+            &models::authz::Subject::unrestricted(user_id),
+            name,
+            models::authz::CapabilityBundle::Viewer,
+        )
+        .then(|| self.data_plane_by_catalog_name(name))
+        .flatten()
+    }
+
     /// Iterate over all data planes in control-ID order.
     pub fn data_planes(&self) -> impl ExactSizeIterator<Item = &DataPlane> {
         self.data_planes.iter()
@@ -1563,9 +1587,9 @@ mod tests {
           "Write + [] => EnumSet(CatalogRead | JournalRead | JournalAppend | ViewDataPlanePrivateNetworking)",
           "Write + [ViewBilling] => EnumSet(CatalogRead | JournalRead | JournalAppend | ViewDataPlanePrivateNetworking | ViewBilling)",
           "Write + [Editor, TeamAdmin] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | ManageAlerts)",
-          "Admin + [] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | CreateSandbox | ManageAlerts | ManageLegal)",
-          "Admin + [ViewBilling] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | CreateSandbox | ManageAlerts | ManageLegal)",
-          "Admin + [Editor, TeamAdmin] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | CreateSandbox | ManageAlerts | ManageLegal)"
+          "Admin + [] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | ManageAlerts | ManageLegal)",
+          "Admin + [ViewBilling] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | ManageAlerts | ManageLegal)",
+          "Admin + [Editor, TeamAdmin] => EnumSet(CatalogRead | JournalRead | JournalAppend | SpecEdit | CreateGrant | DeleteGrant | ManageInviteLinks | ViewDataPlanePrivateNetworking | ModifyDataPlanePrivateNetworking | ViewBilling | EditBilling | QueryServiceAccounts | CreateServiceAccount | CreateApiKey | RevokeApiKey | ViewSecret | EditSecret | DecryptSecret | Delegate | ManageAlerts | ManageLegal)"
         ]
         "#);
     }

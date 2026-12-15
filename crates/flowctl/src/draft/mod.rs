@@ -90,7 +90,12 @@ pub enum Command {
     ///
     /// Authoring a draft fetches and resolves all specifications from your
     /// local Flow catalog files and populates them into your current Draft.
-    /// If a specification is already part of your draft then it is replaced.
+    /// If a specification is already part of your draft then it is replaced,
+    /// and specifications of the draft which aren't in your files are kept.
+    ///
+    /// Alternatively, `--remove` takes specifications out of the draft by
+    /// name. That's not a deletion: to delete a published specification,
+    /// author it with `delete: true`.
     ///
     /// Once authored, you can go on to make further edits to draft within
     /// the UI, test your draft, or publish it.

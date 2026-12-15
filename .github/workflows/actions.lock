@@ -44,8 +44,8 @@ workflows:
         - 'swatinem/rust-cache@v2.8.1'
     '.github/workflows/flowctl-release.yaml':
         - 'actions/checkout@v2.8.0'
-        - 'actions/upload-release-asset@v1.0.2'
         - 'dtolnay/rust-toolchain@stable'
+        - 'jdx/mise-action@v3.4.1'
     '.github/workflows/label-deploy-scope.yaml':
         - 'actions/checkout@v5.1.0'
         - 'actions/create-github-app-token@v2.2.2'
@@ -114,11 +114,6 @@ dependencies:
         commit: 'sha1-ea165f8d65b6e75b540449e92b4886f43607fa02'
         owner_id: 44036562
         repo_id: 192625955
-    'actions/upload-release-asset@v1.0.2':
-        ref: 'v1.0.2'
-        commit: 'sha1-e8f9f06c4b078e705bd2ea027f0926603fc9b4d5'
-        owner_id: 44036562
-        repo_id: 208154141
     'denoland/setup-deno@v2.0.5':
         ref: 'v2.0.5'
         commit: 'sha1-22d081ff2d3a40755e97629de92e3bcbfa7cf2ed'

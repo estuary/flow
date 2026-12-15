@@ -40,12 +40,6 @@ struct Args {
     #[debug(skip)]
     #[clap(long = "stripe-api-key", env = "STRIPE_API_KEY")]
     stripe_api_key: Option<String>,
-    /// Token for the Fly.io Sprites API. When provided, the sandbox GraphQL
-    /// mutations are enabled. Without it, those operations return an error
-    /// indicating sandboxes are not configured.
-    #[debug(skip)]
-    #[clap(long = "sprites-token", env = "SPRITES_TOKEN")]
-    sprites_token: Option<String>,
     /// Signing secret for verifying inbound Stripe webhook deliveries. When
     /// unset, the Stripe webhook endpoint fails closed. Intentionally has no
     /// default: production must set it explicitly, and never silently falls back
@@ -383,9 +377,6 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
     let tenant_controller_billing_provider = billing_provider.clone();
     let tenant_controller_catalog_stats = catalog_stats.clone();
 
-    let sprites = args
-        .sprites_token
-        .map(|token| Arc::new(control_plane_api::sprites::Client::new(token)));
     let mut api_app = App::new(
         agent::id_generator::with_random_shard(),
         billing_provider,
@@ -394,7 +385,6 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         pg_pool.clone(),
         publisher.clone(),
         snapshot_watch.clone(),
-        sprites,
         args.stripe_webhook_secret,
     );
     if let Some(config) = args.oauth_config {

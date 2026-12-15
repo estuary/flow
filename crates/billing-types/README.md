@@ -16,6 +16,14 @@ tenant usage from Bigtable. It returns the calculated invoices without writing
 them to storage. Tenants are invoiced from the month they were created. PostgreSQL inputs are read in one snapshot, and the transaction
 is released before reading Bigtable.
 
+`invoices::Preview` loads one tenant's terms, adjustments, and daily usage
+for an unfrozen month. Its invoice and daily projection share those inputs.
+A current-month projection requires usage on at least one UTC date 7 to 14
+days ago, inclusive. It averages usage over the last seven completed UTC
+days, counting missing days as zero. It adds the remaining fraction of
+today's estimate to recorded usage and uses the full average for later days.
+Prior-month usage contributes only to the forecast.
+
 `invoices::freeze` reads usage, calculates invoices, and inserts them in serial
 batches of 500 tenants. It refuses a month that hasn't ended. One PostgreSQL transaction commits all frozen invoices;
 a read, calculation, or insertion failure rolls back earlier batches. The write

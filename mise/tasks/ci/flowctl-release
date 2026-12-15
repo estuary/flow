@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Build and package this platform's flowctl release assets into ~/flowctl-release"
+
+source "$(dirname "$0")/../build/lib.sh"
+
+# Release binaries run on users' machines, not ours. So they don't link the
+# dev environment's prebuilt RocksDB and Snappy, which may be newer than a
+# user's libraries, or Homebrew's on macOS. librocksdb-sys compiles both from
+# source instead. A release also builds without mold or sccache, and without a
+# database for the sqlx macros.
+unset ROCKSDB_LIB_DIR ROCKSDB_INCLUDE_DIR SNAPPY_LIB_DIR SNAPPY_STATIC JEMALLOC_OVERRIDE \
+    RUSTFLAGS RUSTC_WRAPPER
+export SQLX_OFFLINE=true
+# These flags differ from the dev builds', and would evict their cache.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR}/flowctl-release"
+# build.rs reads FLOW_VERSION for `flowctl --version`. A release sets its tag.
+export FLOW_VERSION="${FLOW_VERSION:-$(git describe --dirty --tags)}"
+
+OUT_DIR="${HOME}/flowctl-release"
+BINS="$(mktemp -d)"
+trap 'rm -rf "${BINS}"' EXIT
+rm -rf "${OUT_DIR}"
+
+# sops builds as build:sops does: static and stripped, from the version go.mod pins.
+build_sops() {
+    CGO_ENABLED=0 GOARCH="$1" go build -trimpath -ldflags "-s -w" -o "$2" github.com/getsops/sops/v3/cmd/sops
+}
+
+case "$(uname -s)" in
+Linux)
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "Error: Linux releases are x86-64, and this machine is $(uname -m)." >&2
+        exit 1
+    fi
+    ASSET=flowctl-x86_64-linux
+
+    # flowctl links the builder's glibc, so the release workflow builds on an
+    # old Ubuntu.
+    cargo build --locked --release -p flowctl
+    cp "${CARGO_TARGET_DIR}/release/flowctl" "${BINS}/"
+
+    # Connectors run as linux/amd64, so only Linux releases hold flow-connector-init.
+    if ! command -v x86_64-linux-musl-gcc >/dev/null; then
+        sudo apt-get update
+        sudo apt-get install -y musl-tools
+    fi
+    rustup target add x86_64-unknown-linux-musl
+    cargo build --locked --release --target x86_64-unknown-linux-musl -p connector-init
+    cp "${CARGO_TARGET_DIR}/x86_64-unknown-linux-musl/release/flow-connector-init" "${BINS}/"
+
+    build_sops amd64 "${BINS}/sops"
+    ;;
+Darwin)
+    # One universal binary runs on Intel and Apple silicon. Either can build both.
+    ASSET=flowctl-multiarch-macos
+    STAGE="$(mktemp -d)"
+    trap 'rm -rf "${BINS}" "${STAGE}"' EXIT
+
+    for target in x86_64-apple-darwin aarch64-apple-darwin; do
+        rustup target add "${target}"
+        cargo build --locked --release --target "${target}" -p flowctl
+    done
+    lipo -create -output "${BINS}/flowctl" \
+        "${CARGO_TARGET_DIR}/x86_64-apple-darwin/release/flowctl" \
+        "${CARGO_TARGET_DIR}/aarch64-apple-darwin/release/flowctl"
+
+    build_sops amd64 "${STAGE}/sops-amd64"
+    build_sops arm64 "${STAGE}/sops-arm64"
+    lipo -create -output "${BINS}/sops" "${STAGE}/sops-amd64" "${STAGE}/sops-arm64"
+
+    # The release workflow imports its signing certificate into a keychain,
+    # and names the identity. A local build stays unsigned.
+    if [ -n "${MAC_CERTIFICATE_IDENTITY:-}" ]; then
+        for bin in flowctl sops; do
+            /usr/bin/codesign --force -s "${MAC_CERTIFICATE_IDENTITY}" "${BINS}/${bin}" -v
+        done
+    fi
+    ;;
+*)
+    echo "Error: no flowctl release for $(uname -s)." >&2
+    exit 1
+    ;;
+esac
+
+package_flowctl_release "${BINS}" "${OUT_DIR}" "${ASSET}"
+echo "Packaged in ${OUT_DIR}:"
+ls -l "${OUT_DIR}"

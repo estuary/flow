@@ -43,6 +43,15 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
     // would be sought on the image's `PATH`.
     let bwrap = locate_bin::locate("bwrap")?;
 
+    // bwrap builds the sandbox's root upon a tmpfs which it mounts at `/tmp`,
+    // whatever `TMPDIR` is. Without it, bwrap fails with only "Failed to
+    // mount tmpfs".
+    if !Path::new("/tmp").is_dir() {
+        anyhow::bail!(
+            "bubblewrap requires that /tmp is a directory, which it mounts the sandbox's root upon"
+        );
+    }
+
     let pull::Pulled {
         rootfs,
         inspection,

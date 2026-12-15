@@ -649,10 +649,10 @@ async fn submission_enforces_token_capability_masks(pool: sqlx::PgPool) {
     .unwrap();
     let (server, draft_id, _, _) = setup(&pool).await;
 
-    // Discovery needs SpecEdit on the capture and legacy `read` of its data
-    // plane, which the editor bundle alone doesn't convey.
+    // Discovery needs SpecEdit on the capture, which the Editor bundle
+    // conveys. Its data plane is checked against Alice, not the token's masks.
     let mut outcomes = Vec::new();
-    for mask in [&["Viewer"][..], &["Editor"], &["Editor", "Viewer"]] {
+    for mask in [&["Viewer"][..], &["Editor"]] {
         let token = server.make_restricted_access_token(
             ALICE,
             None,
@@ -686,17 +686,13 @@ async fn submission_enforces_token_capability_masks(pool: sqlx::PgPool) {
 async fn submission_requires_reading_binding_targets(pool: sqlx::PgPool) {
     let _guard = test_server::init();
     let (server, draft_id, alice, _) = setup(&pool).await;
-    // Discover also requires data-plane access. Cover it alongside captures
-    // and their targets, excluding the rest of Alice's `aliceCo/` authority.
+    // Cover captures and their targets, excluding the rest of Alice's
+    // `aliceCo/` authority. The data plane needs no covering prefix.
     let scoped = server.make_restricted_access_token(
         ALICE,
         None,
         None,
-        Some(vec![
-            "aliceCo/in/".to_owned(),
-            "aliceCo/data/".to_owned(),
-            "ops/dp/public/".to_owned(),
-        ]),
+        Some(vec!["aliceCo/in/".to_owned(), "aliceCo/data/".to_owned()]),
     );
 
     let mut outcomes = Vec::new();
@@ -718,6 +714,23 @@ async fn submission_requires_reading_binding_targets(pool: sqlx::PgPool) {
         }
     }
     insta::assert_json_snapshot!("discover_binding_target_authorization", outcomes);
+
+    // Once the draft holds a name outside the masks, the token may no longer
+    // discover into it, though the capture and its targets are covered.
+    stage_capture(&pool, draft_id, "aliceCo/other/capture", MODEL).await;
+    let response = submit(
+        &server,
+        Some(&scoped),
+        draft_id,
+        "aliceCo/in/readable",
+        None,
+    )
+    .await;
+    assert_eq!(
+        response["errors"][0]["message"],
+        "PermissionDenied: the presented credential lacks the capability bits required for this operation against 'aliceCo/other/capture'. Retry with one of: Editor, Admin",
+        "{response}"
+    );
 }
 
 #[sqlx::test(
