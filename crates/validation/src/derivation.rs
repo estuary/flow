@@ -797,6 +797,13 @@ async fn walk_derivation(
             recovery_stores,
         )
     });
+    let hostname = super::shard_hostname(
+        live_spec
+            .and_then(|l| l.derivation.as_ref())
+            .and_then(|d| d.shard_template.as_ref()),
+        init_vector,
+        &shard_id_prefix,
+    );
     let shard_template = assemble::shard_template(
         build_id,
         collection,
@@ -804,6 +811,7 @@ async fn walk_derivation(
         &shards,
         &shard_id_prefix,
         disable_wait_for_ack,
+        &hostname,
         &network_ports,
     );
     let mut spec = flow::collection_spec::Derivation {

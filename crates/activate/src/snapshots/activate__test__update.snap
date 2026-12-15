@@ -215,6 +215,10 @@ expression: "(partition_changes, task_changes)"
                 "value": "0101010101010101"
               },
               {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
+              },
+              {
                 "name": "estuary.dev/key-begin",
                 "value": "10000000"
               },
@@ -324,6 +328,10 @@ expression: "(partition_changes, task_changes)"
               {
                 "name": "estuary.dev/build",
                 "value": "0101010101010101"
+              },
+              {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
               },
               {
                 "name": "estuary.dev/key-begin",
@@ -440,6 +448,10 @@ expression: "(partition_changes, task_changes)"
               {
                 "name": "estuary.dev/cordon",
                 "value": "true"
+              },
+              {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
               },
               {
                 "name": "estuary.dev/key-begin",

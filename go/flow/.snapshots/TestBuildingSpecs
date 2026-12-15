@@ -72,6 +72,10 @@ labels: <
     value: "3333333333333333"
   >
   labels: <
+    name: "estuary.dev/hostname"
+    value: "255c4626d006370a6a8074c2"
+  >
+  labels: <
     name: "estuary.dev/key-begin"
     value: "00ab4130"
   >
@@ -121,6 +125,10 @@ labels: <
   labels: <
     name: "estuary.dev/build"
     value: "3333333333333333"
+  >
+  labels: <
+    name: "estuary.dev/hostname"
+    value: "255c4626d006370a6a8074c2"
   >
   labels: <
     name: "estuary.dev/key-begin"

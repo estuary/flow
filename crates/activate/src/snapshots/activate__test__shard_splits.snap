@@ -146,6 +146,10 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
                 "value": "0101010101010101"
               },
               {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
+              },
+              {
                 "name": "estuary.dev/key-begin",
                 "value": "10000000"
               },
@@ -254,6 +258,10 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
               {
                 "name": "estuary.dev/build",
                 "value": "0101010101010101"
+              },
+              {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
               },
               {
                 "name": "estuary.dev/key-begin",
@@ -366,6 +374,10 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
                 "value": "0101010101010101"
               },
               {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
+              },
+              {
                 "name": "estuary.dev/key-begin",
                 "value": "10000000"
               },
@@ -474,6 +486,10 @@ expression: "json!([\"key_splits\", (&key_lhs, &key_rhs), \"clock_splits\",\n(&c
               {
                 "name": "estuary.dev/build",
                 "value": "0101010101010101"
+              },
+              {
+                "name": "estuary.dev/hostname",
+                "value": "e69f283e52a6f5c36fc8f3cb"
               },
               {
                 "name": "estuary.dev/key-begin",

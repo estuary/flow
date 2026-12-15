@@ -165,6 +165,7 @@ pub fn run(fixture_yaml: &str, patch_yaml: &str) -> Outcome {
         };
         let shard_template = proto_gazette::consumer::ShardSpec {
             id: format!("capture/{capture}/0000000000000001"),
+            labels: hostname_labels(&mock.hostname),
             ..Default::default()
         };
         let recovery_template = proto_gazette::broker::JournalSpec {
@@ -253,6 +254,7 @@ pub fn run(fixture_yaml: &str, patch_yaml: &str) -> Outcome {
         };
         let shard_template = proto_gazette::consumer::ShardSpec {
             id: format!("derivation/{collection}/0000000000000001"),
+            labels: hostname_labels(&mock.hostname),
             ..Default::default()
         };
         let recovery_template = proto_gazette::broker::JournalSpec {
@@ -347,6 +349,7 @@ pub fn run(fixture_yaml: &str, patch_yaml: &str) -> Outcome {
         };
         let shard_template = proto_gazette::consumer::ShardSpec {
             id: format!("materialize/{materialization}/0000000000000001"),
+            labels: hostname_labels(&mock.hostname),
             ..Default::default()
         };
         let recovery_template = proto_gazette::broker::JournalSpec {
@@ -596,6 +599,11 @@ pub fn run_selection(
     (selections, errors)
 }
 
+fn hostname_labels(hostname: &Option<String>) -> Option<proto_gazette::broker::LabelSet> {
+    let hostname = hostname.as_ref()?;
+    Some(labels::build_set([(labels::HOSTNAME, hostname.as_str())]))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MockLiveCapture {
@@ -610,6 +618,9 @@ struct MockLiveCapture {
     /// `indirect-specs` flag.
     #[serde(default)]
     indirect_specs: bool,
+    /// Hostname label of the live shard template, if it has one.
+    #[serde(default)]
+    hostname: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -631,6 +642,9 @@ struct MockLiveCollection {
     /// build against a current (not frozen) image.
     #[serde(default)]
     connector_spec: bool,
+    /// Hostname label of the live shard template, if it has one.
+    #[serde(default)]
+    hostname: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -649,6 +663,9 @@ struct MockLiveMaterialization {
     /// `indirect-specs` flag.
     #[serde(default)]
     indirect_specs: bool,
+    /// Hostname label of the live shard template, if it has one.
+    #[serde(default)]
+    hostname: Option<String>,
 }
 
 #[derive(serde::Deserialize)]

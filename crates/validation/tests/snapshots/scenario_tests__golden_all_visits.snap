@@ -397,7 +397,7 @@ Outcome {
                                     },
                                     Label {
                                         name: "estuary.dev/hostname",
-                                        value: "d7f4a9d02b48c1a",
+                                        value: "41904246c4c9ead2fc9ee4cd",
                                         prefix: false,
                                     },
                                     Label {
@@ -1192,7 +1192,7 @@ Outcome {
                                     },
                                     Label {
                                         name: "estuary.dev/hostname",
-                                        value: "d4b08a40cd6dda6d",
+                                        value: "eddec95eab7f107c11dc6858",
                                         prefix: false,
                                     },
                                     Label {
@@ -2511,6 +2511,11 @@ Outcome {
                                             Label {
                                                 name: "estuary.dev/build",
                                                 value: "2121212121212121",
+                                                prefix: false,
+                                            },
+                                            Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "0bc10c06d5414c6f93897b03",
                                                 prefix: false,
                                             },
                                             Label {
@@ -4228,6 +4233,11 @@ Outcome {
                                                 prefix: false,
                                             },
                                             Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "ecc8dbd755b38225d09dc3bf",
+                                                prefix: false,
+                                            },
+                                            Label {
                                                 name: "estuary.dev/log-level",
                                                 value: "info",
                                                 prefix: false,
@@ -4989,6 +4999,11 @@ Outcome {
                                             Label {
                                                 name: "estuary.dev/build",
                                                 value: "2121212121212121",
+                                                prefix: false,
+                                            },
+                                            Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "c5974021d69412ff20255caf",
                                                 prefix: false,
                                             },
                                             Label {
@@ -6930,6 +6945,11 @@ Outcome {
                                         prefix: false,
                                     },
                                     Label {
+                                        name: "estuary.dev/hostname",
+                                        value: "da7441a641c9486b90cfef4d",
+                                        prefix: false,
+                                    },
+                                    Label {
                                         name: "estuary.dev/log-level",
                                         value: "warn",
                                         prefix: false,
@@ -8137,7 +8157,7 @@ Outcome {
                                     },
                                     Label {
                                         name: "estuary.dev/hostname",
-                                        value: "7c018f7d92537c75",
+                                        value: "70391567820e57dad5502739",
                                         prefix: false,
                                     },
                                     Label {

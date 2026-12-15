@@ -77,6 +77,11 @@ Outcome {
                                         prefix: false,
                                     },
                                     Label {
+                                        name: "estuary.dev/hostname",
+                                        value: "3fb258b7b0fdf43b36e60e55",
+                                        prefix: false,
+                                    },
+                                    Label {
                                         name: "estuary.dev/log-level",
                                         value: "info",
                                         prefix: false,
@@ -468,6 +473,11 @@ Outcome {
                                     Label {
                                         name: "estuary.dev/build",
                                         value: "2121212121212121",
+                                        prefix: false,
+                                    },
+                                    Label {
+                                        name: "estuary.dev/hostname",
+                                        value: "748d7b9ed2124ad9b8fe9f6e",
                                         prefix: false,
                                     },
                                     Label {
@@ -1067,6 +1077,11 @@ Outcome {
                                             Label {
                                                 name: "estuary.dev/build",
                                                 value: "2121212121212121",
+                                                prefix: false,
+                                            },
+                                            Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "182bd6ce5176d9034cee39f0",
                                                 prefix: false,
                                             },
                                             Label {
@@ -1695,6 +1710,11 @@ Outcome {
                                                 prefix: false,
                                             },
                                             Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "ee32d7b8114bcb9813bf765c",
+                                                prefix: false,
+                                            },
+                                            Label {
                                                 name: "estuary.dev/log-level",
                                                 value: "info",
                                                 prefix: false,
@@ -1874,6 +1894,11 @@ Outcome {
                                     Label {
                                         name: "estuary.dev/build",
                                         value: "2121212121212121",
+                                        prefix: false,
+                                    },
+                                    Label {
+                                        name: "estuary.dev/hostname",
+                                        value: "bf17a0c09a5e4f593cc9d505",
                                         prefix: false,
                                     },
                                     Label {
@@ -2342,6 +2367,11 @@ Outcome {
                                     Label {
                                         name: "estuary.dev/build",
                                         value: "2121212121212121",
+                                        prefix: false,
+                                    },
+                                    Label {
+                                        name: "estuary.dev/hostname",
+                                        value: "61fe7f8119e6f9a23c6c4356",
                                         prefix: false,
                                     },
                                     Label {

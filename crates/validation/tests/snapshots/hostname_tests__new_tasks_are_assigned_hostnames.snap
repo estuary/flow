@@ -1,0 +1,18 @@
+---
+source: crates/validation/tests/hostname_tests.rs
+expression: hostnames
+---
+[
+    (
+        "the/capture",
+        "16980b12cbed87c4cb33e8f6",
+    ),
+    (
+        "the/derivation",
+        "451b753fcfe28b56c786966f",
+    ),
+    (
+        "the/materialization",
+        "629de70158a9df673ed23ed5",
+    ),
+]

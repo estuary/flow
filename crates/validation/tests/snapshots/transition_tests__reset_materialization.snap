@@ -540,6 +540,11 @@ expression: outcome.built_materializations
                                     prefix: false,
                                 },
                                 Label {
+                                    name: "estuary.dev/hostname",
+                                    value: "629de70158a9df673ed23ed5",
+                                    prefix: false,
+                                },
+                                Label {
                                     name: "estuary.dev/log-level",
                                     value: "info",
                                     prefix: false,
