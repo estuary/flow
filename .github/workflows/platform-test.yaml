@@ -8,7 +8,7 @@ on:
   # requests have a master-scoped entry to restore; without it they all start
   # cold. rust-cache keys on ${GITHUB_JOB}, so no other workflow warms them.
   push:
-    branches: [master, johnny/bazel-platform-pilot]
+    branches: [master, johnny/flow-bazel/main]
   pull_request:
     branches: [master]
 
@@ -91,7 +91,7 @@ jobs:
 
   bazel-pilot:
     name: Bazel Platform Pilot
-    if: github.ref == 'refs/heads/johnny/bazel-platform-pilot'
+    if: github.ref == 'refs/heads/johnny/flow-bazel/main'
     runs-on: ubuntu-2404-large
     steps:
       - uses: actions/checkout@v5
