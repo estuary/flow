@@ -259,11 +259,29 @@ async fn read_fragment_url(
         _ => {}
     }
 
-    let response = tokio::time::timeout(FRAGMENT_IDLE_TIMEOUT, get.send())
+    let response = match tokio::time::timeout(FRAGMENT_IDLE_TIMEOUT, get.send())
         .await
         .map_err(|_| Error::FragmentTimeout(FRAGMENT_IDLE_TIMEOUT))?
         .and_then(reqwest::Response::error_for_status)
-        .map_err(Error::FetchFragment)?;
+    {
+        Ok(response) => response,
+        // Retention deleted the fragment before the broker's index dropped it.
+        // Skip it, and ask the broker where to read next. A late persist can't 404,
+        // because the broker only hands out URLs for fragments it listed. A copy of
+        // the fragment in another store gets skipped too, which we accept.
+        Err(err) if err.status() == Some(reqwest::StatusCode::NOT_FOUND) => {
+            tracing::warn!(
+                journal = req.journal,
+                offset = req.offset,
+                fragment.begin = fragment.begin,
+                fragment.end = fragment.end,
+                "skipping fragment which is missing from its store"
+            );
+            req.offset = fragment.end;
+            return Ok(());
+        }
+        Err(err) => return Err(Error::FetchFragment(err)),
+    };
 
     tracing::trace!(fragment=?ops::DebugJson(&fragment), "started direct fragment read");
 
@@ -480,5 +498,55 @@ mod test {
         let err = stream.next().await.unwrap().unwrap_err().inner;
         assert!(matches!(err, Error::FragmentTimeout(_)) && err.is_transient());
         assert_eq!(last_content.elapsed(), FRAGMENT_IDLE_TIMEOUT * 3 / 2);
+    }
+
+    #[tokio::test]
+    async fn test_missing_fragment_is_skipped() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for status in [404, 403] {
+            // A fragment store which answers one GET with `status`.
+            let store = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/fragment", store.local_addr().unwrap());
+            tokio::spawn(async move {
+                let (mut conn, _) = store.accept().await.unwrap();
+                _ = conn.read(&mut [0; 4096]).await.unwrap();
+                let resp = format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\n\r\n");
+                conn.write_all(resp.as_bytes()).await.unwrap();
+            });
+
+            let stream = coroutines::coroutine(move |mut co| async move {
+                let fragment = broker::Fragment {
+                    end: 1000,
+                    ..Default::default()
+                };
+                let mut req = broker::ReadRequest {
+                    offset: 400,
+                    ..Default::default()
+                };
+                let client = Client::new_fragment_client();
+                let metrics = Metrics::new("a/journal");
+
+                let item =
+                    read_fragment_url(&mut co, metrics, fragment, &client, url, &mut req, 1000)
+                        .await
+                        .map(|()| broker::ReadResponse {
+                            offset: req.offset,
+                            ..Default::default()
+                        })
+                        .map_err(|err| err.with_attempt(0));
+                () = co.yield_(item).await;
+            });
+            let items: Vec<_> = stream.collect().await;
+
+            match (status, items.as_slice()) {
+                // The read skips to the fragment's end, without yielding content.
+                (404, [Ok(resp)]) => assert_eq!(resp.offset, 1000),
+                (403, [Err(err)]) => assert!(
+                    matches!(&err.inner, Error::FetchFragment(err) if err.status().unwrap() == 403)
+                ),
+                (_, items) => panic!("{status}: {items:?}"),
+            }
+        }
     }
 }
