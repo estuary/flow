@@ -9,6 +9,7 @@ import (
 	"github.com/estuary/flow/go/gazette/broker/fragment"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	pbx "github.com/estuary/flow/go/gazette/broker/protocol/ext"
+	"github.com/estuary/flow/go/gazette/broker/stores"
 	"github.com/estuary/flow/go/gazette/keyspace"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
@@ -66,6 +67,10 @@ func fragmentRefreshDaemon(ks *keyspace.KeySpace, r *replica) {
 	var timer = time.NewTimer(0) // Fires immediately.
 	defer timer.Stop()
 
+	// The spec of the last successful scan of fragment stores, and when it completed.
+	var scanned *pb.JournalSpec
+	var scannedAt time.Time
+
 	for {
 		select {
 		case <-r.ctx.Done():
@@ -87,8 +92,11 @@ func fragmentRefreshDaemon(ks *keyspace.KeySpace, r *replica) {
 			return
 		}
 
-		if set, err := refresh.WalkAllStores(r.ctx, spec); err == nil {
+		if skipFragmentScan(r.ctx, spec, scanned, scannedAt, r.index) {
+			r.index.SkipScan(spec.Fragment.Stores)
+		} else if set, err := refresh.WalkAllStores(r.ctx, spec); err == nil {
 			r.index.ReplaceRemote(set)
+			scanned, scannedAt = spec, timeNow()
 		} else {
 			log.WithFields(log.Fields{
 				"name":     spec.Name,
@@ -98,6 +106,42 @@ func fragmentRefreshDaemon(ks *keyspace.KeySpace, r *replica) {
 		}
 		timer.Reset(spec.Fragment.RefreshInterval)
 	}
+}
+
+// skipFragmentScan returns whether this refresh can skip listing the fragment
+// stores. A PARTIAL journal gets no new writes. Once all its data is listed,
+// only retention deleting the oldest fragments can change the listing, so we
+// check that the first fragment still exists, and list once a day.
+//
+// Until the next daily listing, we accept that:
+//   - A fragment deleted while an earlier one survives stays in the index,
+//     and reads of it fail.
+//   - Fragments uploaded long after the others, or by anything but a broker,
+//     go unseen.
+func skipFragmentScan(ctx context.Context, spec, scanned *pb.JournalSpec, scannedAt time.Time, index *fragment.Index) bool {
+	var _, end, lastModTime = index.Summary()
+
+	return spec.Equal(scanned) &&
+		spec.Suspend.GetLevel() == pb.JournalSpec_Suspend_PARTIAL &&
+		spec.Flags.MayWrite() && // Not a read-only cordon, as during a migration.
+		!index.HasLocal() &&
+		end == spec.Suspend.GetOffset() &&
+		// Readers may jump a gap once the fragment after it is this old, so
+		// require a listing from after then, in case a late upload fills it.
+		scannedAt.Sub(time.Unix(lastModTime, 0)) >= fragment.OffsetJumpAgeThreshold &&
+		timeNow().Sub(scannedAt) < pb.MaxRefreshInterval &&
+		firstFragmentExists(ctx, index) // Last, as it asks the store.
+}
+
+// firstFragmentExists returns whether the first fragment of the index is still
+// in its store. Retention deletes the oldest fragments, which come first.
+func firstFragmentExists(ctx context.Context, index *fragment.Index) bool {
+	var frag, ok = index.First()
+	if !ok {
+		return false
+	}
+	var exists, err = stores.Get(frag.BackingStore).Exists(ctx, frag.ContentPath())
+	return err == nil && exists
 }
 
 // pulseDaemon performs periodic and on-demand invocations of a zero-byte

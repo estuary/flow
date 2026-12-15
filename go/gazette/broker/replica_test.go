@@ -2,12 +2,15 @@ package broker
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/estuary/flow/go/gazette/allocator"
 	"github.com/estuary/flow/go/gazette/broker/fragment"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
+	"github.com/estuary/flow/go/gazette/broker/stores"
 	"github.com/estuary/flow/go/gazette/etcdtest"
 	"github.com/stretchr/testify/require"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -197,5 +200,75 @@ func TestReplicaNextProposalCases(t *testing.T) {
 		var proposal = maybeRollFragment(spool, rollToOffset, spec)
 		t.Log(test.description)
 		require.Equal(t, proposal, test.out)
+	}
+}
+
+func TestSkipFragmentScan(t *testing.T) {
+	var now = time.Unix(1700000000, 0)
+	defer func(f func() time.Time) { timeNow = f }(timeNow)
+	timeNow = func() time.Time { return now }
+
+	var spec = &pb.JournalSpec{
+		Flags:   pb.JournalSpec_O_RDWR,
+		Suspend: &pb.JournalSpec_Suspend{Level: pb.JournalSpec_Suspend_PARTIAL, Offset: 1000},
+	}
+	var vary = func(fn func(*pb.JournalSpec)) *pb.JournalSpec {
+		var s = *spec
+		fn(&s)
+		return &s
+	}
+	stores.RegisterProviders(map[string]stores.Constructor{
+		"s3": func(ep *url.URL) (stores.Store, error) { return stores.NewMemoryStore(ep), nil },
+	})
+	var ctx = context.Background()
+	var remote, deleted, broken, local, fresh, empty = fragment.NewIndex(ctx), fragment.NewIndex(ctx),
+		fragment.NewIndex(ctx), fragment.NewIndex(ctx), fragment.NewIndex(ctx), fragment.NewIndex(ctx)
+	var frag = pb.Fragment{Journal: "a/journal", End: 1000, CompressionCodec: pb.CompressionCodec_NONE, BackingStore: "s3://bucket/"}
+	require.NoError(t, stores.Get(frag.BackingStore).Put(ctx, frag.ContentPath(), strings.NewReader("x"), 1, ""))
+	remote.ReplaceRemote(fragment.CoverSet{{Fragment: frag}})
+	frag.BackingStore = "s3://empty/"
+	deleted.ReplaceRemote(fragment.CoverSet{{Fragment: frag}})
+	frag.BackingStore = "gs://unregistered/"
+	broken.ReplaceRemote(fragment.CoverSet{{Fragment: frag}})
+	frag.BackingStore, frag.ModTime = "s3://bucket/", now.Add(-6*time.Hour-time.Minute).Unix()
+	fresh.ReplaceRemote(fragment.CoverSet{{Fragment: frag}})
+	local.SpoolCommit(fragment.Fragment{Fragment: pb.Fragment{End: 1000}})
+
+	var recent = now.Add(-5 * time.Minute)
+	var full = vary(func(s *pb.JournalSpec) {
+		s.Suspend = &pb.JournalSpec_Suspend{Level: pb.JournalSpec_Suspend_FULL, Offset: 1000}
+	})
+	var newStores = vary(func(s *pb.JournalSpec) { s.Fragment.Stores = []pb.FragmentStore{"s3://other/"} })
+	var cordoned = vary(func(s *pb.JournalSpec) { s.Flags = pb.JournalSpec_O_RDONLY })
+	var moved = vary(func(s *pb.JournalSpec) {
+		s.Suspend = &pb.JournalSpec_Suspend{Level: pb.JournalSpec_Suspend_PARTIAL, Offset: 2000}
+	})
+	var unwritten = vary(func(s *pb.JournalSpec) {
+		s.Suspend = &pb.JournalSpec_Suspend{Level: pb.JournalSpec_Suspend_PARTIAL, Offset: 0}
+	})
+
+	for _, tc := range []struct {
+		description string
+		spec        *pb.JournalSpec
+		scanned     *pb.JournalSpec
+		scannedAt   time.Time
+		index       *fragment.Index
+		expect      bool
+	}{
+		{"scanned recently", spec, spec, recent, remote, true},
+		{"scanned recently, under an equal spec", spec, vary(func(*pb.JournalSpec) {}), recent, remote, true},
+		{"scanned a day ago", spec, spec, now.Add(-pb.MaxRefreshInterval), remote, false},
+		{"never scanned", spec, nil, time.Time{}, remote, false},
+		{"spec changed since its scan", newStores, spec, recent, remote, false},
+		{"fully suspended", full, full, recent, remote, false},
+		{"read-only cordon", cordoned, cordoned, recent, remote, false},
+		{"local fragments", spec, spec, recent, local, false},
+		{"index ends before the suspension offset", moved, moved, recent, remote, false},
+		{"listed under six hours after the last fragment persisted", spec, spec, recent, fresh, false},
+		{"first fragment deleted", spec, spec, recent, deleted, false},
+		{"store fails to start", spec, spec, recent, broken, false},
+		{"no fragments", unwritten, unwritten, recent, empty, false},
+	} {
+		require.Equal(t, tc.expect, skipFragmentScan(ctx, tc.spec, tc.scanned, tc.scannedAt, tc.index), tc.description)
 	}
 }
