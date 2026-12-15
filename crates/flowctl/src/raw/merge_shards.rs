@@ -2,6 +2,34 @@ use activate::ShardSplit;
 use proto_flow::flow::RangeSpec;
 use std::collections::BTreeMap;
 
+#[derive(Debug, clap::Args)]
+#[clap(rename_all = "kebab-case")]
+pub struct Merge {
+    /// Task whose shards to merge.
+    #[clap(flatten)]
+    task: crate::ops::TaskSelector,
+    /// Merge on rotated clock (derivations only).
+    #[clap(long)]
+    merge_rclock: bool,
+    /// Print the changes that would be applied, without applying them.
+    #[clap(long)]
+    dry_run: bool,
+}
+
+pub async fn do_merge(ctx: &mut crate::CliContext, args: &Merge) -> anyhow::Result<()> {
+    let Merge {
+        task,
+        merge_rclock,
+        dry_run,
+    } = args;
+
+    super::split_shards::reshard(ctx, &task.task, *dry_run, |_, shards| {
+        let (merged, deleted, unpaired) = pair_shards(shards, !merge_rclock)?;
+        Ok((merged.into_iter().chain(unpaired).collect(), deleted))
+    })
+    .await
+}
+
 /// Pair neighbouring shards on the merge axis whose ranges on the other axis are equal.
 /// Returns the widened left shards, the right shards to delete, and unpaired shards.
 fn pair_shards(
