@@ -404,7 +404,7 @@ func (p *Frontend) serveConnHTTP(user *frontendConn) {
 		Director: func(req *http.Request) {
 			req.URL.Scheme = "https"
 			req.URL.Host = user.parsed.hostname
-			scrubProxyRequest(req, user.resolved.portIsPublic)
+			scrubProxyRequest(req, user.resolved.portIsPublic, p.verifier)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			var body = fmt.Sprintf("Service temporarily unavailable: %s\nPlease retry in a moment.", err)
