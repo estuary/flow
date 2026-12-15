@@ -345,6 +345,20 @@ It is **shared by all stacks** (the wildcard covers `broker-<any-dp>.flow.localh
 `/etc/hosts` (systemd-resolved, RFC 6761). Ports on those hostnames distinguish
 stacks.
 
+A data plane's reactor address is `https://flow.localhost:<reactor port>`, so
+the wildcard also covers the network ports of its tasks, such as
+`https://<hostname>-8080.flow.localhost:<reactor port>/`. `flowctl task ports`
+prints these addresses. Clients must trust the CA:
+
+```bash
+SSL_CERT_FILE=~/flow-local/ca.crt mise exec -- flowctl task exec --task acmeCo/my-task -- \
+  sh -c 'curl -H "Authorization: Bearer $FLOW_TASK_TOKEN" "https://$FLOW_TASK_ADDRESS/"'
+```
+
+A data plane which was created with the address
+`https://reactor-<dp>.flow.localhost:<port>` has task addresses which the
+wildcard doesn't cover. Pass `curl -k`, or re-create its stack.
+
 ## Where state lives
 
 Shared (all stacks): `~/flow-local/ca.{crt,key}`, `server.{crt,key}` (TLS);
