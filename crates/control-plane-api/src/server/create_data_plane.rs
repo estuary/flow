@@ -281,8 +281,8 @@ pub async fn create_data_plane(
         .unwrap()
         .into();
 
-    // c2's catalog-stats L1 is `.../catalog-stats-v2`. Publishing the template's
-    // L1 would drop the old L1's `notAfter`, or re-create it once deleted.
+    // c2's original catalog-stats L1 is retired. Publishing the template's
+    // version would restart it and re-read all of c2's stats history.
     if base_name == "public/gcp-us-central1-c2" {
         draft.collections.remove_by_key(&models::Collection::new(
             "ops/rollups/L1/public/gcp-us-central1-c2/catalog-stats",
