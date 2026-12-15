@@ -15,7 +15,7 @@ import (
 const (
 	// When a covering fragment cannot be found, we allow serving a *greater*
 	// fragment so long as it was last modified at least this long ago.
-	offsetJumpAgeThreshold = 6 * time.Hour
+	OffsetJumpAgeThreshold = 6 * time.Hour
 )
 
 // Index maintains a queryable index of local and remote journal Fragments.
@@ -62,7 +62,7 @@ func (fi *Index) Query(ctx context.Context, req *pb.ReadRequest) (*pb.ReadRespon
 		if !found && ind != len(fi.set) && fi.set[ind].ModTime != 0 &&
 			// AND the client is reading from the very beginning of the available journal,
 			// OR the next available fragment was persisted quite a while ago.
-			(ind == 0 || (fi.set[ind].ModTime < timeNow().Add(-offsetJumpAgeThreshold).Unix())) {
+			(ind == 0 || (fi.set[ind].ModTime < timeNow().Add(-OffsetJumpAgeThreshold).Unix())) {
 
 			// Then skip the read forward to the first or next available offset.
 			// This case allows us to recover from "holes" or deletions in the
@@ -141,6 +141,25 @@ func (fi *Index) Summary() (int64, int64, int64) {
 	}
 }
 
+// HasLocal returns whether the index holds any local Fragments.
+func (fi *Index) HasLocal() bool {
+	defer fi.mu.RUnlock()
+	fi.mu.RLock()
+
+	return len(fi.local) != 0
+}
+
+// First returns the first Fragment of the index, if there is one.
+func (fi *Index) First() (pb.Fragment, bool) {
+	defer fi.mu.RUnlock()
+	fi.mu.RLock()
+
+	if len(fi.set) == 0 {
+		return pb.Fragment{}, false
+	}
+	return fi.set[0].Fragment, true
+}
+
 // SpoolCommit adds local Spool Fragment |frag| to the index.
 func (fi *Index) SpoolCommit(frag Fragment) {
 	defer fi.mu.Unlock()
@@ -183,6 +202,20 @@ func (fi *Index) ReplaceRemote(set CoverSet) {
 	default:
 		close(fi.firstRefreshCh)
 	}
+}
+
+// SkipScan does what a skipped scan of |allStores| would have done, besides
+// listing: it keeps the stores through the next sweep, and wakes blocked
+// queries to re-check offset jumps, which depend on the current time.
+func (fi *Index) SkipScan(allStores []pb.FragmentStore) {
+	for _, fs := range allStores {
+		stores.Get(fs).Mark.Store(true)
+	}
+
+	defer fi.mu.Unlock()
+	fi.mu.Lock()
+
+	fi.wakeBlockedQueries()
 }
 
 // wakeBlockedQueries wakes all queries waiting for an index update.

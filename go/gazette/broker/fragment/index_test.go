@@ -44,6 +44,8 @@ func TestSimpleRemoteAndLocalQueries(t *testing.T) {
 
 func TestRemoteReplacesLocal(t *testing.T) {
 	var ind = NewIndex(context.Background())
+	var _, ok = ind.First()
+	require.False(t, ok)
 
 	var set = buildSet(t, 100, 200)
 	set[0].File = os.Stdin
@@ -64,6 +66,10 @@ func TestRemoteReplacesLocal(t *testing.T) {
 	// fragments covered by remote ones, we should see remote fragments only.
 	set = buildSet(t, 100, 150, 150, 200)
 	ind.ReplaceRemote(set)
+
+	first, ok := ind.First()
+	require.True(t, ok)
+	require.Equal(t, set[0].Fragment, first)
 
 	resp, file, err = ind.Query(context.Background(), &pb.ReadRequest{Offset: 110, Block: true})
 	require.Equal(t, &pb.ReadResponse{
@@ -168,7 +174,7 @@ func TestQueryAtMissingMiddle(t *testing.T) {
 	// jumps forward to the next Fragment.
 	go func() {
 		ind.mu.Lock() // Synchronize |timeNow| access with Query.
-		timeNow = func() time.Time { return baseTime.Add(offsetJumpAgeThreshold + time.Second) }
+		timeNow = func() time.Time { return baseTime.Add(OffsetJumpAgeThreshold + time.Second) }
 		ind.mu.Unlock()
 		ind.SpoolCommit(buildSet(t, 0, 1)[0]) // Wake query, if it's blocked.
 	}()
@@ -183,6 +189,29 @@ func TestQueryAtMissingMiddle(t *testing.T) {
 	// As the time horizon has been reached, non-blocking reads also offset jump immediately.
 	resp, _, _ = ind.Query(context.Background(), &pb.ReadRequest{Offset: 250, Block: false})
 	require.Equal(t, pb.Status_OK, resp.Status)
+}
+
+func TestSkipScanKeepsStoresAndWakesQueries(t *testing.T) {
+	stores.RegisterProviders(map[string]stores.Constructor{
+		"s3": func(ep *url.URL) (stores.Store, error) { return stores.NewMemoryStore(ep), nil },
+	})
+	var fs = []pb.FragmentStore{"s3://one/", "s3://two/"}
+	for _, f := range fs {
+		stores.Get(f)
+	}
+	require.Equal(t, 0, stores.Sweep()) // Clear marks set on creation.
+
+	var ind = NewIndex(context.Background())
+	var condCh = ind.condCh // Blocked queries wait on this.
+	ind.SkipScan(fs)
+
+	select {
+	case <-condCh:
+	default:
+		t.Fatal("SkipScan didn't wake blocked queries")
+	}
+	require.Equal(t, 0, stores.Sweep()) // SkipScan marked both stores.
+	require.Equal(t, 2, stores.Sweep()) // Unmarked since, so swept.
 }
 
 func TestQueryWithBeginModTimeConstraint(t *testing.T) {
