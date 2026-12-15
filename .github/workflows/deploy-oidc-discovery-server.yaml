@@ -41,7 +41,7 @@ jobs:
           workload_identity_provider: projects/1084703453822/locations/global/workloadIdentityPools/github-actions/providers/github-actions-provider
 
       - name: Deploy Cloud Run service `oidc-discovery-server`
-        uses: google-github-actions/deploy-cloudrun@v2.7.6
+        uses: google-github-actions/deploy-cloudrun@v3.0.1
         with:
           service: oidc-discovery-server
           project_id: estuary-control

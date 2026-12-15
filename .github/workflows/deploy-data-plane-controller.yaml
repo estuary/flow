@@ -41,7 +41,7 @@ jobs:
 
       - name: Deploy Cloud Run service `data-plane-controller-service`
         id: deploy-service
-        uses: google-github-actions/deploy-cloudrun@v2.7.6
+        uses: google-github-actions/deploy-cloudrun@v3.0.1
         with:
           service: data-plane-controller-service
           project_id: estuary-control
@@ -105,7 +105,7 @@ jobs:
           workload_identity_provider: projects/1084703453822/locations/global/workloadIdentityPools/github-actions/providers/github-actions-provider
 
       - name: Update Cloud Run job `data-plane-controller`
-        uses: google-github-actions/deploy-cloudrun@v2.7.6
+        uses: google-github-actions/deploy-cloudrun@v3.0.1
         with:
           job: data-plane-controller
           project_id: estuary-control

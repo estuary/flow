@@ -19,23 +19,23 @@ workflows:
     '.github/workflows/deploy-agent-api.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
-        - 'google-github-actions/deploy-cloudrun@v2.7.6'
+        - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/deploy-config-encryption.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
-        - 'google-github-actions/deploy-cloudrun@v2.7.6'
+        - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/deploy-data-plane-controller-dev.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
-        - 'google-github-actions/deploy-cloudrun@v2.7.6'
+        - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/deploy-data-plane-controller.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
-        - 'google-github-actions/deploy-cloudrun@v2.7.6'
+        - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/deploy-oidc-discovery-server.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
-        - 'google-github-actions/deploy-cloudrun@v2.7.6'
+        - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/disk-daemon-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
@@ -129,9 +129,9 @@ dependencies:
         commit: 'sha1-c200f3691d83b41bf9bbd8638997a462592937ed'
         owner_id: 71461757
         repo_id: 407242578
-    'google-github-actions/deploy-cloudrun@v2.7.6':
-        ref: 'v2.7.6'
-        commit: 'sha1-251330ba9a8a34bfbc1622895f42e1d53fd14522'
+    'google-github-actions/deploy-cloudrun@v3.0.1':
+        ref: 'v3.0.1'
+        commit: 'sha1-2028e2d7d30a78c6910e0632e48dd561b064884d'
         owner_id: 71461757
         repo_id: 308778047
     'jdx/mise-action@v3.4.1':
