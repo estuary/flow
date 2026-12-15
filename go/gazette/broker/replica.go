@@ -62,6 +62,7 @@ func newReplica(journal pb.Journal) *replica {
 // fragmentRefreshDaemon periodically refreshes the local index of replica
 // fragments from configured remote stores, at configured intervals.
 func fragmentRefreshDaemon(ks *keyspace.KeySpace, r *replica) {
+	var refresh fragment.RefreshState
 	var timer = time.NewTimer(0) // Fires immediately.
 	defer timer.Stop()
 
@@ -86,7 +87,7 @@ func fragmentRefreshDaemon(ks *keyspace.KeySpace, r *replica) {
 			return
 		}
 
-		if set, err := fragment.WalkAllStores(r.ctx, spec.Name, spec.Fragment.Stores); err == nil {
+		if set, err := refresh.WalkAllStores(r.ctx, spec); err == nil {
 			r.index.ReplaceRemote(set)
 		} else {
 			log.WithFields(log.Fields{

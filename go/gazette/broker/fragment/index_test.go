@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -269,20 +270,44 @@ func TestWalkStoresAndURLSigning(t *testing.T) {
 
 	var ctx = context.Background()
 	var ind = NewIndex(ctx)
-	var set CoverSet
-	var err error
+	var refresh RefreshState
 
-	set, err = WalkAllStores(ctx, "a/journal", []pb.FragmentStore{
-		pb.FragmentStore("s3://empty/"),
-	})
+	var spec = &pb.JournalSpec{Name: "a/journal"}
+	spec.Fragment.Stores = []pb.FragmentStore{"s3://empty/", "s3://fallback/"}
+	var set, err = refresh.WalkAllStores(ctx, spec)
 	require.NoError(t, err)
 	require.Equal(t, CoverSet(nil), set)
+	require.Zero(t, refresh.lastCheck[0], "always list the primary")
+
+	// A new replica sees a late fallback write before the original replica rechecks it.
+	var checked = refresh.lastCheck[1]
+	var late = pb.Fragment{Journal: spec.Name, End: 1, CompressionCodec: pb.CompressionCodec_NONE}
+	require.NoError(t, stores.Get("s3://fallback/").Put(ctx, late.ContentPath(), strings.NewReader("x"), 1, ""))
+	stores.Sweep()
+	set, err = refresh.WalkAllStores(ctx, spec)
+	require.NoError(t, err)
+	require.Empty(t, set)
+	require.Equal(t, checked, refresh.lastCheck[1])
+	require.Zero(t, stores.Sweep(), "skipped stores must stay active")
+
+	var replacement RefreshState
+	set, err = replacement.WalkAllStores(ctx, spec)
+	require.NoError(t, err)
+	require.Len(t, set, 1)
+
+	refresh.lastCheck[1] = checked.Add(-pb.MaxRefreshInterval)
+	set, err = refresh.WalkAllStores(ctx, spec)
+	require.NoError(t, err)
+	require.Len(t, set, 1)
+	require.Zero(t, refresh.lastCheck[1])
 
 	// Gather fixture Fragments from "one" store.
-	set, err = WalkAllStores(ctx, "a/journal", []pb.FragmentStore{
-		pb.FragmentStore("s3://one/"),
-	})
+	spec = &pb.JournalSpec{Name: "a/journal"}
+	spec.Fragment.Stores = []pb.FragmentStore{"s3://one/", "s3://empty/", "s3://fallback/"}
+	set, err = refresh.WalkAllStores(ctx, spec)
 	require.NoError(t, err)
+	require.NotZero(t, refresh.lastCheck[1])
+	require.Zero(t, refresh.lastCheck[2], "a fully covered secondary is still nonempty")
 	ind.ReplaceRemote(set)
 
 	// Expect first remote load has completed.
@@ -300,10 +325,9 @@ func TestWalkStoresAndURLSigning(t *testing.T) {
 		"memory://one/a/journal/0000000000000222-0000000000000255-0000000000000000000000000000000000000333.sz",
 		resp.FragmentUrl)
 
-	set, err = WalkAllStores(ctx, "a/journal", []pb.FragmentStore{
-		pb.FragmentStore("s3://one/"),
-		pb.FragmentStore("s3://two/"),
-	})
+	spec = &pb.JournalSpec{Name: "a/journal"}
+	spec.Fragment.Stores = []pb.FragmentStore{"s3://one/", "s3://two/", "s3://empty/"}
+	set, err = refresh.WalkAllStores(ctx, spec)
 	require.NoError(t, err)
 	ind.ReplaceRemote(set)
 
@@ -318,6 +342,23 @@ func TestWalkStoresAndURLSigning(t *testing.T) {
 	require.Equal(t,
 		"memory://two/a/journal/0000000000000222-0000000000000333-0000000000000000000000000000000000000444.gz",
 		resp.FragmentUrl)
+
+	// An error in the last store invalidates the empty listing from this walk.
+	spec = &pb.JournalSpec{Name: "a/journal"}
+	spec.Fragment.Stores = []pb.FragmentStore{"s3://one/", "s3://empty/", "gs://unregistered/"}
+	_, err = refresh.WalkAllStores(ctx, spec)
+	require.Error(t, err)
+	require.Zero(t, refresh.lastCheck[1])
+}
+
+func TestRefreshStateShouldSkipStoreListing(t *testing.T) {
+	var checked = time.Unix(0, 0)
+	var due = checked.Add(pb.MaxRefreshInterval)
+	var refresh = RefreshState{lastCheck: []time.Time{{}, checked}}
+	require.False(t, refresh.shouldSkipStoreListing(0, checked))
+	require.True(t, refresh.shouldSkipStoreListing(1, checked.Add(5*time.Minute)))
+	require.True(t, refresh.shouldSkipStoreListing(1, due.Add(-time.Nanosecond)))
+	require.False(t, refresh.shouldSkipStoreListing(1, due))
 }
 
 func TestInspectCases(t *testing.T) {

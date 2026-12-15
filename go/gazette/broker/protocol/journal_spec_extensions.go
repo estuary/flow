@@ -136,9 +136,9 @@ func (m *JournalSpec_Fragment) Validate() error {
 			return NewValidationError("GZIP_OFFLOAD_DECOMPRESSION is incompatible with file:// stores (%s)", store)
 		}
 	}
-	if m.RefreshInterval < minRefreshInterval || m.RefreshInterval > maxRefreshInterval {
+	if m.RefreshInterval < minRefreshInterval || m.RefreshInterval > MaxRefreshInterval {
 		return NewValidationError("invalid RefreshInterval (%s; expected %s <= interval <= %s)",
-			m.RefreshInterval, minRefreshInterval, maxRefreshInterval)
+			m.RefreshInterval, minRefreshInterval, MaxRefreshInterval)
 	}
 
 	if m.FlushInterval != 0 && m.FlushInterval < minFlushInterval {
@@ -469,9 +469,12 @@ func validateJournalLabelConstraints(ls LabelSet) error {
 }
 
 const (
-	minJournalNameLen, maxJournalNameLen   = 4, 512
-	maxJournalReplication                  = 5
-	minRefreshInterval, maxRefreshInterval = time.Second, time.Hour * 24
-	minFlushInterval                       = time.Minute
-	minFragmentLen, maxFragmentLen         = 1 << 10, 1 << 34 // 1024 => 17,179,869,184
+	minJournalNameLen, maxJournalNameLen = 4, 512
+	maxJournalReplication                = 5
+	minRefreshInterval                   = time.Second
+	minFlushInterval                     = time.Minute
+	minFragmentLen, maxFragmentLen       = 1 << 10, 1 << 34 // 1024 => 17,179,869,184
+
+	// MaxRefreshInterval is the longest fragment refresh interval a journal spec can request.
+	MaxRefreshInterval = 24 * time.Hour
 )

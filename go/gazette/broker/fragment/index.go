@@ -219,15 +219,44 @@ func (fi *Index) Inspect(ctx context.Context, callback func(CoverSet) error) err
 	return callback(fi.set)
 }
 
+// RefreshState tracks store listings for one replica.
+type RefreshState struct {
+	spec      *pb.JournalSpec
+	lastCheck []time.Time
+}
+
+// Store positions are stable only while the spec is unchanged.
+func (r *RefreshState) reset(spec *pb.JournalSpec) {
+	r.spec = spec
+	r.lastCheck = make([]time.Time, len(spec.Fragment.Stores))
+}
+
+// We recheck empty secondary stores only after pb.MaxRefreshInterval
+// has elapsed, to avoid the cost of repeated empty listings.
+// Uploads to a secondary store are exceptionally rare, and it's rarer
+// still for a stale listing to cause a reader to silently skip data.
+func (r *RefreshState) shouldSkipStoreListing(i int, now time.Time) bool {
+	return now.Sub(r.lastCheck[i]) < pb.MaxRefreshInterval
+}
+
 // WalkAllStores enumerates Fragments from each of |stores| into the returned
 // CoverSet, or returns an encountered error.
-func WalkAllStores(ctx context.Context, name pb.Journal, allStores []pb.FragmentStore) (CoverSet, error) {
+func (r *RefreshState) WalkAllStores(ctx context.Context, spec *pb.JournalSpec) (CoverSet, error) {
+	if !spec.Equal(r.spec) {
+		r.reset(spec)
+	}
+
+	var name = spec.Name
 	var set CoverSet
 
-	for _, fs := range allStores {
+	for i, fs := range spec.Fragment.Stores {
 		var store = stores.Get(fs)
 		store.Mark.Store(true)
+		if r.shouldSkipStoreListing(i, timeNow()) {
+			continue
+		}
 
+		var storeIsEmpty = true
 		var err = store.List(ctx, string(name)+"/", func(path string, modTime time.Time) error {
 			// The path returned by List is already relative to the prefix
 			if frag, err := pb.ParseFragmentFromRelativePath(name, path); err != nil {
@@ -241,6 +270,7 @@ func WalkAllStores(ctx context.Context, name pb.Journal, allStores []pb.Fragment
 			} else if frag.Journal != name {
 				return fmt.Errorf("fragment %s is not of expected journal %s", &frag, name)
 			} else {
+				storeIsEmpty = false
 				frag.ModTime = modTime.Unix()
 				frag.BackingStore = fs
 				set, _ = set.Add(Fragment{Fragment: frag})
@@ -248,7 +278,13 @@ func WalkAllStores(ctx context.Context, name pb.Journal, allStores []pb.Fragment
 			return nil
 		})
 		if err != nil {
+			r.reset(spec) // Retry the entire walk on the next refresh.
 			return CoverSet{}, err
+		}
+		if i > 0 && storeIsEmpty {
+			r.lastCheck[i] = timeNow()
+		} else {
+			r.lastCheck[i] = time.Time{} // List again next refresh.
 		}
 	}
 	return set, nil
