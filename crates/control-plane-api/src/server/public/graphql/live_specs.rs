@@ -1,6 +1,7 @@
 use crate::server::public::graphql::live_spec_refs::{
     LiveSpecRef, PaginatedLiveSpecsRefs, live_spec_refs, paginate_live_specs_refs,
 };
+use anyhow::Context as _;
 use async_graphql::{ComplexObject, Context, SimpleObject, dataloader};
 use chrono::{DateTime, Utc};
 use models::{CatalogType, Id};
@@ -170,6 +171,144 @@ impl LiveSpec {
             .load_one(InferredSchemaKey(self.catalog_name.clone()))
             .await?;
         Ok(inferred)
+    }
+
+    /// Network ports which this task's connector listens on, and to which its
+    /// data plane proxies connections. Empty if the connector declares none,
+    /// or if this spec is not a task.
+    async fn network_ports(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<NetworkPort>> {
+        let loader = ctx.data::<dataloader::DataLoader<super::PgDataLoader>>()?;
+        let Some(built) = loader
+            .load_one(BuiltNetworkPortsKey(self.catalog_name.clone()))
+            .await?
+        else {
+            return Ok(Vec::new());
+        };
+
+        // The caller may read this task, and so may know where it runs.
+        // This doesn't require a capability to the data plane itself.
+        let env = ctx.data::<crate::Envelope>()?;
+        let snapshot = env.snapshot();
+        let data_plane = snapshot
+            .data_plane_by_id(self.data_plane_id)
+            .ok_or_else(|| {
+                async_graphql::Error::new(format!(
+                    "data plane {} of {} was not found",
+                    self.data_plane_id, self.catalog_name
+                ))
+            })?;
+
+        Ok(network_ports(&built, &data_plane.reactor_address)?)
+    }
+}
+
+/// A network port of a task's connector.
+#[derive(Debug, Clone, PartialEq, SimpleObject)]
+pub struct NetworkPort {
+    /// Number of the port on which the connector listens.
+    pub number: u16,
+    /// Whether the port accepts connections without authorization.
+    /// A private port accepts only HTTP requests bearing a data-plane token
+    /// which authorizes the caller to the task.
+    pub public: bool,
+    /// ALPN protocol which the connector declares for the port, if any.
+    /// A public port with a protocol other than `http/1.1` is proxied as TCP.
+    /// Every other port is proxied as HTTP.
+    pub protocol: Option<String>,
+    /// Host of the port, and `:port` of its data plane if that isn't 443.
+    /// Connections always use TLS, so `https://<address>/` is the base URL of
+    /// an HTTP port. It's stable while the task keeps its name and data plane.
+    pub address: String,
+}
+
+/// Map a task's built network ports into their addresses under the data plane's
+/// `reactor_address`.
+///
+/// Data-plane reactors serve each task port as a subdomain of `reactor_address`.
+/// See `parseSNI` of `go/network/sni.go`.
+fn network_ports(
+    built: &BuiltNetworkPorts,
+    reactor_address: &str,
+) -> anyhow::Result<Vec<NetworkPort>> {
+    if built.ports.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hostname = labels::expect_one(&built.labels, labels::HOSTNAME)
+        .context("task has network ports, but its shards have no hostname")?;
+
+    let url = url::Url::parse(reactor_address)
+        .with_context(|| format!("parsing reactor address {reactor_address}"))?;
+    let host = url
+        .host_str()
+        .with_context(|| format!("reactor address {reactor_address} has no host"))?;
+    // `url` elides the default port of its scheme.
+    let suffix = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    };
+
+    built
+        .ports
+        .iter()
+        .map(|port| {
+            Ok(NetworkPort {
+                number: u16::try_from(port.number).context("network port is out of range")?,
+                public: port.public,
+                protocol: Some(port.protocol.clone()).filter(|p| !p.is_empty()),
+                address: format!("{hostname}-{}.{suffix}", port.number),
+            })
+        })
+        .collect()
+}
+
+/// The parts of a task's built spec which determine its network ports.
+#[derive(Debug, Clone, Default)]
+pub struct BuiltNetworkPorts {
+    ports: Vec<proto_flow::flow::NetworkPort>,
+    labels: proto_gazette::broker::LabelSet,
+}
+
+/// Typed key for loading the built network ports of a task by its name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BuiltNetworkPortsKey(pub String);
+
+impl dataloader::Loader<BuiltNetworkPortsKey> for super::PgDataLoader {
+    type Value = BuiltNetworkPorts;
+    type Error = async_graphql::Error;
+
+    async fn load(
+        &self,
+        keys: &[BuiltNetworkPortsKey],
+    ) -> Result<HashMap<BuiltNetworkPortsKey, Self::Value>, Self::Error> {
+        let names = keys.iter().map(|k| k.0.as_str()).collect::<Vec<_>>();
+
+        // A derivation's task is nested within its built collection.
+        let rows = sqlx::query!(
+            r#"
+            select
+                ls.catalog_name as "catalog_name!: String",
+                task.spec->'networkPorts' as "ports!: sqlx::types::Json<Vec<proto_flow::flow::NetworkPort>>",
+                task.spec->'shardTemplate'->'labels' as "labels: sqlx::types::Json<proto_gazette::broker::LabelSet>"
+            from live_specs ls,
+            lateral (select coalesce(ls.built_spec->'derivation', ls.built_spec) as spec) task
+            where ls.catalog_name = any($1::text[])
+            and task.spec->'networkPorts' is not null
+            "#,
+            &names as &[&str],
+        )
+        .fetch_all(&self.0)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let built = BuiltNetworkPorts {
+                    ports: row.ports.0,
+                    labels: row.labels.map(|l| l.0).unwrap_or_default(),
+                };
+                (BuiltNetworkPortsKey(row.catalog_name), built)
+            })
+            .collect())
     }
 }
 
@@ -477,6 +616,202 @@ mod tests {
                     "catalogName": "aliceCo/in/capture-foo",
                     "liveSpec": {
                       "inferredSchema": null
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        "#);
+    }
+
+    #[test]
+    fn test_network_port_addresses() {
+        let port = |number, protocol: &str, public| proto_flow::flow::NetworkPort {
+            number,
+            protocol: protocol.to_string(),
+            public,
+        };
+        let built = super::BuiltNetworkPorts {
+            ports: vec![port(8080, "", false), port(9000, "h2", true)],
+            labels: labels::build_set([(labels::HOSTNAME, "abc123")]),
+        };
+        let addresses = |built: &super::BuiltNetworkPorts, reactor_address: &str| {
+            super::network_ports(built, reactor_address)
+                .map(|ports| ports.into_iter().map(|p| p.address).collect::<Vec<_>>())
+                .map_err(|err| format!("{err:#}"))
+        };
+
+        insta::assert_debug_snapshot!(
+            [
+                addresses(&built, "https://reactor.dp.example"),
+                addresses(&built, "https://reactor.dp.example:443/"),
+                addresses(&built, "https://flow.localhost:10299"),
+                addresses(&built, "reactor.dp.example"),
+                addresses(
+                    &super::BuiltNetworkPorts {
+                        labels: Default::default(),
+                        ..built.clone()
+                    },
+                    "https://reactor.dp.example",
+                ),
+                // The reactor address is immaterial to a task without ports.
+                addresses(&Default::default(), "reactor.dp.example"),
+            ],
+            @r#"
+            [
+                Ok(
+                    [
+                        "abc123-8080.reactor.dp.example",
+                        "abc123-9000.reactor.dp.example",
+                    ],
+                ),
+                Ok(
+                    [
+                        "abc123-8080.reactor.dp.example",
+                        "abc123-9000.reactor.dp.example",
+                    ],
+                ),
+                Ok(
+                    [
+                        "abc123-8080.flow.localhost:10299",
+                        "abc123-9000.flow.localhost:10299",
+                    ],
+                ),
+                Err(
+                    "parsing reactor address reactor.dp.example: relative URL without a base",
+                ),
+                Err(
+                    "task has network ports, but its shards have no hostname: expected one label for estuary.dev/hostname (got [])",
+                ),
+                Ok(
+                    [],
+                ),
+            ]
+            "#
+        );
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn test_graphql_live_spec_network_ports(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        // Update a capture to have ports, and a collection to be a derivation
+        // which has one. The materialization has none.
+        sqlx::raw_sql(
+            r#"
+            update data_planes set reactor_address = 'https://reactor.dp.one'
+                where data_plane_fqdn = 'dp.one';
+            update live_specs set built_spec = '{
+                "networkPorts": [
+                    {"number": 8080},
+                    {"number": 9000, "protocol": "h2", "public": true}
+                ],
+                "shardTemplate": {"labels": {"labels": [
+                    {"name": "estuary.dev/expose-port", "value": "8080"},
+                    {"name": "estuary.dev/expose-port", "value": "9000"},
+                    {"name": "estuary.dev/hostname", "value": "abc123"}
+                ]}}
+            }' where catalog_name = 'aliceCo/in/capture-foo';
+            update live_specs set built_spec = '{
+                "derivation": {
+                    "networkPorts": [{"number": 8001}],
+                    "shardTemplate": {"labels": {"labels": [
+                        {"name": "estuary.dev/hostname", "value": "def456"}
+                    ]}}
+                }
+            }' where catalog_name = 'aliceCo/data/foo';
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let server =
+            test_server::TestServer::start(pool.clone(), test_server::snapshot(pool, true).await)
+                .await;
+
+        // CatalogRead of `aliceCo/` suffices, though the token is masked to a
+        // prefix which excludes the data plane.
+        let token = server.make_restricted_access_token(
+            uuid::Uuid::from_bytes([0x11; 16]),
+            None,
+            Some(vec!["CatalogRead".to_string()]),
+            Some(vec!["aliceCo/".to_string()]),
+        );
+
+        let response: serde_json::Value = server
+            .graphql(
+                &serde_json::json!({
+                    "query": r#"
+                    query {
+                        liveSpecs(by: { prefix: "aliceCo/" }) {
+                            edges {
+                                node {
+                                    catalogName
+                                    liveSpec {
+                                        networkPorts { number public protocol address }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                "#
+                }),
+                Some(&token),
+            )
+            .await;
+
+        insta::assert_json_snapshot!(response, @r#"
+        {
+          "data": {
+            "liveSpecs": {
+              "edges": [
+                {
+                  "node": {
+                    "catalogName": "aliceCo/data/foo",
+                    "liveSpec": {
+                      "networkPorts": [
+                        {
+                          "address": "def456-8001.reactor.dp.one",
+                          "number": 8001,
+                          "protocol": null,
+                          "public": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "node": {
+                    "catalogName": "aliceCo/in/capture-foo",
+                    "liveSpec": {
+                      "networkPorts": [
+                        {
+                          "address": "abc123-8080.reactor.dp.one",
+                          "number": 8080,
+                          "protocol": null,
+                          "public": false
+                        },
+                        {
+                          "address": "abc123-9000.reactor.dp.one",
+                          "number": 9000,
+                          "protocol": "h2",
+                          "public": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "node": {
+                    "catalogName": "aliceCo/out/materialize-bar",
+                    "liveSpec": {
+                      "networkPorts": []
                     }
                   }
                 }

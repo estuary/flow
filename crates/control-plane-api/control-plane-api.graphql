@@ -1836,6 +1836,12 @@ type LiveSpec {
 	not a collection, or if no schema has been inferred for it.
 	"""
 	inferredSchema: InferredSchema
+	"""
+	Network ports which this task's connector listens on, and to which its
+	data plane proxies connections. Empty if the connector declares none,
+	or if this spec is not a task.
+	"""
+	networkPorts: [NetworkPort!]!
 }
 
 """
@@ -2428,6 +2434,34 @@ Format: %Y-%m-%d
 scalar NaiveDate
 
 scalar Name
+
+"""
+A network port of a task's connector.
+"""
+type NetworkPort {
+	"""
+	Number of the port on which the connector listens.
+	"""
+	number: Int!
+	"""
+	Whether the port accepts connections without authorization.
+	A private port accepts only HTTP requests bearing a data-plane token
+	which authorizes the caller to the task.
+	"""
+	public: Boolean!
+	"""
+	ALPN protocol which the connector declares for the port, if any.
+	A public port with a protocol other than `http/1.1` is proxied as TCP.
+	Every other port is proxied as HTTP.
+	"""
+	protocol: String
+	"""
+	Host of the port, and `:port` of its data plane if that isn't 443.
+	Connections always use TLS, so `https://<address>/` is the base URL of
+	an HTTP port. It's stable while the task keeps its name and data plane.
+	"""
+	address: String!
+}
 
 """
 Information about pagination in a connection
