@@ -1337,14 +1337,8 @@ mod execution {
     "#);
     }
 
-    /// The public-plane refusal of each Python connector is lifted for a VMM
-    /// launch alone: an ordinary start is refused before anything is pulled,
-    /// and so is a VMM start without declared egress, while a VMM start
-    /// declaring egress goes on to its launch, which fails here at the
-    /// fixture's state directory. A VMM start declaring egress CIDRs is
-    /// refused before its launch, by the plane the service was built with.
     #[tokio::test]
-    async fn public_python_runs_only_in_a_vmm() {
+    async fn public_planes_refuse_python_with_or_without_a_vmm() {
         let key: [u8; 32] = rand::random();
         let service = connector::Service::new(
             connector::Plane::Public,
@@ -1398,18 +1392,18 @@ mod execution {
         }
 
         insta::assert_snapshot!(rows.join("\n"), @r#"
-    ordinary: capture Spec: Status(Unknown): Python captures may only run in private data-planes, or within a VMM (`vmm: true`)
-    vmm, egress omitted: capture Spec: Status(InvalidArgument): the task requests VMM execution but declares no egress; a VMM task must declare `egress`, and `egress: {}` permits no external destination (refused)
-    vmm, egress {}: capture Spec: Status(FailedPrecondition): $LAUNCH_FAILURE (refused)
-    vmm, egress cidrs: capture Spec: Status(InvalidArgument): the task declares egress.cidrs, which only private data planes accept (refused)
-    ordinary: derive Spec: Status(Unknown): Python derivations may only run in private data-planes, or within a VMM (`vmm: true`)
-    vmm, egress omitted: derive Spec: Status(InvalidArgument): the task requests VMM execution but declares no egress; a VMM task must declare `egress`, and `egress: {}` permits no external destination (refused)
-    vmm, egress {}: derive Spec: Status(FailedPrecondition): $LAUNCH_FAILURE (refused)
-    vmm, egress cidrs: derive Spec: Status(InvalidArgument): the task declares egress.cidrs, which only private data planes accept (refused)
-    ordinary: materialize Spec: Status(Unknown): Python materializations may only run in private data-planes, or within a VMM (`vmm: true`)
-    vmm, egress omitted: materialize Spec: Status(InvalidArgument): the task requests VMM execution but declares no egress; a VMM task must declare `egress`, and `egress: {}` permits no external destination (refused)
-    vmm, egress {}: materialize Spec: Status(FailedPrecondition): $LAUNCH_FAILURE (refused)
-    vmm, egress cidrs: materialize Spec: Status(InvalidArgument): the task declares egress.cidrs, which only private data planes accept (refused)
+    ordinary: capture Spec: Status(Unknown): Python captures may only run in private data-planes
+    vmm, egress omitted: capture Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress {}: capture Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress cidrs: capture Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    ordinary: derive Spec: Status(Unknown): Python derivations may only run in private data-planes
+    vmm, egress omitted: derive Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress {}: derive Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress cidrs: derive Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    ordinary: materialize Spec: Status(Unknown): Python materializations may only run in private data-planes
+    vmm, egress omitted: materialize Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress {}: materialize Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
+    vmm, egress cidrs: materialize Spec: Status(FailedPrecondition): public data planes do not support VMM execution (refused)
     "#);
     }
 

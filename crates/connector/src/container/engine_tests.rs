@@ -230,7 +230,7 @@ fn engine_environment_child() {
         };
         assert_eq!(
             format!("{error:#}"),
-            "Python derivations may only run in private data-planes, or within a VMM (`vmm: true`)"
+            "Python derivations may only run in private data-planes"
         );
         assert!(!mounts.exists(), "a refused start made a mount");
         let calls = std::fs::read_to_string(dir.join("calls")).unwrap();

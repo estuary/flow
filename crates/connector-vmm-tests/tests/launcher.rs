@@ -1179,18 +1179,18 @@ fn assert_logged(probed: &Probed, message: &str) {
     );
 }
 
-/// A public data plane holds a task to the hosts it declares, and no others:
+/// A private data plane holds a task to the hosts it declares, and no others:
 /// an exact name and not its subdomains, every name beneath a wildcard's base
 /// and not the base, and nothing which resolves to an excluded address,
 /// whatever the task declares.
 #[test]
-fn task_egress_on_a_public_plane() {
+fn task_egress_on_a_private_plane() {
     let launch = setup();
     let (run, ..) = &launch;
     let d = destinations(run);
     let probed = probe_egress(
         &launch,
-        connector::Plane::Public,
+        connector::Plane::Private,
         &[
             "api.acmeco.example",
             "*.svc.acmeco.example",

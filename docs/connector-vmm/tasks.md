@@ -86,8 +86,9 @@ Python image requested as another type of task are refused: "connector image
 
 ## Data plane capability and task selection
 
-Whether a data plane can run VMMs is its operator's configuration. Whether a
-task wants one is the task's. The two are independent:
+Public data planes refuse all VMM requests and all Python tasks.
+On private and local planes, the operator enables VMM execution and
+each task chooses whether to use it.
 
 | Data plane | Task requests VMM | Result |
 |---|---|---|
@@ -103,12 +104,6 @@ Publication validates through the target data plane, so publishing a VMM task
 to a plane without capability fails. A disabled task's connector is not
 called at publication, so it publishes, and is refused when it is next
 validated or started.
-
-Public data planes refuse ordinary Python tasks of every type ("Python
-derivations may only run in private data-planes, or within a VMM
-(`vmm: true`)"). An eligible task requesting a VMM is the exception, on a public
-plane whose operator has enabled VMM execution. Private planes run Python
-tasks either way, as each task requests.
 
 ## Declaring egress
 
@@ -219,9 +214,7 @@ the connector.
 - Broad ranges, including `10.0.0.0/8` and `0.0.0.0/0`, are accepted. The
   same exclusions apply to them as to an exact `/32`.
 - Only private data planes accept a range, as do the local data planes of
-  development stacks. A public data plane refuses any nonempty `cidrs` when the connector starts,
-  including at publication: "the task declares egress.cidrs, which only
-  private data planes accept". Publication checks the syntax of each range
+  development stacks. Publication checks the syntax of each range
   and reports an invalid one at its index, as "declares an invalid egress
   CIDR".
 
@@ -271,8 +264,7 @@ flowctl changes only the requests it makes of its own connectors. The catalog
 it reads, the files it writes and the specifications it uploads keep `vmm` and
 `egress` as written, including `egress: {}` and `cidrs`. The data plane then
 runs each connector as described above. It never falls back to an ordinary
-container, and a public plane still refuses ordinary Python tasks and
-`cidrs`.
+container.
 
 Checks of the catalog itself still apply locally. `vmm` requires the V2
 runtime, `egress` requires `vmm: true`, and each host and CIDR must be valid.

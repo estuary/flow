@@ -624,7 +624,7 @@ mod test {
         let vmm = vmm(&[]);
         let crate::vmm::Execution::Vmm { egress, .. } = crate::vmm::vmm_for(
             Some(&vmm),
-            crate::Plane::Public,
+            crate::Plane::Private,
             ops::TaskType::Derivation,
             Some(IMAGE),
             &execution,
@@ -637,6 +637,7 @@ mod test {
         let plan = super::plan(
             &vmm,
             &Launch {
+                plane: crate::Plane::Private,
                 egress: &egress,
                 ..launch(&inspection)
             },
