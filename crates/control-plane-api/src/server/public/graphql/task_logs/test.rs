@@ -11,7 +11,7 @@ const JOURNAL: &str =
 const READ: &str = r#"
 subscription ReadTaskLogs($input: TaskLogsInput!) {
   taskLogs(input: $input) {
-    phase coverage cursor followCursor stoppedBy skippedRecords examinedBytes
+    cursor followCursor stoppedBy skippedRecords
     rows { position ts level message fields matchPath matchExcerpt truncated }
   }
 }"#;
@@ -156,8 +156,8 @@ async fn stream_authorization(pool: sqlx::PgPool) {
         "{ taskLogMode(task: \"acmeCo/c\") }",
         "mutation { foo }",
         "subscription { ping }",
-        "subscription A { taskLogs { phase } } subscription B { taskLogs { cursor } }",
-        "subscription { taskLogs { phase } taskLogs { cursor } }",
+        "subscription A { taskLogs { stoppedBy } } subscription B { taskLogs { cursor } }",
+        "subscription { taskLogs { stoppedBy } taskLogs { cursor } }",
         "subscription { taskLogs { rows { one:fields } } }",
         "subscription { taskLogs { rows { fields fields } } }",
         "subscription { taskLogs { rows { ...F } } } fragment F on TaskLogRecord { fields }",
@@ -235,6 +235,7 @@ async fn http_history_follow_and_revocation(pool: sqlx::PgPool) {
     let records = r#"{"ts":"2026-12-01T00:00:00Z","level":"error","fields":{"details":["caf\u00e9"],"id":9007199254740993}}
 {"ts":"2026-12-01T00:00:00Z","level":"info","message":"no"}
 {"ts":"2026-12-01T00:00:00Z","level":"warn","message":"café"}
+{"message":"missing timestamp and level"}
 "#;
     let head = plane.append(JOURNAL, 0, records).await.unwrap();
     let mut data = crate::snapshot::try_fetch(&pool, &mut Default::default())
@@ -282,10 +283,14 @@ async fn http_history_follow_and_revocation(pool: sqlx::PgPool) {
     let page = read(post(&server, &token, input.clone())).await;
     assert_eq!(page.len(), 3, "{page:?}");
     let batch = |i: usize| &page[i]["data"]["taskLogs"];
-    assert_eq!(batch(0)["phase"], "OPEN");
+    assert_eq!(batch(0)["rows"], json!([]));
+    assert!(batch(0)["cursor"].is_string() && batch(0)["stoppedBy"].is_null());
     let live = batch(0)["followCursor"].clone();
+    assert!(live.is_string());
     assert_eq!(batch(1)["rows"][0]["level"], "WARN");
+    assert!(batch(1)["cursor"].is_string() && batch(1)["followCursor"].is_null());
     assert_eq!(batch(2)["stoppedBy"], "LIMIT");
+    assert_eq!(batch(2)["skippedRecords"], "1");
     input["cursor"] = batch(2)["cursor"].clone();
     let next = read(post(&server, &token, input.clone())).await;
     let row = &next[1]["data"]["taskLogs"]["rows"][0];
@@ -293,10 +298,11 @@ async fn http_history_follow_and_revocation(pool: sqlx::PgPool) {
     assert_eq!(row["matchPath"], "/fields/details/0");
     assert_eq!(row["fields"]["details"][0], "café");
     assert_eq!(row["fields"]["id"], 9_007_199_254_740_993_u64);
-    assert_eq!(
-        next.last().unwrap()["data"]["taskLogs"]["coverage"],
-        "COMPLETE"
-    );
+    assert!(next[0]["data"]["taskLogs"]["followCursor"].is_null());
+    let end = &next.last().unwrap()["data"]["taskLogs"];
+    assert_eq!(end["stoppedBy"], "EXHAUSTED");
+    assert_eq!(end["skippedRecords"], "1");
+    assert!(end["cursor"].is_null());
 
     let mut changed = input.clone();
     changed["filter"]["text"] = json!("different");
@@ -318,10 +324,7 @@ async fn http_history_follow_and_revocation(pool: sqlx::PgPool) {
     plane.append(JOURNAL, head, append).await.unwrap();
     let connect = || events(post(&server, &token, follow.clone()));
     let mut active = connect();
-    assert_eq!(
-        active.next().await.unwrap()["data"]["taskLogs"]["phase"],
-        "OPEN"
-    );
+    assert!(active.next().await.unwrap()["data"]["taskLogs"]["cursor"].is_string());
     let result = active.next().await.unwrap();
     assert_eq!(
         result["data"]["taskLogs"]["rows"][0]["position"],
@@ -332,7 +335,7 @@ async fn http_history_follow_and_revocation(pool: sqlx::PgPool) {
     let active = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let mut stream = connect();
-            if stream.next().await.unwrap()["data"]["taskLogs"]["phase"] == "OPEN" {
+            if stream.next().await.unwrap()["data"]["taskLogs"]["cursor"].is_string() {
                 break stream;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

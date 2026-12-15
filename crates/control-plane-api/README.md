@@ -100,11 +100,14 @@ The transport accepts direct field selections without aliases or fragments.
 Each `next` event is a GraphQL response. A `complete` event ends the response.
 Never record request bodies, returned rows, search terms, or cursors in logs.
 
-`OPEN` fixes the retained floor and head. Apply each `RESULTS` or `PROGRESS`
-batch before adopting its cursor. Continue a bounded history scan using its
-`STOP` cursor even after zero matches. Only `COMPLETE` establishes that every
-retained record was checked. Follow from the original `followCursor` and renew
-using each live checkpoint. Retry `UNAVAILABLE` from the last applied cursor.
+The first batch pins the retained floor and head. Apply each batch before
+saving its `cursor`, including empty batches that advance past nonmatches.
+The last batch sets `stoppedBy`. After `complete`, resume from its cursor if
+present. Only `EXHAUSTED` with zero `skippedRecords` confirms a full scan of
+retained history. Start Follow from the first open-ended history batch's
+`followCursor` and renew from the latest live checkpoint.
+
+Retry `UNAVAILABLE` from the last applied cursor.
 A replica behind the checkpoint or a temporary lookup failure can cause
 this response. A cursor expires after an hour and grants no access.
 Cursors bind the principal, task, placement, filter and direction.

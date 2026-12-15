@@ -13,14 +13,11 @@ fn valid_document(doc: &types::ExecutableDocument) -> bool {
     let Some((_, op)) = operations.next() else {
         return false;
     };
+    let root = &op.node.selection_set.node;
     if operations.next().is_some()
         || op.node.ty != types::OperationType::Subscription
         || !doc.fragments.is_empty()
-    {
-        return false;
-    }
-    let root = &op.node.selection_set.node;
-    if root.items.len() != 1
+        || root.items.len() != 1
         || !matches!(&root.items[0].node, types::Selection::Field(f) if f.node.name.node == "taskLogs")
     {
         return false;
@@ -56,29 +53,13 @@ fn next_event(mut response: async_graphql::Response) -> sse::Event {
             authorization::format_denial(error);
             continue;
         }
-        let failure = match error.source::<crate::ApiError>() {
-            Some(crate::ApiError::Status(s))
-                if matches!(
-                    s.code(),
-                    tonic::Code::Internal
-                        | tonic::Code::NotFound
-                        | tonic::Code::Unavailable
-                        | tonic::Code::DeadlineExceeded
-                ) =>
-            {
-                Failure::Unavailable
-            }
-            _ => error
-                .source::<Failure>()
-                .copied()
-                .unwrap_or(Failure::InvalidInput),
-        };
-        let (code, message) = failure.details();
-        *error = async_graphql::ServerError::new(message, None);
-        error
-            .extensions
-            .get_or_insert_with(Default::default)
-            .set("code", code);
+        let failure = error
+            .source::<Failure>()
+            .copied()
+            .unwrap_or(Failure::InvalidInput);
+        let public = async_graphql::Error::from(failure);
+        *error = async_graphql::ServerError::new(public.message, None);
+        error.extensions = public.extensions;
     }
     sse::Event::default()
         .event("next")
@@ -99,11 +80,8 @@ pub(crate) async fn graphql_stream(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| {
             v.split(',').any(|part| {
-                part.split(';')
-                    .next()
-                    .unwrap()
-                    .trim()
-                    .eq_ignore_ascii_case("text/event-stream")
+                let media = part.split_once(';').map_or(part, |(media, _)| media);
+                media.trim().eq_ignore_ascii_case("text/event-stream")
             })
         })
     {

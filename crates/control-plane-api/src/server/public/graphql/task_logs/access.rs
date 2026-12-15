@@ -37,13 +37,12 @@ pub(super) struct Permit {
 impl Permit {
     pub fn acquire(
         app: &Arc<crate::App>,
-        subject: &models::authz::Subject,
-        task: &models::Name,
+        grant: &Grant<'_>,
         read: TaskLogRead,
     ) -> Result<Self, Failure> {
-        let key = (subject.user_id, task.clone(), read);
+        let key = (grant.subject.user_id, grant.task.clone(), read);
         let mut active = app.task_log_reads.active.lock().unwrap();
-        let owner = models::tenant_from(task);
+        let owner = models::tenant_from(&grant.task);
         if active.len() >= 8
             || active.contains(&key)
             || active
@@ -74,6 +73,7 @@ impl Drop for Permit {
 }
 
 pub(super) struct Grant<'a> {
+    subject: &'a models::authz::Subject,
     pub task: models::Name,
     pub plane: &'a crate::snapshot::DataPlane,
     pub journal: String,
@@ -90,9 +90,10 @@ pub(super) async fn authorize<'a>(
     if !task.contains('/') || validator::Validate::validate(&task).is_err() {
         return Err(Failure::InvalidInput.into());
     }
+    let subject = env.subject().map_err(|_| Failure::Forbidden)?;
     let policy = evaluate_authorization(
         env.snapshot(),
-        env.subject().map_err(|_| Failure::Forbidden)?,
+        subject,
         env.claims()?.email.as_deref(),
         &task,
         models::authz::CapabilityBundle::Viewer,
@@ -110,6 +111,17 @@ pub(super) async fn authorize<'a>(
                 },
             ));
         }
+        Err(crate::ApiError::Status(status))
+            if matches!(
+                status.code(),
+                tonic::Code::Internal
+                    | tonic::Code::Unavailable
+                    | tonic::Code::DeadlineExceeded
+                    | tonic::Code::NotFound
+            ) =>
+        {
+            return Err(Failure::Unavailable.into());
+        }
         Err(error) => return Err(error.into()),
     };
     let expires = (expiry.timestamp() as u64)
@@ -119,6 +131,7 @@ pub(super) async fn authorize<'a>(
         return Err(Failure::Forbidden.into());
     }
     Ok(Grant {
+        subject,
         task,
         plane,
         claims,
@@ -129,10 +142,10 @@ pub(super) async fn authorize<'a>(
 }
 
 impl Grant<'_> {
-    pub fn client(self) -> Result<gazette::journal::Client, Failure> {
+    pub fn client(&self) -> Result<gazette::journal::Client, Failure> {
         static FRAGMENTS: std::sync::LazyLock<reqwest::Client> =
             std::sync::LazyLock::new(gazette::journal::Client::new_fragment_client);
-        let mut claims = self.claims;
+        let mut claims = self.claims.clone();
         claims.iat = tokens::now().timestamp() as u64;
         claims.exp = self.expires;
         claims.sel.include = Some(labels::build_set([("name", self.journal.as_str())]));
@@ -150,61 +163,48 @@ impl Grant<'_> {
             gazette::Router::new("local"),
         ))
     }
-}
 
-/// The task owner controls whether the API may process journal content. A
-/// missing policy or an out-of-date task placement can only allow direct reads.
-pub(super) async fn eligible(
-    app: &crate::App,
-    task: &models::Name,
-    plane: models::Id,
-    shard: &str,
-) -> Result<Option<models::Id>, Failure> {
-    if !app.filtered_task_logs {
-        return Ok(None);
-    }
-    let owner = models::tenant_from(task);
-    // Snapshot::new appends a slash to make this a prefix.
-    let Some(shard) = shard.strip_suffix('/') else {
-        return Ok(None);
-    };
-    let query = sqlx::query_scalar!(
-        r#"SELECT l.id AS "id!: models::Id"
+    /// The task owner controls whether the API may process journal content. A
+    /// missing policy or an out-of-date task placement can only allow direct reads.
+    pub(super) async fn eligible(
+        &self,
+        app: &crate::App,
+        shard: &str,
+    ) -> Result<Option<models::Id>, Failure> {
+        if !app.filtered_task_logs {
+            return Ok(None);
+        }
+        let owner = models::tenant_from(&self.task);
+        // Snapshot::new appends a slash to make this a prefix.
+        let Some(shard) = shard.strip_suffix('/') else {
+            return Ok(None);
+        };
+        let query = sqlx::query_scalar!(
+            r#"SELECT l.id AS "id!: models::Id"
              FROM live_specs l JOIN tenants t ON t.tenant = $1::text
             WHERE l.catalog_name = $2::text AND l.data_plane_id = $3::flowid
               AND l.shard_template_id = $4 AND NOT t.sensitive"#,
-        owner,
-        task.as_str(),
-        plane as models::Id,
-        shard,
-    );
-    match tokio::time::timeout(Duration::from_secs(2), query.fetch_optional(&app.pg_pool)).await {
-        Ok(Ok(id)) => Ok(id),
-        _ => {
-            tracing::warn!("task log policy unavailable");
-            Err(Failure::Unavailable)
+            owner,
+            self.task.as_str(),
+            self.plane.control_id as models::Id,
+            shard,
+        );
+        match tokio::time::timeout(Duration::from_secs(2), query.fetch_optional(&app.pg_pool)).await
+        {
+            Ok(Ok(id)) => Ok(id),
+            _ => {
+                tracing::warn!("task log policy unavailable");
+                Err(Failure::Unavailable)
+            }
         }
     }
-}
 
-pub(super) struct Access {
-    pub app: Arc<crate::App>,
-    pub subject: models::authz::Subject,
-    pub task: models::Name,
-    pub spec: models::Id,
-    pub plane: models::Id,
-    pub shard: String,
-    pub journal: String,
-    pub expires: u64,
-}
-
-impl Access {
-    pub async fn check(&self) -> Result<(), Failure> {
-        let refresh = self.app.snapshot.token();
+    pub async fn check(&self, app: &crate::App, spec: models::Id) -> Result<(), Failure> {
+        let refresh = app.snapshot.token();
         let snapshot = refresh.result().map_err(|_| Failure::Unavailable)?;
         let Ok((cordon, (plane, _, journal, _, _, shard))) = evaluate_authorization(
             snapshot,
-            &self.subject,
+            self.subject,
             None,
             &self.task,
             models::authz::CapabilityBundle::Viewer,
@@ -213,9 +213,9 @@ impl Access {
         };
         if refresh.is_expired()
             || snapshot.is_user_disabled(self.subject.user_id, tokens::now())
-            || plane.control_id != self.plane
+            || plane.control_id != self.plane.control_id
             || journal != self.journal
-            || eligible(&self.app, &self.task, self.plane, &shard).await? != Some(self.spec)
+            || self.eligible(app, &shard).await? != Some(spec)
             || cordon.is_some_and(|deadline| deadline <= tokens::now())
             || tokens::now().timestamp() as u64 >= self.expires
         {

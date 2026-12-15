@@ -3627,53 +3627,26 @@ type SubscriptionRoot {
 }
 
 type TaskLogBatch {
-	phase: TaskLogPhase!
 	"""
-	Descending journal position, including when following.
+	Descending journal position within each batch.
 	"""
 	rows: [TaskLogRecord!]!
-	coverage: TaskLogCoverage!
 	"""
-	Advance only after applying the entire batch, even if it has no matches.
+	Resume after this batch, even when it has no matches.
 	"""
 	cursor: String
 	"""
-	Start following at the original history head. Only on open-ended history OPEN.
+	Follow from the initial history head. Present only on the first open-ended read.
 	"""
 	followCursor: String
+	"""
+	Only set on the last batch. EXHAUSTED with no skips covers all retained history.
+	"""
 	stoppedBy: TaskLogStop
-	"""
-	Contiguous journal bytes covered in this request.
-	"""
-	examinedBytes: UInt64!
-	"""
-	Includes rereads and decoded fragment prefixes.
-	"""
-	workBytes: UInt64!
 	"""
 	Unreadable or oversized records across all pages of this scan.
 	"""
 	skippedRecords: UInt64!
-	"""
-	Some bytes before the retained floor are unavailable.
-	"""
-	prefixUnavailable: Boolean!
-}
-
-enum TaskLogCoverage {
-	"""
-	Older retained records may still match.
-	"""
-	PARTIAL
-	"""
-	All records in the retained snapshot were checked.
-	"""
-	COMPLETE
-	"""
-	A gap, stalled read or unreadable record prevents a definitive result.
-	"""
-	INCOMPLETE
-	LIVE
 }
 
 input TaskLogFilter {
@@ -3706,13 +3679,6 @@ enum TaskLogLevel {
 enum TaskLogMode {
 	DIRECT
 	FILTERED
-}
-
-enum TaskLogPhase {
-	OPEN
-	PROGRESS
-	RESULTS
-	STOP
 }
 
 enum TaskLogRead {

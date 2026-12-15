@@ -4,6 +4,7 @@ use super::{JsonObject, UInt64};
 use futures::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time;
 use types::{TaskLogBatch, TaskLogMode, TaskLogRead, TaskLogsInput};
 
 mod access;
@@ -22,21 +23,17 @@ pub(super) enum Failure {
     Busy,
 }
 
-impl Failure {
-    pub fn details(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Forbidden => ("FORBIDDEN", "Task log access denied"),
-            Self::InvalidInput => ("INVALID_INPUT", "Invalid task log request"),
-            Self::InvalidCursor => ("INVALID_CURSOR", "The log checkpoint is invalid or expired"),
-            Self::Unavailable => ("UNAVAILABLE", "Task logs are temporarily unavailable"),
-            Self::Busy => ("RATE_LIMITED", "Too many concurrent log reads"),
-        }
-    }
-}
-
 impl From<Failure> for async_graphql::Error {
     fn from(failure: Failure) -> Self {
-        let (code, message) = failure.details();
+        let (code, message) = match failure {
+            Failure::Forbidden => ("FORBIDDEN", "Task log access denied"),
+            Failure::InvalidInput => ("INVALID_INPUT", "Invalid task log request"),
+            Failure::InvalidCursor => {
+                ("INVALID_CURSOR", "The log checkpoint is invalid or expired")
+            }
+            Failure::Unavailable => ("UNAVAILABLE", "Task logs are temporarily unavailable"),
+            Failure::Busy => ("RATE_LIMITED", "Too many concurrent log reads"),
+        };
         let mut error = Self::new(message);
         error.source = Some(Arc::new(failure));
         error
@@ -60,16 +57,10 @@ impl TaskLogsQuery {
     ) -> async_graphql::Result<TaskLogMode> {
         let app = ctx.data::<Arc<crate::App>>()?;
         let grant = access::authorize(ctx.data()?, task).await?;
-        Ok(
-            if access::eligible(app, &grant.task, grant.plane.control_id, &grant.shard)
-                .await
-                .is_ok_and(|spec| spec.is_some())
-            {
-                TaskLogMode::Filtered
-            } else {
-                TaskLogMode::Direct
-            },
-        )
+        match grant.eligible(app, &grant.shard).await {
+            Ok(Some(_)) => Ok(TaskLogMode::Filtered),
+            _ => Ok(TaskLogMode::Direct),
+        }
     }
 }
 
@@ -108,19 +99,10 @@ impl SubscriptionRoot {
         if !(1..=500).contains(&input.limit) {
             return Err(Failure::InvalidInput.into());
         }
-        let spec = access::eligible(app, &grant.task, grant.plane.control_id, &grant.shard)
+        let spec = grant
+            .eligible(app, &grant.shard)
             .await?
             .ok_or(Failure::Forbidden)?;
-        let access = access::Access {
-            app: app.clone(),
-            subject: env.subject()?.clone(),
-            task: grant.task.clone(),
-            spec,
-            plane: grant.plane.control_id,
-            journal: grant.journal.clone(),
-            shard: grant.shard.clone(),
-            expires: grant.expires,
-        };
         let cursors = cursor::Cursors::new(
             &grant,
             spec,
@@ -133,78 +115,70 @@ impl SubscriptionRoot {
             .as_deref()
             .map(|c| cursors.decode(read, c))
             .transpose()?;
-        let permit = access::Permit::acquire(app, &access.subject, &access.task, read)?;
-        let duration = Duration::from_secs(if read == TaskLogRead::History { 10 } else { 30 });
-        let deadline = tokio::time::Instant::now() + duration;
-        let valid_for = (tokens::DateTime::from_timestamp_secs(access.expires as i64)
-            .ok_or(Failure::Forbidden)?
-            - tokens::now())
-        .to_std()
-        .map_err(|_| Failure::Forbidden)?;
-        let expires = tokio::time::Instant::now() + valid_for;
-        let first_check = tokio::time::Instant::now() + Duration::from_secs(5);
+        let permit = access::Permit::acquire(app, &grant, read)?;
+        let now = time::Instant::now();
+        let deadline =
+            now + Duration::from_secs(if read == TaskLogRead::History { 10 } else { 30 });
+        let expiry = tokens::DateTime::from_timestamp_secs(grant.expires as i64)
+            .ok_or(Failure::Forbidden)?;
+        let expires = now
+            + (expiry - tokens::now())
+                .to_std()
+                .map_err(|_| Failure::Forbidden)?;
         let client = grant.client()?;
-        let current = tokio::time::timeout_at(
+        let current = match time::timeout_at(
             deadline.min(expires),
-            task_logs::open(&client, &access.journal),
+            task_logs::open(&client, &grant.journal),
         )
         .await
-        .map_err(|_| {
-            tracing::warn!("task log journal open timed out");
-            Failure::Unavailable
-        })?
-        .map_err(|_| {
-            tracing::warn!("task log journal open failed");
-            Failure::Unavailable
-        })?;
+        {
+            Ok(Ok(cursor)) => cursor,
+            _ => {
+                tracing::warn!("task log journal open failed");
+                return Err(Failure::Unavailable.into());
+            }
+        };
         let start = match resume {
             Some(saved) => resume_at(saved, read, current.head)?,
             None => current,
         };
-        let live = read == TaskLogRead::Follow;
-        let follow_cursor = (!live && filter.until.is_none() && resume.is_none())
-            .then(|| cursors.encode(TaskLogRead::Follow, current));
-        let limit = input.limit as usize;
-        Ok(async_stream::stream! {
+        let mut initial = TaskLogBatch::new(&cursors, read, start, vec![], None);
+        if read == TaskLogRead::History && resume.is_none() && filter.until.is_none() {
+            initial.follow_cursor = Some(cursors.encode(TaskLogRead::Follow, current));
+        }
+        Ok(async_stream::try_stream! {
             let _permit = permit;
-            let mut next_check = first_check;
-            yield Ok(TaskLogBatch::open(read, &cursors, start, follow_cursor));
+            yield initial;
             let limits = task_logs::Limits {
-                rows: limit,
-                duration: deadline.saturating_duration_since(tokio::time::Instant::now()),
+                rows: input.limit as usize,
+                duration: deadline.saturating_duration_since(time::Instant::now()),
                 ..Default::default()
             };
             let mut batches = std::pin::pin!(task_logs::scan(
-                client, access.journal.clone(), read.into(), start, filter, limits,
+                client, grant.journal.clone(), read.into(), start, filter, limits,
             ));
+            // Check quiet streams and recheck before resuming after HTTP backpressure.
+            let mut check_at = now + Duration::from_secs(5);
             loop {
-                // Re-evaluate even while blocked at the head of a quiet journal.
-                // Check on resumption too, after HTTP backpressure.
-                if tokio::time::Instant::now() >= expires {
-                    yield Err(Failure::Forbidden.into());
-                    break;
+                if time::Instant::now() >= expires {
+                    Err(Failure::Forbidden)?;
                 }
-                if tokio::time::Instant::now() >= next_check {
-                    if let Err(error) = access.check().await {
-                        yield Err(error.into());
-                        break;
-                    }
-                    next_check = tokio::time::Instant::now() + Duration::from_secs(5);
+                if time::Instant::now() >= check_at {
+                    grant.check(app, spec).await?;
+                    check_at = time::Instant::now() + Duration::from_secs(5);
                 }
-                let next = tokio::select! {
+                let item = tokio::select! {
                     biased;
-                    _ = tokio::time::sleep_until(next_check.min(expires)) => continue,
+                    _ = time::sleep_until(check_at.min(expires)) => continue,
                     item = batches.next() => item,
                 };
-                let Some(next) = next else { break };
-                let Ok(batch) = next else {
+                let Some(batch) = item else { break };
+                let batch = batch.map_err(|_| {
                     tracing::warn!("task log journal scan failed");
-                    yield Err(Failure::Unavailable.into());
-                    break;
-                };
-                let terminal = batch.stop.is_some();
-                yield Ok(TaskLogBatch::from_scan(read, &cursors, batch));
-                if terminal { break; }
+                    Failure::Unavailable
+                })?;
+                yield TaskLogBatch::new(&cursors, read, batch.cursor, batch.rows, batch.stop);
+                if batch.stop.is_some() { break; }
             }
         })
     }
