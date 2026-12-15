@@ -173,10 +173,13 @@ EOF
             --arg registry "http://127.0.0.1:${DEKAF_REGISTRY_PORT}" \
             '{dekafAddress: $kafka, dekafRegistryAddress: $registry}')
     fi
+    # Connector ports are served as subdomains of the reactor address. The local
+    # TLS certificate covers one label under flow.localhost, so reactors advertise
+    # flow.localhost itself: a parent of CONSUMER_HOST, as it is in production.
     jq -n \
         --arg name "${DATA_PLANE}" \
         --arg broker "https://broker-${DATA_PLANE}.flow.localhost:${PORT_BLOCK}" \
-        --arg reactor "https://reactor-${DATA_PLANE}.flow.localhost:$((PORT_BLOCK + 99))" \
+        --arg reactor "https://flow.localhost:$((PORT_BLOCK + 99))" \
         --argjson keys "${ENCRYPTED_HMAC_KEYS}" \
         --argjson dekaf "${DEKAF_ADDRESSES}" \
         '{name: $name, category: {manual: ({

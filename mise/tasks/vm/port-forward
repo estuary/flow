@@ -109,7 +109,7 @@ echo "  Identity forwards (real ports, for flowctl --profile ${STACK}):"
 echo "    API ${API}, DB ${DB}, agent ${AGENT}, config-enc ${CONFIG_ENC}"
 echo "    brokers ${PB}-$((PB + 3)), reactors $((PB + 98))/$((PB + 99)), sidecar-admin $((PB + 61)), dekaf $((PB + 50))/$((PB + 51))/$((PB + 52))"
 echo "    cockpit 9090"
-echo "    (broker-${CLUSTER}.flow.localhost:$((PB + 0)) / reactor-${CLUSTER}.flow.localhost:$((PB + 99)))"
+echo "    (broker-${CLUSTER}.flow.localhost:$((PB + 0)) / flow.localhost:$((PB + 99)))"
 
 SSH_ARGS=(-N)
 for spec in "${FORWARDS[@]}"; do
