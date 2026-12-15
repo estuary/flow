@@ -1,6 +1,6 @@
 ---
 source: crates/control-plane-api/src/server/public/graphql/mod.rs
-expression: "serde_json::json!({\n    \"/api/graphql\": spec[\"paths\"][\"/api/graphql\"], \"/api/graphql/schema\":\n    spec[\"paths\"][\"/api/graphql/schema\"], \"GraphQLRequest\":\n    spec[\"components\"][\"schemas\"][\"GraphQLRequest\"],\n})"
+expression: "serde_json::json!({\n    \"/api/graphql\": spec[\"paths\"][\"/api/graphql\"], \"/api/graphql/stream\":\n    spec[\"paths\"][\"/api/graphql/stream\"], \"/api/graphql/schema\":\n    spec[\"paths\"][\"/api/graphql/schema\"], \"GraphQLRequest\":\n    spec[\"components\"][\"schemas\"][\"GraphQLRequest\"],\n})"
 ---
 {
   "/api/graphql": {
@@ -48,6 +48,31 @@ expression: "serde_json::json!({\n    \"/api/graphql\": spec[\"paths\"][\"/api/g
         {}
       ],
       "summary": "Get the GraphQL schema"
+    }
+  },
+  "/api/graphql/stream": {
+    "post": {
+      "description": "POST a taskLogs subscription with Accept: text/event-stream.",
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/GraphQLRequest"
+            }
+          }
+        },
+        "description": "A GraphQL operation to execute.",
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "text/event-stream": {}
+          },
+          "description": "Each next event carries a GraphQL response. A complete event closes the stream."
+        }
+      },
+      "summary": "Stream a GraphQL subscription"
     }
   },
   "GraphQLRequest": {

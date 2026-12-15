@@ -25,24 +25,28 @@ impl async_graphql::extensions::Extension for AuthorizationErrors {
     ) -> async_graphql::Response {
         let mut response = next.run(ctx, operation_name).await;
         for error in &mut response.errors {
-            let Some(denial) = error.source::<AuthorizationDenied>() else {
-                continue;
-            };
-            let bundles: Vec<models::authz::CapabilityBundle> =
-                models::authz::bundles_containing(denial.capability_bits).collect();
-            let names: Vec<&str> = bundles.iter().map(<&str>::from).collect();
-            error
-                .message
-                .push_str(&format!(". Retry with one of: {}", names.join(", ")));
-            let extensions = error.extensions.get_or_insert_with(Default::default);
-            extensions.set("code", "FORBIDDEN");
-            extensions.set(
-                "requiredBundleOptions",
-                async_graphql::InputType::to_value(&bundles),
-            );
+            format_denial(error);
         }
         response
     }
+}
+
+pub(super) fn format_denial(error: &mut async_graphql::ServerError) {
+    let Some(denial) = error.source::<AuthorizationDenied>() else {
+        return;
+    };
+    let bundles: Vec<models::authz::CapabilityBundle> =
+        models::authz::bundles_containing(denial.capability_bits).collect();
+    let names: Vec<&str> = bundles.iter().map(<&str>::from).collect();
+    error
+        .message
+        .push_str(&format!(". Retry with one of: {}", names.join(", ")));
+    let extensions = error.extensions.get_or_insert_with(Default::default);
+    extensions.set("code", "FORBIDDEN");
+    extensions.set(
+        "requiredBundleOptions",
+        async_graphql::InputType::to_value(&bundles),
+    );
 }
 
 /// Verifies that the caller holds the `required` capability bits to every one

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id AS \"id!: models::Id\"\n             FROM live_specs l JOIN tenants t ON t.tenant = $1::text\n            WHERE l.catalog_name = $2::text AND l.data_plane_id = $3::flowid\n              AND l.shard_template_id = $4 AND NOT t.sensitive",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: models::Id",
+        "type_info": "Macaddr8",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "flowid",
+            "kind": {
+              "Domain": "Macaddr8"
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6def5cf06349d39b91cc8d349aa7b367e9b97ed64147aec25f3faf502dfe8088"
+}

@@ -1,7 +1,7 @@
 //! GraphQL API
 //!
 //! The `QueryRoot`
-use async_graphql::{EmptySubscription, Schema, types::connection};
+use async_graphql::{Schema, types::connection};
 use axum::response::IntoResponse;
 use chrono::{DateTime, Utc};
 
@@ -52,6 +52,9 @@ mod secrets;
 mod service_accounts;
 pub mod status;
 mod storage_mappings;
+mod stream;
+pub(crate) mod task_logs;
+pub(crate) use stream::graphql_stream;
 pub(crate) mod tenant;
 
 pub(crate) use scalars::{Sensitive, UInt64};
@@ -82,7 +85,7 @@ fn may_access(
 pub type JsonObject = async_graphql::Json<Box<serde_json::value::RawValue>>;
 
 // This type represents the complete graphql schema.
-pub type GraphQLSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
+pub type GraphQLSchema = Schema<QueryRoot, MutationRoot, task_logs::SubscriptionRoot>;
 
 pub struct PgDataLoader(pub sqlx::PgPool);
 
@@ -112,6 +115,7 @@ pub struct QueryRoot(
     catalog_stats::CatalogStatsQuery,
     discovers::DiscoversQuery,
     publications::PublicationsQuery,
+    task_logs::TaskLogsQuery,
 );
 
 // Represents the portion of the GraphQL schema that deals with mutations.
@@ -138,7 +142,7 @@ pub fn create_schema(alert_config_defaults: models::AlertConfig) -> GraphQLSchem
     Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),
-        EmptySubscription,
+        task_logs::SubscriptionRoot,
     )
     .data(alert_config_defaults)
     .extension(authorization::AuthorizationErrors)
@@ -184,8 +188,15 @@ pub(crate) async fn graphql_handler(
     axum::extract::State(app): axum::extract::State<std::sync::Arc<crate::App>>,
     axum::Extension(schema): axum::Extension<GraphQLSchema>,
     env: crate::Envelope,
-    axum::extract::Json(GraphQLRequest(req)): axum::extract::Json<GraphQLRequest>,
+    axum::extract::Json(GraphQLRequest(mut req)): axum::extract::Json<GraphQLRequest>,
 ) -> axum::response::Response {
+    if req.parsed_query().is_ok_and(|doc| {
+        doc.operations
+            .iter()
+            .any(|(_, op)| op.node.ty == async_graphql::parser::types::OperationType::Subscription)
+    }) {
+        return axum::http::StatusCode::BAD_REQUEST.into_response();
+    }
     let pg_pool = env.pg_pool.clone();
 
     let mut request =
@@ -224,18 +235,17 @@ pub(crate) async fn graphql_handler(
 
     let response = schema.execute(request).await;
 
-    // Check for AuthZRetry errors - return 307 redirect for the first one found.
-    for error in &response.errors {
-        if let Some(source) = &error.source {
-            if let Some(crate::ApiError::AuthZRetry(retry)) =
-                source.downcast_ref::<crate::ApiError>()
-            {
-                return retry.to_response();
-            }
-        }
-    }
+    authorization_retry(&response).unwrap_or_else(|| axum::Json(response).into_response())
+}
 
-    axum::Json(response).into_response()
+fn authorization_retry(response: &async_graphql::Response) -> Option<axum::response::Response> {
+    response
+        .errors
+        .iter()
+        .find_map(|error| match error.source::<crate::ApiError>() {
+            Some(crate::ApiError::AuthZRetry(retry)) => Some(retry.to_response()),
+            _ => None,
+        })
 }
 
 /// Returns an HTML page for the GraphiQL interface, which allows users to
@@ -429,6 +439,7 @@ async fn graphql_routes_are_documented(pool: sqlx::PgPool) {
 
     insta::assert_json_snapshot!(serde_json::json!({
         "/api/graphql": spec["paths"]["/api/graphql"],
+        "/api/graphql/stream": spec["paths"]["/api/graphql/stream"],
         "/api/graphql/schema": spec["paths"]["/api/graphql/schema"],
         "GraphQLRequest": spec["components"]["schemas"]["GraphQLRequest"],
     }));

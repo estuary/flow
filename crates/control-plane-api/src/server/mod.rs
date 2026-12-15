@@ -41,6 +41,8 @@ pub struct App {
     pub id_generator: std::sync::Mutex<models::IdGenerator>,
     pub billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
     pub catalog_stats: Option<Arc<catalog_stats::Client>>,
+    pub filtered_task_logs: bool,
+    pub(crate) task_log_reads: public::graphql::task_logs::Reads,
     pub control_plane_jwt_decode_keys: Vec<tokens::jwt::DecodingKey>,
     pub control_plane_jwt_encode_key: tokens::jwt::EncodingKey,
     pub pg_pool: sqlx::PgPool,
@@ -68,6 +70,8 @@ impl App {
             id_generator: std::sync::Mutex::new(id_generator),
             billing_provider,
             catalog_stats,
+            filtered_task_logs: false,
+            task_log_reads: public::graphql::task_logs::Reads::new(jwt_secret),
             control_plane_jwt_decode_keys: vec![tokens::jwt::DecodingKey::from_secret(jwt_secret)],
             control_plane_jwt_encode_key: tokens::jwt::EncodingKey::from_secret(jwt_secret),
             pg_pool,
@@ -155,6 +159,7 @@ pub fn build_router(
         .context("failed to parse allowed origins")?;
 
     let allow_headers = [
+        "Accept",
         "Cache-Control",
         "Content-Language",
         "Content-Length",
