@@ -438,6 +438,7 @@ pub fn shard_template(
     shard: &models::ShardTemplate,
     shard_id_prefix: &str,
     disable_wait_for_ack: bool,
+    hostname: &str,
     ports: &[flow::NetworkPort],
 ) -> consumer::ShardSpec {
     let models::ShardTemplate {
@@ -485,6 +486,9 @@ pub fn shard_template(
 
     let mut labels = labels::build_set([
         (labels::BUILD, build_id.to_string().as_str()),
+        // Present even if the task has no ports, so that the next build of the
+        // task can carry it forward.
+        (labels::HOSTNAME, hostname),
         (
             labels::LOG_LEVEL,
             log_level.as_ref().map(String::as_str).unwrap_or("info"),
@@ -494,10 +498,6 @@ pub fn shard_template(
         (labels::TASK_TYPE, &task_type.to_string()),
     ]);
 
-    // Only add a hostname if the task actually exposes any ports.
-    if !ports.is_empty() {
-        labels = labels::add_value(labels, labels::HOSTNAME, &shard_hostname_label(task_name));
-    }
     for flow::NetworkPort {
         number,
         protocol,
@@ -553,17 +553,6 @@ pub fn shard_template(
         ring_buffer_size,
         sources: Vec::new(),
     }
-}
-
-/// This function supplies a domain name label that identifies _all_ shards for a given task.
-/// To do this, we just hash the task name and convert it to a hexidecimal string.
-/// It's a bit janky, but the only idea I've liked better is pet-names, which we
-/// don't have yet. This also has the property of being pretty short (16 chars),
-/// which is nice because it leaves a little more headroom for other labels in the
-/// the full hostname.
-fn shard_hostname_label(task_name: &str) -> String {
-    let hash = fxhash::hash64(task_name);
-    format!("{:x}", hash)
 }
 
 pub fn journal_selector(

@@ -34,6 +34,10 @@ expression: changes
               "value": "true"
             },
             {
+              "name": "estuary.dev/hostname",
+              "value": "e69f283e52a6f5c36fc8f3cb"
+            },
+            {
               "name": "estuary.dev/key-begin",
               "value": "00000000"
             },
@@ -176,6 +180,10 @@ expression: changes
             {
               "name": "estuary.dev/flag/enable-runtime-v2",
               "value": "true"
+            },
+            {
+              "name": "estuary.dev/hostname",
+              "value": "e69f283e52a6f5c36fc8f3cb"
             },
             {
               "name": "estuary.dev/key-begin",

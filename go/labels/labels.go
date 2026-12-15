@@ -79,7 +79,8 @@ const (
 	// back-pressure. If unset, the data-plane default is used.
 	ShuffleDiskLimit = "estuary.dev/shuffle-disk-limit"
 	// Hostname of the shard's task under the connector networking feature.
-	// Present only on shards of tasks that use the connector networking feature.
+	// It's assigned by the control plane when the task is first built,
+	// whether or not the task exposes any ports.
 	Hostname = "estuary.dev/hostname"
 
 	// ExposePort is the label key that is used to identify ports to be exposed by the container.

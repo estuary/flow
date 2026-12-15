@@ -18,7 +18,6 @@ proto-gazette = { path = "../proto-gazette" }
 tables = { path = "../tables" }
 
 bytes = { workspace = true }
-fxhash = { workspace = true }
 itertools = { workspace = true }
 lazy_static = { workspace = true }
 pbjson-types = { workspace = true }

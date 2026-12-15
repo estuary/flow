@@ -101,7 +101,8 @@ async fn build_catalog(
     let source = url::Url::parse("file:///flow.json").unwrap();
 
     // Generate a random initialization vector for the validation.
-    // Currently, this is used to derive unique but deterministic redact salts.
+    // It's used to derive the redact salts and shard hostnames of tasks
+    // which don't already have them.
     let mut init_vector: [u8; 16] = Default::default();
     rand::rng().fill_bytes(&mut init_vector);
 

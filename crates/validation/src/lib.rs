@@ -1,5 +1,6 @@
 use itertools::Itertools;
 use json::Scope;
+use sha2::Digest;
 use tables::EitherOrBoth as EOB;
 
 mod capture;
@@ -193,6 +194,7 @@ pub async fn validate(
         &dependencies,
         noop_materializations,
         &live.storage_mappings,
+        init_vector,
         trial_stores,
         &mut materialize_errors,
     );
@@ -470,6 +472,38 @@ fn created_at_date(prior: Option<&str>, control_id: models::Id, pub_id: models::
         _ if !control_id.is_zero() => control_id.timestamp().date_naive().to_string(),
         _ => pub_id.timestamp().date_naive().to_string(),
     }
+}
+
+// The hostname label which is stamped into the shard template of a built task
+// spec, and which addresses the task's network ports. Once stamped it's
+// immutable: later builds carry it forward from the `prior` template, even if
+// the task is disabled or reset, so that its addresses never change.
+//
+// A new label is 96 bits drawn from a hash of the build's random `init_vector`
+// and the task's `shard_id_prefix`. The label is public, while redaction salts
+// derived from the same `init_vector` are not. A cryptographic hash ensures that
+// the label reveals nothing about them.
+//
+// As 24 hex characters, the label leaves room for the shard range and port that
+// may be joined with it in a DNS label, which has at most 63 characters.
+fn shard_hostname(
+    prior: Option<&proto_gazette::consumer::ShardSpec>,
+    init_vector: &[u8],
+    shard_id_prefix: &str,
+) -> String {
+    if let Some(labels) = prior.and_then(|template| template.labels.as_ref())
+        && let Some(label) = labels::values(labels, labels::HOSTNAME).first()
+    {
+        return label.value.clone();
+    }
+
+    let digest = sha2::Sha256::new()
+        .chain_update(b"shard-hostname")
+        .chain_update(init_vector)
+        .chain_update(shard_id_prefix)
+        .finalize();
+
+    digest[..12].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 // Load the resource path encoded in /_meta/path, or return an empty Vec
@@ -911,6 +945,38 @@ mod test {
             vec![],
         );
         storage_mappings
+    }
+
+    #[test]
+    fn test_shard_hostname() {
+        let prefix = "capture/acmeCo/task/0000000000000001";
+        let template = |labels| proto_gazette::consumer::ShardSpec {
+            labels: Some(labels),
+            ..Default::default()
+        };
+        let live = template(labels::build_set([(labels::HOSTNAME, "live")]));
+        let unlabeled = template(labels::build_set([(labels::TASK_NAME, "acmeCo/task")]));
+
+        insta::assert_debug_snapshot!(
+            [
+                (None, "init-vector-one", prefix),
+                (Some(&unlabeled), "init-vector-one", prefix),
+                // The hostname isn't a function of the task alone.
+                (None, "init-vector-two", prefix),
+                (None, "init-vector-one", "capture/acmeCo/other/0000000000000001"),
+                (Some(&live), "init-vector-one", prefix),
+            ]
+            .map(|(prior, iv, prefix)| super::shard_hostname(prior, iv.as_bytes(), prefix)),
+            @r#"
+        [
+            "77cd0da5072997f6e9139b22",
+            "77cd0da5072997f6e9139b22",
+            "6eedc6e52a70465c8a11b392",
+            "5279a9498a663cfe239d154a",
+            "live",
+        ]
+        "#
+        );
     }
 }
 

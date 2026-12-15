@@ -435,6 +435,11 @@ expression: outcome.built_captures
                                     prefix: false,
                                 },
                                 Label {
+                                    name: "estuary.dev/hostname",
+                                    value: "16980b12cbed87c4cb33e8f6",
+                                    prefix: false,
+                                },
+                                Label {
                                     name: "estuary.dev/log-level",
                                     value: "info",
                                     prefix: false,

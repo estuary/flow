@@ -431,6 +431,11 @@ Outcome {
                                                 prefix: false,
                                             },
                                             Label {
+                                                name: "estuary.dev/hostname",
+                                                value: "451b753fcfe28b56c786966f",
+                                                prefix: false,
+                                            },
+                                            Label {
                                                 name: "estuary.dev/log-level",
                                                 value: "info",
                                                 prefix: false,

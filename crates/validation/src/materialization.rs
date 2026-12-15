@@ -30,6 +30,7 @@ pub async fn walk_all_materializations(
     dependencies: &tables::Dependencies<'_>,
     noop_materializations: bool,
     storage_mappings: &tables::StorageMappings,
+    init_vector: &[u8],
     trial_stores: &BTreeSet<String>,
     errors: &mut tables::Errors,
 ) -> tables::BuiltMaterializations {
@@ -58,6 +59,7 @@ pub async fn walk_all_materializations(
                 dependencies,
                 noop_materializations,
                 storage_mappings,
+                init_vector,
                 trial_stores,
                 &mut local_errors,
             )
@@ -120,6 +122,7 @@ async fn walk_materialization(
     dependencies: &tables::Dependencies<'_>,
     noop_materializations: bool,
     storage_mappings: &tables::StorageMappings,
+    init_vector: &[u8],
     trial_stores: &BTreeSet<String>,
     errors: &mut tables::Errors,
 ) -> Option<tables::BuiltMaterialization> {
@@ -773,6 +776,11 @@ async fn walk_materialization(
             recovery_stores,
         )
     });
+    let hostname = super::shard_hostname(
+        live_spec.and_then(|l| l.shard_template.as_ref()),
+        init_vector,
+        &shard_id_prefix,
+    );
     let shard_template = assemble::shard_template(
         build_id,
         materialization,
@@ -780,6 +788,7 @@ async fn walk_materialization(
         &shards,
         &shard_id_prefix,
         false, // Don't disable wait_for_ack.
+        &hostname,
         &network_ports,
     );
     let triggers_json: bytes::Bytes = match &triggers {

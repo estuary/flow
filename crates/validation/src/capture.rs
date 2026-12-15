@@ -549,6 +549,11 @@ async fn walk_capture(
             recovery_stores,
         )
     });
+    let hostname = super::shard_hostname(
+        live_spec.and_then(|l| l.shard_template.as_ref()),
+        init_vector,
+        &shard_id_prefix,
+    );
     let shard_template = assemble::shard_template(
         build_id,
         &capture,
@@ -556,6 +561,7 @@ async fn walk_capture(
         &shards,
         &shard_id_prefix,
         false, // Don't disable wait_for_ack.
+        &hostname,
         &network_ports,
     );
     let mut spec = flow::CaptureSpec {
