@@ -13,6 +13,7 @@ use std::{
 mod alerts;
 mod discover;
 mod materialize_fixture;
+mod merge_shards;
 mod oauth;
 pub(crate) mod preview_next;
 mod spec;
