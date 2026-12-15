@@ -69,7 +69,7 @@ pub async fn authorize_user_task(
     }))
 }
 
-fn evaluate_authorization<'s>(
+pub(super) fn evaluate_authorization<'s>(
     snapshot: &'s crate::Snapshot,
     subject: &models::authz::Subject,
     user_email: Option<&str>,

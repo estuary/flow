@@ -85,6 +85,32 @@ Today and future UTC dates are projected. `Invoice.subtotal` gives the
 recorded charges, including when the projection is null because the tenant
 had no usage 7 to 14 days ago.
 
+## Task logs
+
+`server/public/graphql/task_logs` exposes `taskLogMode` and the `taskLogs`
+subscription. Both use `authorize_user_task` with the Viewer's JournalRead
+capability. The Agent switch and a matching live spec in a non-sensitive
+owning tenant are required for filtered reads. A missing or unavailable
+policy selects DIRECT for an authorized caller. The stream rechecks
+eligibility and the current authorization snapshot at five-second intervals.
+
+POST one subscription to `/api/graphql/stream` with a bearer token, a JSON
+GraphQL request, and `Accept: text/event-stream`. Use variables for the input.
+The transport accepts direct field selections without aliases or fragments.
+Each `next` event is a GraphQL response. A `complete` event ends the response.
+Never record request bodies, returned rows, search terms, or cursors in logs.
+
+`OPEN` fixes the retained floor and head. Apply each `RESULTS` or `PROGRESS`
+batch before adopting its cursor. Continue a bounded history scan using its
+`STOP` cursor even after zero matches. Only `COMPLETE` establishes that every
+retained record was checked. Follow from the original `followCursor` and renew
+using each live checkpoint. Retry `UNAVAILABLE` from the last applied cursor.
+A replica behind the checkpoint or a temporary lookup failure can cause
+this response. A cursor expires after an hour and grants no access.
+Cursors bind the principal, task, placement, filter and direction.
+History covers the authorized journal, including earlier writes to a reused
+journal name. See [task-logs](../task-logs/README.md) for scan semantics.
+
 ## Development
 
 > **NOTE:** All commands below should be run from inside the Lima VM.
@@ -111,7 +137,7 @@ mise exec -- cargo nextest run -p control-plane-api checked_in_sdl_is_current
 ```
 
 The server also serves its own SDL, unauthenticated, at `GET /api/graphql/schema`.
-The OpenAPI spec has entries for both GraphQL routes. They describe the HTTP
+The OpenAPI spec has entries for the GraphQL routes. They describe the HTTP
 envelope only, and defer to the SDL for types.
 
 ### Updating sqlx query cache

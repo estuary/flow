@@ -2977,6 +2977,10 @@ type QueryRoot {
 	Returns the publication if the caller initiated it, and null otherwise.
 	"""
 	publication(id: Id!): Publication
+	"""
+	Select the viewer for a task the caller may read. DIRECT reads the journal in the browser.
+	"""
+	taskLogMode(task: String!): TaskLogMode!
 }
 
 """
@@ -3615,6 +3619,152 @@ input StringFilter {
 	eq: String
 }
 
+type SubscriptionRoot {
+	"""
+	Search retained history or follow new records. Use POST /api/graphql/stream.
+	"""
+	taskLogs(input: TaskLogsInput!): TaskLogBatch!
+}
+
+type TaskLogBatch {
+	phase: TaskLogPhase!
+	"""
+	Descending journal position, including when following.
+	"""
+	rows: [TaskLogRecord!]!
+	coverage: TaskLogCoverage!
+	"""
+	Advance only after applying the entire batch, even if it has no matches.
+	"""
+	cursor: String
+	"""
+	Start following at the original history head. Only on open-ended history OPEN.
+	"""
+	followCursor: String
+	stoppedBy: TaskLogStop
+	"""
+	Contiguous journal bytes covered in this request.
+	"""
+	examinedBytes: UInt64!
+	"""
+	Includes rereads and decoded fragment prefixes.
+	"""
+	workBytes: UInt64!
+	"""
+	Unreadable or oversized records across all pages of this scan.
+	"""
+	skippedRecords: UInt64!
+	"""
+	Some bytes before the retained floor are unavailable.
+	"""
+	prefixUnavailable: Boolean!
+}
+
+enum TaskLogCoverage {
+	"""
+	Older retained records may still match.
+	"""
+	PARTIAL
+	"""
+	All records in the retained snapshot were checked.
+	"""
+	COMPLETE
+	"""
+	A gap, stalled read or unreadable record prevents a definitive result.
+	"""
+	INCOMPLETE
+	LIVE
+}
+
+input TaskLogFilter {
+	"""
+	Any selected level. An empty list matches all levels.
+	"""
+	levels: [TaskLogLevel!]
+	"""
+	Inclusive event time.
+	"""
+	since: DateTime
+	"""
+	Exclusive event time. Omit to allow following new appends.
+	"""
+	until: DateTime
+	"""
+	Case-insensitive literal in the decoded message or fields (up to 256 UTF-8 bytes).
+	"""
+	text: String
+}
+
+enum TaskLogLevel {
+	ERROR
+	WARN
+	INFO
+	DEBUG
+	TRACE
+}
+
+enum TaskLogMode {
+	DIRECT
+	FILTERED
+}
+
+enum TaskLogPhase {
+	OPEN
+	PROGRESS
+	RESULTS
+	STOP
+}
+
+enum TaskLogRead {
+	HISTORY
+	FOLLOW
+}
+
+type TaskLogRecord {
+	"""
+	Byte offset within the task's journal. Distinct even on a retried append.
+	"""
+	position: UInt64!
+	ts: DateTime!
+	level: TaskLogLevel!
+	message: String!
+	fields: JSON
+	shard: JSON
+	uuid: String
+	"""
+	JSON Pointer to the first literal match, omitted above 512 characters.
+	"""
+	matchPath: String
+	matchExcerpt: String
+	"""
+	Large records can have a shortened message and omitted fields.
+	"""
+	truncated: Boolean!
+}
+
+enum TaskLogStop {
+	EXHAUSTED
+	LIMIT
+	BYTES
+	TIME
+	GAP
+	STALLED
+}
+
+input TaskLogsInput {
+	task: String!
+	read: TaskLogRead! = HISTORY
+	filter: TaskLogFilter
+	"""
+	A checkpoint issued for this task, caller, direction and filter.
+	"""
+	cursor: String
+	"""
+	Maximum matching rows per request (1 through 500).
+	"""
+	limit: Int! = 100
+}
+
 type Tenant {
 	name: String!
 	sensitive: Boolean!
@@ -3745,4 +3895,5 @@ directive @specifiedBy(url: String!) on SCALAR
 schema {
 	query: QueryRoot
 	mutation: MutationRoot
+	subscription: SubscriptionRoot
 }

@@ -93,6 +93,20 @@ pub(crate) fn api_v1_router(
             .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .api_route(
+            "/api/graphql/stream",
+            aide::axum::routing::post_with(graphql::graphql_stream, |op| {
+                op.summary("Stream a GraphQL subscription")
+                    .description("POST a taskLogs subscription with Accept: text/event-stream.")
+                    .response_with::<200, String, _>(|mut response| {
+                        let content = &mut response.inner().content;
+                        content.clear();
+                        content.insert("text/event-stream".into(), Default::default());
+                        response.description("Each next event carries a GraphQL response. A complete event closes the stream.")
+                    })
+            })
+            .layer(axum::extract::DefaultBodyLimit::max(32 * 1024)),
+        )
+        .api_route(
             "/api/graphql/schema",
             aide::axum::routing::get_with(
                 move || {

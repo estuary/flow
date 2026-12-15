@@ -77,6 +77,7 @@ pub struct TestServer {
 
 /// Dependencies of a TestServer's App which tests may replace.
 pub struct Options {
+    pub filtered_task_logs: bool,
     pub billing_provider: Option<Arc<dyn crate::billing::BillingProvider>>,
     /// A BigTable catalog stats client, for tests against the emulator.
     pub catalog_stats: Option<Arc<catalog_stats::Client>>,
@@ -86,6 +87,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            filtered_task_logs: false,
             billing_provider: Some(Arc::new(crate::billing::InMemoryBillingProvider::new())),
             catalog_stats: None,
             alert_config_defaults: models::AlertConfig::default(),
@@ -104,6 +106,7 @@ impl TestServer {
         options: Options,
     ) -> Self {
         let Options {
+            filtered_task_logs,
             billing_provider,
             catalog_stats,
             alert_config_defaults,
@@ -122,7 +125,7 @@ impl TestServer {
             Box::new(NoopBuilder),
         );
 
-        let app = Arc::new(crate::App::new(
+        let mut app = crate::App::new(
             models::IdGenerator::new(0),
             billing_provider,
             catalog_stats,
@@ -131,7 +134,9 @@ impl TestServer {
             publisher,
             snapshot,
             Some(crate::server::public::stripe_webhooks::tests::DEV_WEBHOOK_SECRET.to_string()),
-        ));
+        );
+        app.filtered_task_logs = filtered_task_logs;
+        let app = Arc::new(app);
         let encoding_key = app.control_plane_jwt_encode_key.clone();
         let decoding_keys = app.control_plane_jwt_decode_keys.clone();
 

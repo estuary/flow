@@ -47,6 +47,9 @@ struct Args {
     #[debug(skip)]
     #[clap(long = "stripe-webhook-secret", env = "STRIPE_WEBHOOK_SECRET")]
     stripe_webhook_secret: Option<String>,
+    /// Offer streaming log reads for tasks of eligible tenants.
+    #[clap(long, env = "FILTERED_TASK_LOGS")]
+    filtered_task_logs: bool,
     /// Optional control-plane OAuth service.
     #[debug(skip)]
     #[command(flatten)]
@@ -387,6 +390,7 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
         snapshot_watch.clone(),
         args.stripe_webhook_secret,
     );
+    api_app.filtered_task_logs = args.filtered_task_logs;
     if let Some(config) = args.oauth_config {
         config.validate()?;
         api_app.oauth = Some(Arc::new(config));
