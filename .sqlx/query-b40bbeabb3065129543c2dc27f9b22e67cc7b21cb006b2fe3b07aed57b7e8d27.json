@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            select\n                ls.catalog_name as \"catalog_name!: String\",\n                task.spec->'networkPorts' as \"ports!: sqlx::types::Json<Vec<proto_flow::flow::NetworkPort>>\",\n                task.spec->'shardTemplate'->'labels' as \"labels: sqlx::types::Json<proto_gazette::broker::LabelSet>\"\n            from live_specs ls,\n            lateral (select coalesce(ls.built_spec->'derivation', ls.built_spec) as spec) task\n            where ls.catalog_name = any($1::text[])\n            and task.spec->'networkPorts' is not null\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "catalog_name!: String",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "catalog_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ports!: sqlx::types::Json<Vec<proto_flow::flow::NetworkPort>>",
+        "type_info": "Json",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "labels: sqlx::types::Json<proto_gazette::broker::LabelSet>",
+        "type_info": "Json",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b40bbeabb3065129543c2dc27f9b22e67cc7b21cb006b2fe3b07aed57b7e8d27"
+}
