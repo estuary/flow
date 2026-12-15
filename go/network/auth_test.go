@@ -1,9 +1,18 @@
 package network
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/estuary/flow/go/gazette/auth"
+	pb "github.com/estuary/flow/go/gazette/broker/protocol"
+	pf "github.com/estuary/flow/go/protocols/flow"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/metadata"
 )
 
 // completeAuthRedirect is dispatched ahead of verifyAuthorization (see
@@ -79,6 +88,71 @@ func TestCompleteAuthRedirectRequiresParameters(t *testing.T) {
 			if got := len(resp.Cookies()); got != 0 {
 				t.Errorf("set %d cookie(s), want none", got)
 			}
+		})
+	}
+}
+
+func TestScrubProxyRequest(t *testing.T) {
+	var sign = func(key string, capability pb.Capability, ttl time.Duration) string {
+		var keyed, err = auth.NewKeyedAuth(key)
+		require.NoError(t, err)
+		ctx, err := keyed.Authorize(context.Background(), pb.Claims{Capability: capability}, ttl)
+		require.NoError(t, err)
+		var md, _ = metadata.FromOutgoingContext(ctx)
+		return md.Get("authorization")[0]
+	}
+	const ourKey, otherKey = "c2VjcmV0", "b3RoZXI="
+
+	var keyed, err = auth.NewKeyedAuth(ourKey)
+	require.NoError(t, err)
+
+	var (
+		proxyToken   = sign(ourKey, pf.Capability_NETWORK_PROXY, time.Hour)
+		readToken    = sign(ourKey, pb.Capability_READ, time.Hour)
+		foreignToken = sign(otherKey, pf.Capability_NETWORK_PROXY, time.Hour)
+	)
+	const authCookie = AuthCookieName + "=a-token"
+	// More cookies than net/http will parse.
+	var manyCookies = strings.Repeat("a=1; ", 5000)
+
+	for _, tc := range []struct {
+		name       string
+		public     bool
+		verifier   pb.Verifier
+		auth       []string
+		cookie     string
+		wantAuth   []string
+		wantCookie string
+	}{
+		{"private drops its credentials", false, keyed, []string{proxyToken}, "a=1; " + authCookie + "; b=2", nil, "a=1; b=2"},
+		{"private drops any authorization", false, keyed, []string{"Basic dTpw"}, "", nil, ""},
+		{"public drops our token", true, keyed, []string{proxyToken}, "", nil, ""},
+		{"public drops our token of another capability", true, keyed, []string{readToken}, "", nil, ""},
+		{"public drops our token among others", true, keyed, []string{"Bearer secret", proxyToken}, "", []string{"Bearer secret"}, ""},
+		{"public drops our token of a lowercase scheme", true, keyed, []string{"bearer" + strings.TrimPrefix(proxyToken, "Bearer")}, "", nil, ""},
+		{"public drops our token after extra spaces", true, keyed, []string{"Bearer  " + strings.TrimPrefix(proxyToken, "Bearer ")}, "", nil, ""},
+		{"public keeps another issuer's token", true, keyed, []string{foreignToken}, "", []string{foreignToken}, ""},
+		{"public keeps a webhook secret", true, keyed, []string{"Bearer secret"}, "", []string{"Bearer secret"}, ""},
+		{"public keeps basic authorization", true, keyed, []string{"Basic dTpw"}, "", []string{"Basic dTpw"}, ""},
+		{"public drops the auth cookie", true, keyed, nil, "a=1; " + authCookie + "; b=2", nil, "a=1; b=2"},
+		{"public drops a lone auth cookie", true, keyed, nil, authCookie, nil, ""},
+		{"public drops the auth cookie of an unparseable header", true, keyed, nil, manyCookies + authCookie, nil, ""},
+		{"private drops the auth cookie of an unparseable header", false, keyed, nil, manyCookies + authCookie, nil, ""},
+		{"public keeps other cookies as sent", true, keyed, nil, `a="x y";b=2`, nil, `a="x y";b=2`},
+		{"public without keys keeps authorization", true, auth.NewNoopAuth(), []string{"Bearer secret"}, authCookie, []string{"Bearer secret"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var req = httptest.NewRequest("GET", "https://task.example.com/", nil)
+			for _, value := range tc.auth {
+				req.Header.Add("Authorization", value)
+			}
+			if tc.cookie != "" {
+				req.Header.Set("Cookie", tc.cookie)
+			}
+			scrubProxyRequest(req, tc.public, tc.verifier)
+
+			require.Equal(t, tc.wantAuth, req.Header["Authorization"])
+			require.Equal(t, tc.wantCookie, req.Header.Get("Cookie"))
 		})
 	}
 }
