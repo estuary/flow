@@ -341,6 +341,43 @@ mod test {
     use serde_json::json;
 
     #[test]
+    fn test_named_schema_encodes_as_default() {
+        let fixture = json!({
+          "type": "object",
+          "properties": {
+            "id": {"type": "string"},
+            "mixed": {"oneOf": [{"type": "number"}, {"type": "string"}]},
+            "obj": {
+              "type": "object",
+              "properties": {"any": {}},
+              "required": ["any"],
+            },
+          },
+          "required": ["id", "mixed", "obj"],
+        })
+        .to_string();
+        let schema = doc::validation::build_bundle(fixture.as_bytes()).unwrap();
+        let validator = doc::Validator::new(schema).unwrap();
+        let shape = doc::Shape::infer(validator.schema(), validator.schema_index());
+
+        let root = crate::RecordName::new("com.acme.orders.Order").unwrap();
+        let named = crate::shape_to_avro_named(&root, shape.clone()).unwrap();
+        let default = crate::shape_to_avro(shape);
+
+        let instance = json!({
+            "id": "one",
+            "mixed": "raw json",
+            "obj": {"any": {"nested": [1, 2]}, "extra": true},
+            "not valid": 42,
+        });
+
+        let (mut named_buf, mut default_buf) = (Vec::new(), Vec::new());
+        crate::encode(&mut named_buf, &named, &instance).unwrap();
+        crate::encode(&mut default_buf, &default, &instance).unwrap();
+        assert_eq!(named_buf, default_buf);
+    }
+
+    #[test]
     fn test_basic_types() {
         let fixture = json!({
           "type": "object",
