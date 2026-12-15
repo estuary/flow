@@ -309,19 +309,18 @@ pub fn extract_metas(
     Ok(out)
 }
 
-/// Probe where a read of `request` will actually begin, by a non-blocking,
-/// metadata-only read of it.
+/// Probe where a read of `request` will actually begin, by a non-blocking read
+/// of it through its first content.
 ///
 /// The broker fast-forwards over any fragments that fall before
-/// `begin_mod_time` (or over holes in the offset space) and replies with a
-/// single metadata response before closing the stream — `Status OK` with a
-/// covering fragment if eligible content exists, or `OFFSET_NOT_YET_AVAILABLE`
-/// if every fragment was filtered. Either way the response carries:
+/// `begin_mod_time` (or over holes in the offset space), and the read skips
+/// fragments which retention removed from their store. The last metadata
+/// response before content carries:
 ///   * `offset`: the fast-forwarded start, at-or-after the request `offset`, and
 ///   * `write_head`: the journal's current write head.
 ///
-/// A probed `offset == write_head` means the read is caught up: all content up
-/// to the head precedes `begin_mod_time`.
+/// A probed `offset == write_head` means the read is caught up: no content
+/// remains to read up to the head.
 pub async fn probe_read(
     client: &gazette::journal::Client,
     request: &broker::ReadRequest,
@@ -331,7 +330,6 @@ pub async fn probe_read(
 
     let stream = client.clone().read(broker::ReadRequest {
         block: false,
-        metadata_only: true,
         ..request.clone()
     });
     tokio::pin!(stream);
@@ -341,12 +339,12 @@ pub async fn probe_read(
     loop {
         match stream.next().await {
             None => {
-                let Some(resp) = metadata else {
-                    panic!(
-                        "metadata-only read of {} ended without a response",
-                        request.journal
-                    )
+                let Some(mut resp) = metadata else {
+                    panic!("read of {} ended without a response", request.journal)
                 };
+                // A non-blocking read which ends without content ended at the
+                // write head, perhaps after skipping missing fragments.
+                resp.offset = resp.write_head;
                 return Ok(resp);
             }
             Some(Err(gazette::RetryError {
@@ -383,14 +381,13 @@ pub async fn probe_read(
                     ));
                 }
             }
-            Some(Ok(resp)) => {
-                assert!(
-                    metadata.is_none(),
-                    "metadata-only read of {} yielded more than one response",
-                    request.journal,
-                );
-                metadata = Some(resp);
+            // The broker serves this fragment itself, so it is too new for
+            // retention to have deleted it, or anything after it.
+            Some(Ok(resp)) if resp.content.is_empty() && resp.fragment_url.is_empty() => {
+                return Ok(resp);
             }
+            Some(Ok(resp)) if resp.content.is_empty() => metadata = Some(resp),
+            Some(Ok(_content)) => return Ok(metadata.expect("content follows metadata")),
         }
     }
 }
@@ -399,7 +396,7 @@ pub async fn probe_read(
 /// resume offset) but begins at the offset found by `probe_read` (the probed
 /// offset). Starting at the probed offset rather than a stale resume offset
 /// below the head is both correct — the skipped bytes precede `begin_mod_time`
-/// and would be filtered by the read regardless — and necessary to classify a
+/// or are missing from their store — and necessary to classify a
 /// caught-up read as tailing rather than stalled.
 pub async fn start_read(
     client: gazette::journal::Client,
