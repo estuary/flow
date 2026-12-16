@@ -249,6 +249,7 @@ mod tests {
 
         let mock = billing::InMemoryBillingProvider::new();
         mock.add_customer("billingmock/", "cus_123", Some("pm_1"));
+        mock.set_customer_balance("cus_123", -90000);
         record_customer_id(&pool, "billingmock/", "cus_123").await;
         mock.add_payment_method(
             "cus_123",
@@ -281,6 +282,7 @@ mod tests {
             }),
         );
         mock.add_customer("billingvictim/", "cus_victim", Some("pm_v"));
+        mock.set_customer_balance("cus_victim", 5000);
         record_customer_id(&pool, "billingvictim/", "cus_victim").await;
         mock.add_payment_method(
             "cus_victim",
@@ -313,6 +315,7 @@ mod tests {
                         query {
                           tenant(name: "billingmock/") {
                             billing {
+                              creditBalance
                               primaryPaymentMethod { id }
                               paymentMethods {
                                 id
@@ -409,6 +412,7 @@ mod tests {
                         query {
                           tenant(name: "billingvictim/") {
                             billing {
+                              creditBalance
                               primaryPaymentMethod { id }
                               paymentMethods { id }
                             }

@@ -1674,6 +1674,16 @@ type Invoice {
 	"""
 	projection: InvoiceProjection
 	amountDue: Int
+	"""
+	Tax on this invoice, in cents. Null if Stripe added none or hasn't
+	finalized the invoice.
+	"""
+	tax: Int
+	"""
+	Account balance applied to this invoice, in cents. Negative when credit
+	reduced `amountDue`. Null until Stripe finalizes the invoice.
+	"""
+	appliedBalance: Int
 	status: String
 	invoicePdf: String
 	hostedInvoiceUrl: String
@@ -3631,6 +3641,10 @@ type TenantBilling {
 	plan: BillingPlan!
 	paymentMethods: [PaymentMethod!]!
 	primaryPaymentMethod: PaymentMethod
+	"""
+	Credit available toward future invoices, in cents. Zero when there is none.
+	"""
+	creditBalance: Int!
 	invoices(filter: InvoiceFilter, after: String, before: String, first: Int, last: Int): InvoiceConnection!
 }
 
