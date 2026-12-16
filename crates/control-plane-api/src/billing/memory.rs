@@ -74,6 +74,14 @@ impl InMemoryBillingProvider {
             .push((customer_id.parse().unwrap(), pm));
     }
 
+    /// Set a customer's balance in cents. As in Stripe, credit is negative.
+    pub fn set_customer_balance(&self, id: &str, balance: i64) {
+        let mut state = self.state.lock().unwrap();
+        for customer in state.customers.iter_mut().filter(|c| c.id.as_str() == id) {
+            customer.balance = Some(balance);
+        }
+    }
+
     /// Mark a customer deleted, as Stripe does: it's still retrievable by ID
     /// and marked with Stripe's deleted flag.
     pub fn delete_customer(&self, id: &str) {
