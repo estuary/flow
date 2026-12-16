@@ -266,31 +266,23 @@ pub async fn apply_changes(
     }
     std::mem::drop(journal_upserts);
 
-    while !shard_upserts.is_empty() {
-        let bound = WINDOW.max(shard_upserts.len()) - WINDOW;
+    // Send shard upserts and deletes together, so that each window commits as
+    // one etcd transaction. Windows are taken from the tail, so upserts go first.
+    let mut shard_changes = shard_deletes;
+    shard_changes.append(&mut shard_upserts);
+
+    while !shard_changes.is_empty() {
+        let bound = WINDOW.max(shard_changes.len()) - WINDOW;
 
         shard_client
             .apply(consumer::ApplyRequest {
-                changes: shard_upserts.split_off(bound),
+                changes: shard_changes.split_off(bound),
                 ..Default::default()
             })
             .await
-            .context("activating ShardSpec upserts")?;
+            .context("activating ShardSpec changes")?;
     }
-    std::mem::drop(shard_upserts);
-
-    while !shard_deletes.is_empty() {
-        let bound = WINDOW.max(shard_deletes.len()) - WINDOW;
-
-        shard_client
-            .apply(consumer::ApplyRequest {
-                changes: shard_deletes.split_off(bound),
-                ..Default::default()
-            })
-            .await
-            .context("activating ShardSpec deletions")?;
-    }
-    std::mem::drop(shard_deletes);
+    std::mem::drop(shard_changes);
 
     while !journal_deletes.is_empty() {
         let bound = WINDOW.max(journal_deletes.len()) - WINDOW;
