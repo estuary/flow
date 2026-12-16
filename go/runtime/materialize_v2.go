@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -236,7 +237,7 @@ func (m *materializeAppV2) runOneSession(shard consumer.Shard, ch chan<- consume
 		_ = m.client.Send(&pr.Materialize{Join: join})
 
 		// Receive Joined and check consensus.
-		var r, ok = recvJoined(m.host.service.State, join, m.respCh, func() {
+		var r, ok = recvJoined(m.host.service.State, m.term.ctx, join, m.respCh, func() {
 			_ = m.client.Send(&pr.Materialize{Stop: &pr.Stop{}})
 		})
 		if !ok {
@@ -482,9 +483,10 @@ func primaryAssignment(state *allocator.State, id pc.ShardID) (allocator.Assignm
 }
 
 // recvJoined returns the next value of `respCh`. If shard zero stops being
-// the primary which `join` names, `join` might never be answered, so
-// recvJoined first calls `sendStop`.
-func recvJoined[R any](state *allocator.State, join *pr.Join, respCh <-chan R, sendStop func()) (R, bool) {
+// the primary which `join` names, or `term` ends (a merge may have deleted
+// a peer which never joins), `join` might never be answered, so recvJoined
+// first calls `sendStop`.
+func recvJoined[R any](state *allocator.State, term context.Context, join *pr.Join, respCh <-chan R, sendStop func()) (R, bool) {
 	var ks = state.KS
 	var shardZero = join.Shards[0]
 	for {
@@ -501,15 +503,16 @@ func recvJoined[R any](state *allocator.State, join *pr.Join, respCh <-chan R, s
 			asn.MemberSuffix != shardZero.Reactor.Suffix ||
 			createRev != shardZero.EtcdCreateRevision
 
-		if moved {
+		if moved || term.Err() != nil {
 			logrus.WithFields(logrus.Fields{
 				"shardId":                 join.Shards[join.ShardIndex].Id,
 				"joinRevision":            join.EtcdModRevision,
 				"movedRevision":           rev,
+				"shardZeroMoved":          moved,
 				"shardZero":               shardZero.Id,
 				"shardZeroReactor":        shardZero.Reactor,
 				"shardZeroCreateRevision": shardZero.EtcdCreateRevision,
-			}).Info("shard zero moved while awaiting Joined; abandoning Join")
+			}).Info("shard zero moved or term ended while awaiting Joined; abandoning Join")
 
 			sendStop()
 			var r, ok = <-respCh
@@ -518,6 +521,7 @@ func recvJoined[R any](state *allocator.State, join *pr.Join, respCh <-chan R, s
 
 		select {
 		case <-updateCh:
+		case <-term.Done():
 		case r, ok := <-respCh:
 			return r, ok
 		}
