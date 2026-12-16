@@ -88,6 +88,7 @@ pub type DraftSpecConnection = connection::Connection<
 #[async_graphql::ComplexObject]
 impl Draft {
     /// Staged specifications, in catalog-name order.
+    #[tracing::instrument(name = "Draft.specs", skip_all)]
     async fn specs(
         &self,
         ctx: &Context<'_>,
@@ -184,6 +185,7 @@ impl Draft {
     /// Staging and unstaging specifications do not clear these errors, so they
     /// may describe an earlier version of the draft. A restricted token's masks
     /// must also allow CatalogRead on each name an error is scoped to.
+    #[tracing::instrument(name = "Draft.errors", skip_all)]
     async fn errors(
         &self,
         ctx: &Context<'_>,

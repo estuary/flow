@@ -90,7 +90,15 @@ pub(crate) fn api_v1_router(
                     )
             })
             // Catalog models can exceed Axum's default 2 MiB request limit.
-            .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+            .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+            // Exported HTTP spans cover only GraphQL. The router-wide TraceLayer logs every route.
+            .route_layer(
+                tower_http::trace::TraceLayer::new_for_http()
+                    .make_span_with(super::telemetry::http_span)
+                    .on_request(())
+                    .on_response(super::telemetry::http_response)
+                    .on_failure(()),
+            ),
         )
         .api_route(
             "/api/graphql/schema",
