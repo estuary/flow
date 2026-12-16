@@ -1,14 +1,14 @@
 //! Everything the harness needs from the local stack, through other people's binaries rather
 //! than linked clients.
 //!
-//! `flowctl` for most of it: publishing, deleting, listing shards, reading a collection and
-//! splitting a task are all already single subcommands whose output is JSON, and the auth
-//! plumbing behind them — user tokens exchanged for data-plane authorizations — lives inside
-//! `flowctl` and is not exported. Re-deriving it here would be a second copy of something with
-//! no test of its own.
+//! `flowctl` for most of it: publishing, deleting, listing shards, reading a collection, and
+//! splitting and merging a task's shards are all already single subcommands whose output is
+//! JSON, and the auth plumbing behind them — user tokens exchanged for data-plane
+//! authorizations — lives inside `flowctl` and is not exported. Re-deriving it here would be a
+//! second copy of something with no test of its own.
 //!
-//! Two things are not `flowctl`. Unassigning a shard and joining a task's shards go through
-//! `gazctl`, via the scripts under `scripts/`, because neither is a `flowctl` subcommand. And
+//! Two things are not `flowctl`. Unassigning a shard goes through `gazctl`, via
+//! `scripts/shard-tools.sh`, because it is not a `flowctl` subcommand. And
 //! reading a destination back goes through the connector's own code — its `read` subcommand for
 //! the reference connector, `testctl` for a real subject — see [`ReadVia`].
 
@@ -366,17 +366,17 @@ impl Stack {
         Ok(())
     }
 
-    /// Join every pair of a task's shards, halving their number: a survivor absorbs its
+    /// Merge every pair of a task's shards, halving their number: a survivor absorbs its
     /// partner's key range and the partner is deleted.
-    pub async fn join_shards(&self, task: &str) -> anyhow::Result<()> {
-        self.shard_tool(&["join", task])
+    pub async fn merge_shards(&self, task: &str) -> anyhow::Result<()> {
+        self.run(&["raw", "merge-shards", "--task", task])
             .await
-            .with_context(|| format!("joining shards of {task}"))?;
+            .with_context(|| format!("merging shards of {task}"))?;
         Ok(())
     }
 
-    /// Run the suite's shard tooling, which drives `gazctl` rather than `flowctl`. Why these
-    /// are scripts rather than new `flowctl` subcommands is recorded in
+    /// Run the suite's shard tooling, which drives `gazctl` rather than `flowctl`. Why it is a
+    /// script rather than a new `flowctl` subcommand is recorded in
     /// `docs/materialize/consistency-testing.md`.
     async fn shard_tool(&self, args: &[&str]) -> anyhow::Result<String> {
         let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
