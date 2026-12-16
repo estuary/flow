@@ -11,8 +11,8 @@ workflows:
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
-        - 'mozilla-actions/sccache-action@v0.0.9'
-        - 'swatinem/rust-cache@v2.8.1'
+        - 'mozilla-actions/sccache-action@v0.0.11'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/dependency-scan.yaml':
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
@@ -40,8 +40,8 @@ workflows:
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
-        - 'mozilla-actions/sccache-action@v0.0.9'
-        - 'swatinem/rust-cache@v2.8.1'
+        - 'mozilla-actions/sccache-action@v0.0.11'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/flowctl-release.yaml':
         - 'actions/checkout@v2.8.0'
         - 'dtolnay/rust-toolchain@stable'
@@ -56,15 +56,15 @@ workflows:
         - 'actions/download-artifact@v4.3.0'
         - 'actions/upload-artifact@v4.6.2'
         - 'jdx/mise-action@v3.4.1'
-        - 'mozilla-actions/sccache-action@v0.0.9'
+        - 'mozilla-actions/sccache-action@v0.0.11'
         - 'softprops/action-gh-release@v1'
-        - 'swatinem/rust-cache@v2.8.1'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/platform-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
-        - 'mozilla-actions/sccache-action@v0.0.9'
-        - 'swatinem/rust-cache@v2.8.1'
+        - 'mozilla-actions/sccache-action@v0.0.11'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/site-docs-moved.yaml': []
     '.github/workflows/verify-actions-lock.yaml':
         - 'actions/checkout@v5.1.0'
@@ -139,9 +139,9 @@ dependencies:
         commit: 'sha1-9dc7d5dd454262207dea3ab5a06a3df6afc8ff26'
         owner_id: 216188
         repo_id: 738284564
-    'mozilla-actions/sccache-action@v0.0.9':
-        ref: 'v0.0.9'
-        commit: 'sha1-7d986dd989559c6ecdb630a3fd2557667be217ad'
+    'mozilla-actions/sccache-action@v0.0.11':
+        ref: 'v0.0.11'
+        commit: 'sha1-fc920bf0ec8de6ee65d409111f7ec508035751ba'
         owner_id: 127126567
         repo_id: 586802280
     'softprops/action-gh-release@v1':
@@ -154,8 +154,8 @@ dependencies:
         commit: 'sha1-1dedf2c611547ede7232d26866dd3c56ab903bbb'
         owner_id: 54469796
         repo_id: 520893105
-    'swatinem/rust-cache@v2.8.1':
-        ref: 'v2.8.1'
-        commit: 'sha1-f13886b937689c021905a6b90929199931d60db1'
+    'swatinem/rust-cache@v2.9.3':
+        ref: 'v2.9.3'
+        commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
         repo_id: 298565987

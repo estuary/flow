@@ -32,7 +32,7 @@ jobs:
             - run: rustup upgrade
 
             - name: Cache Rust workspace
-              uses: Swatinem/rust-cache@v2.8.1
+              uses: Swatinem/rust-cache@v2.9.3
               with:
                   # CI's single checkout registers as index 0 / `flow`, so the
                   # per-stack target dir is ../../../cargo-target/flow.
@@ -56,7 +56,7 @@ jobs:
                   path: ~/go/pkg/mod
                   key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
 
-            - uses: mozilla-actions/sccache-action@v0.0.9
+            - uses: mozilla-actions/sccache-action@v0.0.11
               with:
                   version: ${{ env.SCCACHE_VERSION }}
             - run: echo 'SCCACHE_GHA_ENABLED=true' >> $GITHUB_ENV
