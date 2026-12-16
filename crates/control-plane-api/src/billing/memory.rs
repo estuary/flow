@@ -8,6 +8,8 @@ struct State {
     payment_methods: Vec<(stripe::CustomerId, stripe::PaymentMethod)>,
     invoices: Vec<stripe::Invoice>,
     payment_intents: Vec<stripe::PaymentIntent>,
+    coupon_codes: Vec<stripe::PromotionCode>,
+    stale_coupon_codes: Option<Vec<stripe::PromotionCode>>,
     setup_intent_counter: u64,
     retrieve_customer_calls: usize,
     update_billing_profile_calls: usize,
@@ -97,6 +99,18 @@ impl InMemoryBillingProvider {
 
     pub fn add_payment_intent(&self, pi: stripe::PaymentIntent) {
         self.state.lock().unwrap().payment_intents.push(pi);
+    }
+
+    pub fn add_coupon_code(&self, coupon_code: stripe::PromotionCode) {
+        let mut state = self.state.lock().unwrap();
+        state.coupon_codes.push(coupon_code);
+    }
+
+    /// Find coupon codes as they are now from here on, so that each request
+    /// reads them as if before any other's claim.
+    pub fn freeze_coupon_codes(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.stale_coupon_codes = Some(state.coupon_codes.clone());
     }
 }
 
@@ -272,5 +286,62 @@ impl BillingProvider for InMemoryBillingProvider {
                 );
         }
         Ok(customer.clone())
+    }
+
+    async fn find_active_coupon_code(
+        &self,
+        code: &str,
+    ) -> anyhow::Result<Option<stripe::PromotionCode>> {
+        let state = self.state.lock().unwrap();
+        let codes = state.stale_coupon_codes.as_ref();
+        Ok(codes
+            .unwrap_or(&state.coupon_codes)
+            .iter()
+            .find(|c| c.active && c.code.eq_ignore_ascii_case(code))
+            .cloned())
+    }
+
+    async fn claim_coupon_code(
+        &self,
+        id: &stripe::PromotionCodeId,
+        tenant: &str,
+    ) -> anyhow::Result<bool> {
+        let mut state = self.state.lock().unwrap();
+        let coupon_code = state
+            .coupon_codes
+            .iter_mut()
+            .find(|c| &c.id == id)
+            .ok_or_else(|| anyhow::anyhow!("coupon code not found: {id}"))?;
+        let claim = Some(billing_types::tenant_metadata(tenant));
+        // Stripe's idempotency key lets only the first tenant repeat its claim.
+        if !coupon_code.active {
+            return Ok(coupon_code.metadata == claim);
+        }
+        coupon_code.active = false;
+        coupon_code.metadata = claim;
+        Ok(true)
+    }
+
+    async fn credit_coupon_code(
+        &self,
+        customer_id: &stripe::CustomerId,
+        _id: &stripe::PromotionCodeId,
+        usd_cents: i64,
+    ) -> anyhow::Result<stripe::CustomerBalanceTransaction> {
+        let mut state = self.state.lock().unwrap();
+        let customer = state
+            .customers
+            .iter_mut()
+            .find(|c| &c.id == customer_id)
+            .ok_or_else(|| anyhow::anyhow!("customer not found: {customer_id}"))?;
+        let ending_balance = customer.balance.unwrap_or(0) - usd_cents;
+        customer.balance = Some(ending_balance);
+        Ok(stripe::CustomerBalanceTransaction {
+            amount: -usd_cents,
+            currency: stripe::Currency::USD,
+            customer: stripe::Expandable::Id(customer_id.clone()),
+            ending_balance,
+            ..Default::default()
+        })
     }
 }

@@ -2063,6 +2063,11 @@ type MutationRoot {
 	"""
 	legalAccept(tenant: String!, termsId: Id!): LegalTerms!
 	createBillingSetupIntent(tenant: String!): CreateBillingSetupIntentPayload!
+	"""
+	Redeem a single-use coupon code. The full amount is added to the tenant's
+	available credit.
+	"""
+	redeemCoupon(tenant: String!, code: Sensitive!): RedeemCouponPayload!
 	setBillingPaymentMethod(tenant: String!, paymentMethodId: String!): BillingPaymentMethodPayload!
 	setBillingContact(		tenant: String!,
 		"""
@@ -2994,6 +2999,17 @@ type QueryRoot {
 	publication(id: Id!): Publication
 }
 
+type RedeemCouponPayload {
+	"""
+	Credit added, in cents.
+	"""
+	amount: Int!
+	"""
+	Credit available toward future invoices after the redemption, in cents.
+	"""
+	creditBalance: Int!
+}
+
 """
 Result of redeeming an invite link.
 """
@@ -3173,7 +3189,7 @@ type SelfServePlan {
 }
 
 """
-A secret returned by the API, such as a bearer credential. The value is serialized as a string, but clients must treat it as sensitive: redact it from logs and UIs, and never pass it to a language model.
+A secret sent to or returned by the API, such as a bearer credential. The value is serialized as a string, but clients must treat it as sensitive: redact it from logs and UIs, and never pass it to a language model.
 """
 scalar Sensitive
 
