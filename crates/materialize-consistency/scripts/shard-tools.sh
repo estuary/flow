@@ -1,19 +1,17 @@
 #!/bin/bash
 # Shard surgery for the consistency suite, over `gazctl`.
 #
-# These operations are not part of `flowctl` on purpose. Unassigning a shard and joining
-# a task's shards are local test affordances, not things a connector author or an
-# operator needs from the CLI, and the suite is their only caller. `gazctl` already does
-# both; all that was missing was a way to point it at a Flow data plane, which
-# `flowctl raw gazctl-env` provides.
+# This is not part of `flowctl` on purpose. Unassigning a shard is a local test
+# affordance, not something a connector author or an operator needs from the CLI, and
+# the suite is its only caller. `gazctl` already does it; all that was missing was a way
+# to point it at a Flow data plane, which `flowctl raw gazctl-env` provides.
 #
 # Usage:
 #   shard-tools.sh unassign <task>
-#   shard-tools.sh join     <task>
 set -euo pipefail
 
 usage() {
-    echo "usage: $(basename "$0") {unassign|join} <task> [options]" >&2
+    echo "usage: $(basename "$0") unassign <task> [options]" >&2
     exit 2
 }
 
@@ -56,19 +54,6 @@ case "${COMMAND}" in
 unassign)
     authorize
     "${GAZCTL}" shards unassign --selector "${SELECTOR}"
-    ;;
-
-join)
-    authorize
-    SPECS=$(mktemp -t shard-join-XXXXXX.yaml)
-    trap 'rm -f "${SPECS}"' EXIT
-
-    "${GAZCTL}" shards list --selector "${SELECTOR}" -o yaml >"${SPECS}.orig"
-
-    # To see the plan without applying it, run `join-shards.py <listing> /dev/stdout`.
-    python3 "$(dirname "$0")/join-shards.py" "${SPECS}.orig" "${SPECS}"
-    rm -f "${SPECS}.orig"
-    "${GAZCTL}" shards apply --specs "${SPECS}"
     ;;
 
 *)

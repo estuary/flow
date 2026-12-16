@@ -68,11 +68,11 @@ pub struct Scenario {
     /// scenario that splits a *running* task is asking a different question, so this is
     /// opt-in rather than the default.
     pub split_after_fault: bool,
-    /// Join the task's shards pairwise, after the split has settled.
+    /// Merge the task's shards pairwise, after the split has settled.
     ///
     /// Only meaningful together with `split_shards`: a task starts with one shard,
-    /// so there is nothing to join until it has been split.
-    pub join_shards: bool,
+    /// so there is nothing to merge until it has been split.
+    pub merge_shards: bool,
     /// Committed transactions to observe before perturbing anything.
     pub warmup_commits: u64,
     /// Committed transactions to observe after the fault, proving the task
@@ -174,7 +174,7 @@ impl Scenario {
             defect: None,
             split_shards: false,
             split_after_fault: false,
-            join_shards: false,
+            merge_shards: false,
             warmup_commits: 3,
             settle_commits: 3,
             exempt: Vec::new(),
@@ -225,9 +225,9 @@ impl Scenario {
         self.splitting(settle_commits)
     }
 
-    /// As [`Scenario::splitting`], then joins the children back together.
-    fn splitting_then_joining(mut self, settle_commits: u64) -> Self {
-        self.join_shards = true;
+    /// As [`Scenario::splitting`], then merges the children back together.
+    fn splitting_then_merging(mut self, settle_commits: u64) -> Self {
+        self.merge_shards = true;
         self.splitting(settle_commits)
     }
 
@@ -304,7 +304,7 @@ pub fn all() -> Vec<Scenario> {
         split_after_commit_before_apply(),
         recovery_applies_committed_work(),
         split_lands_on_prepared_transaction(),
-        join_after_split(),
+        merge_after_split(),
         zombie_at_start_commit(),
         destination_ahead_of_checkpoint(),
         recovery_reconciles_with_destination(),
@@ -395,7 +395,7 @@ fn split_during_store() -> Scenario {
     .at_most(REORDERING_CEILING)
     .gap_reached_by_race(
         &[Class::DocumentCounter],
-        "Splitting or joining a task reaches a counted channel's exposure only by race: it \
+        "Splitting or merging a task reaches a counted channel's exposure only by race: it \
          writes during Store, so whether the membership change lands while rows of an \
          uncommitted transaction are already in the destination is decided by timing the \
          harness cannot force. When it does land, the channel cannot attribute what the \
@@ -433,7 +433,7 @@ fn split_during_commit() -> Scenario {
     .at_most(REORDERING_CEILING)
     .gap_reached_by_race(
         &[Class::DocumentCounter],
-        "Splitting or joining a task reaches a counted channel's exposure only by race: it \
+        "Splitting or merging a task reaches a counted channel's exposure only by race: it \
          writes during Store, so whether the membership change lands while rows of an \
          uncommitted transaction are already in the destination is decided by timing the \
          harness cannot force. When it does land, the channel cannot attribute what the \
@@ -495,7 +495,7 @@ fn split_after_commit_before_apply() -> Scenario {
     .at_most(REORDERING_CEILING)
     .gap_reached_by_race(
         &[Class::DocumentCounter],
-        "Splitting or joining a task reaches a counted channel's exposure only by race: it \
+        "Splitting or merging a task reaches a counted channel's exposure only by race: it \
          writes during Store, so whether the membership change lands while rows of an \
          uncommitted transaction are already in the destination is decided by timing the \
          harness cannot force. When it does land, the channel cannot attribute what the \
@@ -558,7 +558,7 @@ fn split_lands_on_prepared_transaction() -> Scenario {
     .splitting_after_fault(5)
 }
 
-/// Scaling back down. A join is not a split run backwards: one shard absorbs
+/// Scaling back down. A merge is not a split run backwards: one shard absorbs
 /// another's key range and the other is deleted, so every key the departing shard
 /// still owed work for has to be picked up by the survivor — and the survivor's
 /// destination state was accumulated under a narrower range than it now owns.
@@ -568,10 +568,10 @@ fn split_lands_on_prepared_transaction() -> Scenario {
 /// falls back to the recovery log. That asymmetry with a split is real, which is
 /// why this asserts only on the destination and never on which checkpoint the
 /// connector chose.
-fn join_after_split() -> Scenario {
+fn merge_after_split() -> Scenario {
     Scenario::new(
-        "join-after-split",
-        "joining a task's shards back together preserves exactly-once semantics",
+        "merge-after-split",
+        "merging a task's shards back together preserves exactly-once semantics",
         Class::RemoteAuthoritative,
     )
     .catches(Defect::IgnoreKeyRange)
@@ -579,7 +579,7 @@ fn join_after_split() -> Scenario {
     .at_most(REORDERING_CEILING)
     .gap_reached_by_race(
         &[Class::DocumentCounter],
-        "Splitting or joining a task reaches a counted channel's exposure only by race: it \
+        "Splitting or merging a task reaches a counted channel's exposure only by race: it \
          writes during Store, so whether the membership change lands while rows of an \
          uncommitted transaction are already in the destination is decided by timing the \
          harness cannot force. When it does land, the channel cannot attribute what the \
@@ -587,9 +587,9 @@ fn join_after_split() -> Scenario {
          discussion 2581 — and the failure belongs to the runtime rather than to the \
          connector. Most runs miss the window and pass.",
     )
-    // Settles longer than a split alone: this waits out a split, then a join, and each
+    // Settles longer than a split alone: this waits out a split, then a merge, and each
     // membership change costs the task a recovery.
-    .splitting_then_joining(8)
+    .splitting_then_merging(8)
 }
 
 /// Fencing under real concurrency rather than in isolation: two real connector processes over one
@@ -869,15 +869,15 @@ mod test {
                 continue;
             }
             assert!(
-                !scenario.faults.is_empty() || scenario.split_shards || scenario.join_shards,
+                !scenario.faults.is_empty() || scenario.split_shards || scenario.merge_shards,
                 "scenario {} perturbs nothing",
                 scenario.name,
             );
         }
     }
 
-    // No test that a joining scenario splits first, though a join does need more than one shard
-    // and a task starts with one. `splitting_then_joining` is the only way to set `join_shards`
+    // No test that a merging scenario splits first, though a merge does need more than one shard
+    // and a task starts with one. `splitting_then_merging` is the only way to set `merge_shards`
     // and it sets `split_shards` too, so the property holds by construction.
 
     /// No fault may be able to fire before the warmup gate is satisfied.
@@ -945,7 +945,7 @@ mod test {
         .expect("reading the workspace nextest configuration");
 
         for scenario in all() {
-            if !(scenario.split_shards || scenario.join_shards) {
+            if !(scenario.split_shards || scenario.merge_shards) {
                 continue;
             }
             // Test function names are the scenario name with dashes replaced.
@@ -991,7 +991,7 @@ mod test {
             "split-during-store",
             "split-during-commit",
             "split-after-commit-before-apply",
-            "join-after-split",
+            "merge-after-split",
         ];
 
         for name in MEMBERSHIP {

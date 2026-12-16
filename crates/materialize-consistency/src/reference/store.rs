@@ -128,9 +128,9 @@ impl Store {
     ///
     /// A split also has to inherit a checkpoint: the child's range has never been
     /// opened, so the checkpoint to resume from is the one stored against the
-    /// narrowest range containing it. A join (two ranges collapsing into one)
+    /// narrowest range containing it. A merge (two ranges collapsing into one)
     /// inherits nothing and falls back to the recovery log — that asymmetry is
-    /// real and is why the join scenarios assert only on the destination, never
+    /// real and is why the merge scenarios assert only on the destination, never
     /// on which checkpoint the connector chose.
     ///
     /// Run for *every* class, though only `remoteAuthoritative` reads or writes the fence
@@ -153,15 +153,15 @@ impl Store {
 
         let nonce = 1 + overlapping.iter().map(|(_, _, n, _)| *n).max().unwrap_or(0);
 
-        // Detect a join: rows whose range sits strictly inside ours belong to a split's
-        // children, so if any exist, this session is the survivor of a join. The row stored
+        // Detect a merge: rows whose range sits strictly inside ours belong to a split's
+        // children, so if any exist, this session is the survivor of a merge. The row stored
         // under our own range is the pre-split parent's, and its checkpoint is older than
         // what the children have committed since — so the survivor must not resume from it,
         // and instead adopts no checkpoint at all, falling back to the recovery log.
         //
         // The children's rows are deleted below: they belong to shards that no longer
-        // exist, and their presence is the join signal — left in place, every future open
-        // of this range would look like a join again and refuse its own, by then current,
+        // exist, and their presence is the merge signal — left in place, every future open
+        // of this range would look like a merge again and refuse its own, by then current,
         // checkpoint.
         let children: Vec<_> = overlapping
             .iter()
@@ -170,11 +170,11 @@ impl Store {
             })
             .map(|(kb, ke, _, _)| (*kb, *ke))
             .collect();
-        let joined = !children.is_empty();
+        let shards_merged = !children.is_empty();
 
         // A split's child, by contrast, inherits from the narrowest range that
         // strictly contains it: that ancestor's checkpoint *is* its resume point.
-        let checkpoint = (!joined)
+        let checkpoint = (!shards_merged)
             .then(|| {
                 overlapping
                     .iter()
@@ -795,11 +795,11 @@ mod test {
         );
     }
 
-    /// A join's survivor must adopt no checkpoint, even though a row for its exact range
+    /// A merge's survivor must adopt no checkpoint, even though a row for its exact range
     /// exists — that row belongs to the pre-split parent, and the runtime rejects its stale
     /// checkpoint.
     #[test]
-    fn a_join_survivor_adopts_no_checkpoint() {
+    fn a_merge_survivor_adopts_no_checkpoint() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("d.sqlite")).unwrap();
 
@@ -829,10 +829,10 @@ mod test {
     }
 
     /// ...and only that first open. A later session over the same range adopts its own
-    /// checkpoint again: the join signal is the presence of narrower rows, which are
+    /// checkpoint again: the merge signal is the presence of narrower rows, which are
     /// deleted once the survivor has adopted nothing from them.
     #[test]
-    fn a_later_session_after_a_join_adopts_its_own_checkpoint() {
+    fn a_later_session_after_a_merge_adopts_its_own_checkpoint() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("d.sqlite")).unwrap();
 
@@ -840,21 +840,21 @@ mod test {
         store.fence(0, u32::MAX / 2).unwrap();
         store.fence(u32::MAX / 2 + 1, u32::MAX).unwrap();
 
-        // The survivor of the join adopts nothing, as the test above asserts.
+        // The survivor of the merge adopts nothing, as the test above asserts.
         let (nonce, checkpoint) = store.fence(0, u32::MAX).unwrap();
-        assert!(checkpoint.is_none(), "the join survivor adopts nothing");
+        assert!(checkpoint.is_none(), "the merge survivor adopts nothing");
 
         // It then commits, writing a checkpoint into its own row.
         store
-            .commit(0, u32::MAX, nonce, Some(b"post-join"), &[], true)
+            .commit(0, u32::MAX, nonce, Some(b"post-merge"), &[], true)
             .unwrap();
 
         // A later session over the same range — a plain crash-restart — must resume from it.
         let (_, checkpoint) = store.fence(0, u32::MAX).unwrap();
         assert_eq!(
             checkpoint.as_deref(),
-            Some(b"post-join".as_slice()),
-            "a join must not permanently disable checkpoint recovery for the range",
+            Some(b"post-merge".as_slice()),
+            "a merge must not permanently disable checkpoint recovery for the range",
         );
     }
 }

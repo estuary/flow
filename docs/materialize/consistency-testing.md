@@ -121,32 +121,29 @@ instead bounds the data volume, lets the task go idle, and is *more* isolated,
 not less. It respects the rule that matters — a scenario touches only its own
 tasks, never anything stack-wide.
 
-### Shard surgery runs through scripts, not new `flowctl` subcommands
+### Unassigning a shard runs through a script, not a new `flowctl` subcommand
 
-Splitting is already a `flowctl` subcommand. Unassigning a shard and joining a task's
-shards are not, and they are local test affordances rather than things an operator needs
-from the CLI, so the suite ships them as scripts under `scripts/` that drive `gazctl`.
-`flowctl raw gazctl-env` supplies the data-plane addresses and tokens, so no authorization
-logic is duplicated.
+Splitting and merging a task's shards are `flowctl raw split-shards` and
+`flowctl raw merge-shards`. Unassigning a shard is not a `flowctl` subcommand, and it is a
+local test affordance rather than something an operator needs from the CLI, so the suite
+ships it as `scripts/shard-tools.sh`, which drives `gazctl`. `flowctl raw gazctl-env`
+supplies the data-plane addresses and tokens, so no authorization logic is duplicated.
 
-A join widens the surviving shard's key range to cover its partner's and marks the partner
-deleted. Two properties make it safe, and both are why the *lower* shard of each pair
-survives:
+A merge widens the lower shard of each pair over its partner and deletes the partner. Two
+properties make it safe:
 
-- **The survivor keeps its identity.** A shard's ID derives from its range *begin*, and
-  merging into the lower shard leaves that unchanged — so it keeps its ID, its recovery
-  log, and its accumulated state. Only its `end` widens.
-- **No key is ever unowned.** Shard upserts land before shard deletions, so the survivor
-  owns the widened range before its partner goes away.
+- **The survivor keeps its identity.** A shard's ID derives from its range *begin*, which
+  the merge leaves unchanged, so the survivor keeps its ID. Only its `end` widens.
+- **No key is ever unowned.** Shard upserts are applied before shard deletions, so the
+  survivor owns the widened range before its partner goes away.
 
-A join is refused unless the pair is genuinely adjacent on exactly one axis — two shards
-from the same split. A gap would silently drop the keys inside it and an overlap would
-deliver them twice, so guessing is worse than failing.
+`merge-shards` pairs only shards that are adjacent on the merge axis and have equal ranges
+on the other. A gap would drop the keys inside it, so the command fails rather than guess.
 
 The asymmetry with a split is real and is recorded in the scenario: a split child inherits
 its checkpoint from the range that contained it, but two ranges collapsing into one leave
-no single range that contained the result, so a join falls back to the recovery log. The
-`join-after-split` scenario therefore asserts only on the destination, never on which
+no single range that contained the result, so a merge falls back to the recovery log. The
+`merge-after-split` scenario therefore asserts only on the destination, never on which
 checkpoint the connector chose.
 
 ### Monotonicity is not a membership-change-safe invariant

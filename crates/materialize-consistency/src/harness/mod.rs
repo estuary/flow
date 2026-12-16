@@ -389,14 +389,14 @@ async fn execute(
         .await?;
     }
 
-    if scenario.join_shards {
-        // Every child must commit *for itself* before the join, not merely two commits between
+    if scenario.merge_shards {
+        // Every child must commit *for itself* before the merge, not merely two commits between
         // them; see `commits_per_split_shard`. Carries no marker: this gate runs after the
-        // split, which is the joining scenario's perturbation.
+        // split, which is the merging scenario's perturbation.
         await_commits_each_shard(&trace, 2, 2, deadline).await?;
 
-        tracing::info!(task = %names.sink, "joining shards");
-        stack.join_shards(&names.sink).await?;
+        tracing::info!(task = %names.sink, "merging shards");
+        stack.merge_shards(&names.sink).await?;
         recover(
             stack,
             plan,
@@ -780,7 +780,7 @@ fn commits_per_split_shard(events: &[TraceEvent]) -> BTreeMap<(u32, u32), u64> {
         let Some(&range) = range_of.get(&event.pid) else {
             continue; // A commit before this process's Open cannot happen.
         };
-        // The unsplit parent is not a shard the join will touch.
+        // The unsplit parent is not a shard the merge will touch.
         if range == (0, u32::MAX) {
             continue;
         }
