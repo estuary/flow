@@ -373,6 +373,34 @@ mod test {
     }
 
     #[test]
+    fn test_raw_json_lookalike_encodes_as_record() {
+        let lookalike = json!({
+          "type": "object",
+          "properties": {"json": {"type": "string"}},
+          "required": ["json"],
+          "additionalProperties": false,
+        });
+        let fixture = json!({
+          "type": "object",
+          "properties": {"RawJSON": lookalike, "x_RawJSON": lookalike},
+          "required": ["RawJSON", "x_RawJSON"],
+          "additionalProperties": false,
+        })
+        .to_string();
+        let schema = doc::validation::build_bundle(fixture.as_bytes()).unwrap();
+        let validator = doc::Validator::new(schema).unwrap();
+        let shape = doc::Shape::infer(validator.schema(), validator.schema_index());
+        let schema = crate::shape_to_avro(shape);
+
+        let instance = json!({"RawJSON": {"json": "a"}, "x_RawJSON": {"json": "b"}});
+        let mut buf = Vec::new();
+        crate::encode(&mut buf, &schema, &instance).unwrap();
+
+        // Each record's sole field is the string itself: length 1 (zig-zag 2), then the byte.
+        assert_eq!(buf, [2, b'a', 2, b'b']);
+    }
+
+    #[test]
     fn test_basic_types() {
         let fixture = json!({
           "type": "object",
