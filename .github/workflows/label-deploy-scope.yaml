@@ -36,7 +36,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/github-script@v7.1.0
+      - uses: actions/github-script@v9.0.0
         with:
           script: |
             // Add pending:migration only for PRs whose merge commit is in this push.
