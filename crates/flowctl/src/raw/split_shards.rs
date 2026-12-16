@@ -1,4 +1,7 @@
+use activate::ShardSplit;
 use anyhow::Context;
+use proto_flow::flow::RangeSpec;
+use std::collections::BTreeMap;
 
 #[derive(Debug, clap::Args)]
 #[clap(rename_all = "kebab-case")]
@@ -19,8 +22,33 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
         split_rclock,
         dry_run,
     } = args;
-    let task_name = &task.task;
 
+    reshard(ctx, &task.task, *dry_run, |task_type, shards| {
+        if *split_rclock && task_type != ops::TaskType::Derivation {
+            anyhow::bail!("only derivations can split on r-clock");
+        }
+        let mut desired = Vec::with_capacity(shards.len() * 2);
+        for shard in &shards {
+            let (lhs, rhs) = activate::map_shard_to_split(shard, !split_rclock)
+                .with_context(|| format!("cannot split shard {}", shard.id))?;
+            desired.extend([lhs, rhs]);
+        }
+        Ok((desired, Vec::new()))
+    })
+    .await
+}
+
+/// Replace a task's current shards with those `reshape` returns: the shards
+/// to keep, and the shards to delete.
+pub(super) async fn reshard(
+    ctx: &mut crate::CliContext,
+    task_name: &str,
+    dry_run: bool,
+    reshape: impl FnOnce(
+        ops::TaskType,
+        Vec<ShardSplit>,
+    ) -> anyhow::Result<(Vec<ShardSplit>, Vec<ShardSplit>)>,
+) -> anyhow::Result<()> {
     let Some(crate::live_spec::LiveSpec {
         catalog_type,
         built_spec: Some(built_spec),
@@ -29,14 +57,22 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
     else {
         anyhow::bail!("task {task_name} was not found, or has no built specification");
     };
-    let data_plane_name = data_plane_name
-        .with_context(|| format!("the data-plane of task {task_name} isn't known yet; retry"))?;
+    let data_plane_name =
+        data_plane_name.with_context(|| format!("task {task_name} has no data-plane"))?;
 
+    let capture_spec: proto_flow::flow::CaptureSpec;
     let collection_spec: proto_flow::flow::CollectionSpec;
     let materialization_spec: proto_flow::flow::MaterializationSpec;
 
     let (task_type, template) = match catalog_type {
-        models::CatalogType::Capture => anyhow::bail!("capture shards cannot be split yet"),
+        models::CatalogType::Capture => {
+            capture_spec = serde_json::from_str(built_spec.get())
+                .context("parsing built capture specification")?;
+            (
+                ops::TaskType::Capture,
+                activate::capture_template(Some(&capture_spec))?,
+            )
+        }
         models::CatalogType::Collection => {
             collection_spec = serde_json::from_str(built_spec.get())
                 .context("parsing built collection specification")?;
@@ -55,12 +91,7 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
         }
         _ => (ops::TaskType::InvalidType, None),
     };
-    let template = template
-        .with_context(|| format!("{task_name} is not an active derivation or materialization"))?;
-
-    if *split_rclock && task_type != ops::TaskType::Derivation {
-        anyhow::bail!("only derivations can split on r-clock");
-    }
+    let template = template.with_context(|| format!("{task_name} is not an active task"))?;
 
     let (ops_logs_journal, ops_stats_journal, shard_client, journal_client) =
         crate::dataplane::user_task_admin(
@@ -84,44 +115,65 @@ pub async fn do_split(ctx: &mut crate::CliContext, args: &Split) -> anyhow::Resu
     )
     .await?;
 
-    anyhow::ensure!(!shards.is_empty(), "task {task_name} has no current shards",);
+    anyhow::ensure!(!shards.is_empty(), "task {task_name} has no current shards");
+    anyhow::ensure!(
+        shards
+            .iter()
+            .all(|shard| shard.id.starts_with(&template.shard.id)),
+        "task {task_name} changed while its shards were read; retry"
+    );
 
-    // Split every current shard into two. Derivation and materialization
-    // children are stateless: they start empty and acquire state through the
-    // task's leader protocol, so no recovery-log seeding is required.
-    let mut desired = Vec::with_capacity(shards.len() * 2);
+    let current = shards
+        .iter()
+        .map(|shard| {
+            Ok((
+                shard.id.clone(),
+                labels::shard::decode_range_spec(&shard.labels)?,
+            ))
+        })
+        .collect::<anyhow::Result<BTreeMap<String, RangeSpec>>>()?;
 
-    for shard in &shards {
-        let (lhs, rhs) = activate::map_shard_to_split(shard, !split_rclock)
-            .with_context(|| format!("cannot split shard {}", shard.id))?;
+    let (desired, deleted) = reshape(task_type, shards)?;
 
-        for (verb, split) in [("Updating", &lhs), ("Creating", &rhs)] {
-            let range = labels::shard::decode_range_spec(&split.labels)?;
-            println!(
-                "{verb} shard {} with keys [{:08x}, {:08x}] and r-clocks [{:08x}, {:08x}].",
-                split.id, range.key_begin, range.key_end, range.r_clock_begin, range.r_clock_end,
-            );
-        }
-        desired.push(lhs);
-        desired.push(rhs);
+    let desired_iter = desired.iter().map(|shard| (shard, false));
+    for (shard, deleting) in desired_iter.chain(deleted.iter().map(|shard| (shard, true))) {
+        let range = labels::shard::decode_range_spec(&shard.labels)?;
+        let verb = match current.get(&shard.id) {
+            _ if deleting => "Deleting",
+            None => "Creating",
+            Some(prior) if *prior == range => "Keeping",
+            Some(_) => "Updating",
+        };
+        println!(
+            "{verb} shard {} with keys [{:08x}, {:08x}] and r-clocks [{:08x}, {:08x}].",
+            shard.id, range.key_begin, range.key_end, range.r_clock_begin, range.r_clock_end,
+        );
     }
 
-    let changes = activate::task_changes(
+    let mut changes = activate::task_changes(
         Some(template),
         desired,
         recovery,
         (ops_logs_journal, None, Vec::new()),
         (ops_stats_journal, None, Vec::new()),
     )?;
+    changes.extend(deleted.into_iter().map(|shard| {
+        activate::Change::Shard(proto_gazette::consumer::apply_request::Change {
+            expect_mod_revision: shard.mod_revision,
+            upsert: None,
+            delete: shard.id,
+            primary_hints: None,
+        })
+    }));
 
-    if *dry_run {
+    if dry_run {
         println!("{}", serde_json::to_string_pretty(&changes)?);
         println!("Dry run: no changes were applied.");
         return Ok(());
     }
 
     activate::apply_changes(&journal_client, &shard_client, changes).await?;
-    println!("Split applied.");
+    println!("Changes applied.");
 
     Ok(())
 }
