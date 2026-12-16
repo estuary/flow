@@ -1811,6 +1811,7 @@ impl TestHarness {
             received: now,
             started: now,
             started_set: false,
+            await_snapshot: false,
             locale: control_plane_api::Locale::EnUS,
         };
 

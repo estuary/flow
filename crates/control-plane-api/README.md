@@ -40,6 +40,7 @@ Authorization denial messages omit the internal capability bits.
 The schema's `AuthorizationErrors` extension expands them into bundle suggestions
 and `FORBIDDEN` error extensions. Custom resolver checks reach this error through
 `authorization::authorization_outcome`; snapshot retries remain `ApiError::AuthZRetry`.
+A listing that filters by the user's grants has no denial to retry. A client that just gained access passes `started=<time of the grant>&awaitSnapshot=true` as URL parameters of `/api/graphql`, and `Envelope::require_fresh_snapshot` retries the request until its Snapshot was taken at or after `started`. Send these only with requests that need that grant: `started` also makes a denial final, so reusing an old one can deny access that was granted since.
 `createPublication` and `createDiscover` delegate checks to `publications::submit`
 and `discovers::create`, and report the bits of the whole operation on a denial.
 Resolvers that hide resource existence replace the denial before response formatting.
