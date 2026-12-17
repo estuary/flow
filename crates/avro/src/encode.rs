@@ -116,9 +116,9 @@ fn maybe_encode<'s, 'n, N: AsNode>(
             Ok(true)
         }
         (Schema::Double, Node::String(v)) => {
-            let v = v
-                .parse::<f64>()
-                .map_err(|err| Error::ParseFloat(v.to_string(), err))?;
+            let Ok(v) = v.parse::<f64>() else {
+                return Ok(false);
+            };
             b.extend_from_slice(&v.to_le_bytes());
             Ok(true)
         }
