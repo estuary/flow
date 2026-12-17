@@ -160,18 +160,8 @@ mod test {
 
         let alice = uuid::Uuid::from_bytes([0x11; 16]);
 
-        // Insert a rotating credential directly to isolate exchange behavior.
         let secret = "single-use-secret";
-        let id: models::Id = sqlx::query_scalar(
-            "INSERT INTO refresh_tokens (id, user_id, multi_use, valid_for, hash, detail)
-             VALUES (internal.id_generator(), $1, false, interval '30 days', crypt($2, gen_salt('bf')), 'single-use')
-             RETURNING id",
-        )
-        .bind(alice)
-        .bind(secret)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let id = server.insert_refresh_token(alice, false, secret).await;
 
         let uses = || async {
             sqlx::query_scalar::<_, i32>("SELECT uses FROM refresh_tokens WHERE id = $1")
@@ -226,7 +216,8 @@ mod test {
           "iat": "[iat]",
           "exp": "[exp]",
           "sub": "11111111-1111-1111-1111-111111111111",
-          "role": "authenticated"
+          "role": "authenticated",
+          "email": "alice@example.com"
         }
         "#);
 
@@ -266,6 +257,7 @@ mod test {
                 role: "authenticated".to_string(),
                 aud: "authenticated".to_string(),
                 email: None,
+                app_metadata: None,
                 capability_mask: None,
                 prefix_mask: None,
             })
@@ -295,5 +287,115 @@ mod test {
                 .to_string();
         }
         assert_eq!(uses().await, 5);
+    }
+
+    /// An exchanged access token carries the claims that a sign-in session
+    /// takes from the user's `auth.users` row, and none of the session's own
+    /// claims (`session_id`, `aal`, `amr`, `client_id`, `scope`).
+    ///
+    /// Alice, of the `alice` fixture, has only an email. Bob signs in through
+    /// SSO, so his `app_metadata.providers` holds an `sso:` entry. Carol is
+    /// anonymous (`is_anonymous` is true), and her row has no email, phone or
+    /// metadata.
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(
+            path = "../../fixtures",
+            scripts("data_planes", "alice", "jwt_sign_polyfill")
+        )
+    )]
+    async fn test_exchanged_token_carries_user_claims(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), true).await,
+        )
+        .await;
+
+        let alice = uuid::Uuid::from_bytes([0x11; 16]);
+        let bob = uuid::Uuid::from_bytes([0x22; 16]);
+        let carol = uuid::Uuid::from_bytes([0x33; 16]);
+
+        sqlx::query(
+            r#"
+            INSERT INTO auth.users (id, email, phone, raw_app_meta_data, raw_user_meta_data, is_anonymous) VALUES
+                (
+                    $1,
+                    'bob@acme.example',
+                    '15555550100',
+                    '{"provider": "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "providers": ["sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}',
+                    '{"full_name": "Bob Example"}',
+                    false
+                ),
+                ($2, NULL, NULL, NULL, NULL, true)
+            "#,
+        )
+        .bind(bob)
+        .bind(carol)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut payloads = Vec::new();
+        for user_id in [alice, bob, carol] {
+            let (_, payload) = server.exchange_refresh_token(user_id).await;
+            assert_eq!(
+                payload["exp"].as_u64().unwrap() - payload["iat"].as_u64().unwrap(),
+                3600
+            );
+            payloads.push(payload);
+        }
+
+        insta::assert_json_snapshot!(payloads, {
+            "[].iat" => "[iat]",
+            "[].exp" => "[exp]",
+        }, @r#"
+        [
+          {
+            "app_metadata": null,
+            "aud": "authenticated",
+            "email": "alice@example.com",
+            "exp": "[exp]",
+            "iat": "[iat]",
+            "is_anonymous": false,
+            "phone": "",
+            "role": "authenticated",
+            "sub": "11111111-1111-1111-1111-111111111111",
+            "user_metadata": null
+          },
+          {
+            "app_metadata": {
+              "provider": "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+              "providers": [
+                "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+              ]
+            },
+            "aud": "authenticated",
+            "email": "bob@acme.example",
+            "exp": "[exp]",
+            "iat": "[iat]",
+            "is_anonymous": false,
+            "phone": "15555550100",
+            "role": "authenticated",
+            "sub": "22222222-2222-2222-2222-222222222222",
+            "user_metadata": {
+              "full_name": "Bob Example"
+            }
+          },
+          {
+            "app_metadata": null,
+            "aud": "authenticated",
+            "email": "",
+            "exp": "[exp]",
+            "iat": "[iat]",
+            "is_anonymous": true,
+            "phone": "",
+            "role": "authenticated",
+            "sub": "33333333-3333-3333-3333-333333333333",
+            "user_metadata": null
+          }
+        ]
+        "#);
     }
 }

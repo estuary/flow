@@ -97,6 +97,7 @@ pub async fn authorize_dekaf(
         sub: uuid::Uuid::nil(),
         role: DEKAF_ROLE.to_string(),
         email: None,
+        app_metadata: None,
         capability_mask: None,
         prefix_mask: None,
     };

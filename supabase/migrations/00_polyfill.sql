@@ -38,7 +38,10 @@ BEGIN
         create table auth.users (
             id uuid primary key,
             email text,
+            phone text,
             is_sso_user boolean,
+            is_anonymous boolean not null default false,
+            raw_app_meta_data jsonb,
             raw_user_meta_data jsonb,
             created_at timestamptz default now(),
             banned_until timestamptz,
