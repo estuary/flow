@@ -153,7 +153,6 @@ impl LiveSpecRef {
     }
 
     /// The complete history of publications of this spec.
-    #[tracing::instrument(name = "LiveSpecRef.publicationHistory", skip_all)]
     async fn publication_history(
         &self,
         ctx: &Context<'_>,
