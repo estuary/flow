@@ -53,11 +53,15 @@ of the expanded draft. The executor verifies it after expansion on every attempt
 before applying runtime defaults. A null hash preserves PostgREST publication
 behavior.
 
-`server/public/token_exchange.rs` exchanges refresh tokens for access tokens.
+`server/public/token_exchange.rs` exchanges refresh tokens for access tokens,
+which the SQL `generate_access_token` signs. They carry the user claims of a
+sign-in session's token (`email`, `phone`, `app_metadata`, `user_metadata`,
+`is_anonymous`), but no session claims such as `session_id` or `amr`.
 The GraphQL `createRestrictedToken` mutation (`graphql/restricted_tokens.rs`)
 mints restricted access tokens, which carry capability and prefix masks and
-last at most an hour. It requires an unrestricted user session, and refuses
-masks that a verifier would reject. The `Envelope` extractor parses
+last at most an hour. They copy the bearer's `email` and `app_metadata`.
+The mutation requires an unrestricted user session, and refuses masks that a
+verifier would reject. The `Envelope` extractor parses
 a bearer's masks once, through `ControlClaims::parse_subject`, and rejects the
 token if they don't parse. Handlers authorize the parsed `Envelope::subject`
 through the `Snapshot` (`is_user_authorized`, `user_capability_bits_at`,

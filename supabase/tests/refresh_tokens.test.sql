@@ -52,6 +52,26 @@ begin
   return query select ok(not (response::jsonb ? 'refresh_token'), 'generate_access_token response does not have refresh_token (multi-use)');
 
   set role postgres;
+
+  -- The access token carries the claims a sign-in session takes from Alice's
+  -- auth.users row, and none of a session's own claims.
+  return query select is(
+    (select v.payload::jsonb - 'iat' - 'exp'
+      from verify(response->>'access_token', internal.access_token_jwt_secret()) v
+      where v.valid),
+    '{
+      "sub": "11111111-1111-1111-1111-111111111111",
+      "aud": "authenticated",
+      "role": "authenticated",
+      "email": "alice@example.com",
+      "phone": "",
+      "app_metadata": null,
+      "user_metadata": null,
+      "is_anonymous": false
+    }'::jsonb,
+    'access token carries the user claims'
+  );
+
   select * into new_rt from refresh_tokens;
   return query select is(new_rt.uses, 1, 'refresh_tokens uses bumped');
   return query select is(new_rt.hash, rt.hash, 'refresh_token hash unchanged (multi-use)');

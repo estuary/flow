@@ -192,6 +192,7 @@ impl TestServer {
             role: "authenticated".to_string(),
             aud: "authenticated".to_string(),
             email: email.map(String::from),
+            app_metadata: None,
             capability_mask,
             prefix_mask,
         })
@@ -215,6 +216,68 @@ impl TestServer {
             .expect("server-minted access token must verify")
             .claims()
             .clone()
+    }
+
+    /// Verify an access token as `verify_access_token` does, and return its
+    /// whole payload, including claims that `ControlClaims` doesn't parse.
+    pub fn verify_access_token_payload(&self, token: &str) -> serde_json::Value {
+        self.verify_access_token(token);
+        tokens::jwt::parse_unverified::<serde_json::Value>(token.as_bytes())
+            .unwrap()
+            .claims()
+            .clone()
+    }
+
+    /// Insert a refresh token of `user_id` directly, so a test isolates its
+    /// exchange from how credentials are created.
+    pub async fn insert_refresh_token(
+        &self,
+        user_id: uuid::Uuid,
+        multi_use: bool,
+        secret: &str,
+    ) -> models::Id {
+        sqlx::query_scalar(
+            "INSERT INTO refresh_tokens (id, user_id, multi_use, valid_for, hash, detail)
+             VALUES (internal.id_generator(), $1, $2, interval '30 days', crypt($3, gen_salt('bf')), 'test')
+             RETURNING id",
+        )
+        .bind(user_id)
+        .bind(multi_use)
+        .bind(secret)
+        .fetch_one(&self.app.pg_pool)
+        .await
+        .unwrap()
+    }
+
+    /// Exchange a new multi-use refresh token of `user_id` through
+    /// `POST /api/v1/auth/token`. Returns the access token and its verified
+    /// payload. The real SQL `generate_access_token` signs it, so the test
+    /// needs the `jwt_sign_polyfill` fixture.
+    pub async fn exchange_refresh_token(&self, user_id: uuid::Uuid) -> (String, serde_json::Value) {
+        let secret = "multi-use-secret";
+        let id = self.insert_refresh_token(user_id, true, secret).await;
+
+        let response = self
+            .rest_client()
+            .post(
+                "/api/v1/auth/token",
+                &serde_json::json!({
+                    "grant_type": "refresh_token",
+                    "refresh_token_id": id,
+                    "secret": secret,
+                }),
+                None,
+            )
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(status, reqwest::StatusCode::OK, "exchange failed: {body}");
+
+        let access_token = body["access_token"].as_str().unwrap().to_string();
+        let payload = self.verify_access_token_payload(&access_token);
+        (access_token, payload)
     }
 
     /// Create a fixed user token PendingWatch (immutable).

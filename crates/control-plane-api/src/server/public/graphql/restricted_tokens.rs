@@ -102,6 +102,7 @@ impl RestrictedTokensMutation {
             // user's unmasked RLS grants. Never create a role with this name.
             role: "postgrest_cant_use_this_token".to_string(),
             email: claims.email.clone(),
+            app_metadata: claims.app_metadata.clone(),
             capability_mask: Some(
                 capability_bundles
                     .iter()
@@ -537,6 +538,7 @@ mod test {
                 role: "authenticated".to_string(),
                 aud: "authenticated".to_string(),
                 email: Some("alice@example.test".to_string()),
+                app_metadata: None,
                 capability_mask: None,
                 prefix_mask: None,
             })
@@ -571,6 +573,7 @@ mod test {
                 role: "dekaf".to_string(),
                 aud: "authenticated".to_string(),
                 email: None,
+                app_metadata: None,
                 capability_mask: None,
                 prefix_mask: None,
             })
@@ -607,6 +610,78 @@ mod test {
         let sa_token = server.make_access_token(sa_user_id, None);
         let message = refusal(&server, Some(&sa_token), viewer).await;
         insta::assert_snapshot!(message, @"service accounts cannot mint restricted tokens");
+    }
+
+    /// A restricted token minted from an exchanged access token carries the
+    /// user's `email` and `app_metadata`, which the exchange took from the
+    /// user's `auth.users` row. Alice signs in through SSO here.
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(
+            path = "../../../fixtures",
+            scripts("data_planes", "alice", "jwt_sign_polyfill")
+        )
+    )]
+    async fn test_restricted_token_carries_user_claims(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+
+        let server = test_server::TestServer::start(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), true).await,
+        )
+        .await;
+
+        let alice = uuid::Uuid::from_bytes([0x11; 16]);
+        sqlx::query(
+            r#"UPDATE auth.users SET
+                phone = '15555550100',
+                raw_app_meta_data = '{"provider": "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "providers": ["sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}',
+                raw_user_meta_data = '{"full_name": "Alice Example"}'
+            WHERE id = $1"#,
+        )
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (bearer, _) = server.exchange_refresh_token(alice).await;
+
+        let minted = mint(
+            &server,
+            Some(&bearer),
+            serde_json::json!({"capabilityBundles": ["Viewer"], "prefixes": ["aliceCo/"]}),
+        )
+        .await;
+        let token = minted["data"]["createRestrictedToken"]["accessToken"]
+            .as_str()
+            .unwrap_or_else(|| panic!("mint should succeed: {minted}"));
+
+        let payload = server.verify_access_token_payload(token);
+        insta::assert_json_snapshot!(payload, {
+            ".iat" => "[iat]",
+            ".exp" => "[exp]",
+        }, @r#"
+        {
+          "app_metadata": {
+            "provider": "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "providers": [
+              "sso:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            ]
+          },
+          "aud": "authenticated",
+          "capability_mask": [
+            "Viewer"
+          ],
+          "email": "alice@example.com",
+          "exp": "[exp]",
+          "iat": "[iat]",
+          "prefix_mask": [
+            "aliceCo/"
+          ],
+          "role": "postgrest_cant_use_this_token",
+          "sub": "11111111-1111-1111-1111-111111111111"
+        }
+        "#);
     }
 
     /// A minted token is honored by GraphQL authorization. Alice is admin of

@@ -22,6 +22,11 @@ pub struct ControlClaims {
     // Authorized user email, if known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    // Authorized user's app metadata from their `auth.users` row, if known.
+    // The auth server sets it, and users cannot edit it.
+    // A restricted token copies it from the bearer that minted it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_metadata: Option<serde_json::Value>,
     // Capability bundles limiting which granted capabilities the token may use.
     // Omitted or null means no mask; an empty list means identity only.
     // Bundles are unioned, and the token may exercise only the capability bits
@@ -824,7 +829,8 @@ mod test {
                 }"#,
                 Some(CapabilityBit::Assume.into()),
             ),
-            // Unrelated claims that we don't model are tolerated.
+            // Claims that we don't model, such as `session_id`, are tolerated.
+            // `app_metadata` is modeled, and any JSON value of it parses.
             (
                 r#"{
                     "aud": "authenticated",
