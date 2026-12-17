@@ -1,6 +1,6 @@
 # Billing types
 
-Billing code shared by `agent`, `billing-integrations`, and `control-plane-api`. `lib.rs` defines Stripe metadata keys and invoice and payment provider types. `provider.rs` defines the `BillingProvider` trait, which `stripe_impl.rs` implements with Stripe. `db.rs` records a tenant's Stripe customer ID.
+Billing code shared by `agent`, `billing-integrations`, and `control-plane-api`. `lib.rs` defines Stripe metadata keys and invoice and payment provider types. `provider.rs` defines the `BillingProvider` trait, which `stripe_impl.rs` implements with Stripe. `customer.rs` creates a tenant's Stripe customer, and `db.rs` records its ID.
 
 `trial_end` defines the calendar-month trial boundary used by tenant alerts and the
 GraphQL billing plan.

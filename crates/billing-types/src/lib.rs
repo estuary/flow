@@ -2,12 +2,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 mod calculate;
+mod customer;
 mod db;
 pub mod invoices;
 mod provider;
 mod stripe_impl;
 pub(crate) use calculate::{Adjustment, BillingTerms, DailyUsage, calculate};
 pub use calculate::{Invoice, InvoiceUsage, LineItem};
+pub use customer::{billing_email, create_and_record_customer};
 pub use db::record_customer_id;
 pub use provider::{BillingProvider, default_payment_method_id};
 pub use stripe_impl::StripeBillingProvider;
