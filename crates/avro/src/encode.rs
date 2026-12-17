@@ -401,6 +401,17 @@ mod test {
     }
 
     #[test]
+    fn test_union_falls_through_unparseable_double() {
+        let schema = crate::Schema::parse_str(r#"["double", "string"]"#).unwrap();
+
+        let mut buf = Vec::new();
+        crate::encode(&mut buf, &schema, &json!("abc")).unwrap();
+
+        // Variant index 1 (zig-zag 2), then length 3 (zig-zag 6) and the bytes.
+        assert_eq!(buf, [2, 6, b'a', b'b', b'c']);
+    }
+
+    #[test]
     fn test_basic_types() {
         let fixture = json!({
           "type": "object",
