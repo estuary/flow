@@ -49,8 +49,6 @@ pub enum Error {
     KeySchemaMalformed,
     #[error("key components mismatch: expected {expected} but found {actual}")]
     KeyComponentsMismatch { expected: usize, actual: usize },
-    #[error("failed to parse string {0:?} into double")]
-    ParseFloat(String, #[source] std::num::ParseFloatError),
     #[error("schema has two different records named {0}, which Avro forbids")]
     DuplicateRecordName(String),
 }

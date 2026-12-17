@@ -53,7 +53,7 @@ fn is_schema_validation_error(err: &anyhow::Error) -> bool {
     err.chain().any(|e| {
         matches!(
             e.downcast_ref::<avro::Error>(),
-            Some(avro::Error::NotMatched { .. } | avro::Error::ParseFloat(..))
+            Some(avro::Error::NotMatched { .. })
         )
     })
 }
