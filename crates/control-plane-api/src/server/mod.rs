@@ -297,6 +297,7 @@ pub(crate) async fn is_service_account(
     Ok(is_service_account)
 }
 
+#[tracing::instrument(skip_all)]
 pub async fn exchange_refresh_token(
     pg_pool: &sqlx::PgPool,
     refresh_token: &str,

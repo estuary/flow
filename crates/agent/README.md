@@ -24,4 +24,6 @@ authentication headers from the Secret Manager secret
 `OTEL_EXPORTER_OTLP_TRACES_HEADERS:latest`. Cloud Run keeps CPU allocated between
 requests so background export can run.
 
-Export is scoped to requests by `control_plane_api::server::export_filter`. An entry-point span, which declares `otel.kind`, is exported along with every span and event beneath it. Only INFO or above is exported, entry-point spans included. Work outside a request, such as controllers and automations, is not exported. Every request is sampled, so a caller's unsampled `x-estuary-traceparent` does not drop its spans.
+Export is scoped to requests by `control_plane_api::server::export_filter`. An entry-point span, which declares `otel.kind`, is exported along with every span and event beneath it. Only INFO or above is exported, entry-point spans included, other than sqlx's DEBUG events. Work outside a request, such as controllers and automations, is not exported. Every request is sampled, so a caller's unsampled `x-estuary-traceparent` does not drop its spans.
+
+sqlx emits an event as each query, or wait for a pooled connection, ends. They appear as events of the enclosing span, with the elapsed time. Query events include the SQL text but not its parameters.

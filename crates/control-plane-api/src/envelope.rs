@@ -175,7 +175,7 @@ impl Envelope {
             // Assume they don't support it and block server-side.
             // Then use an Retry-After of the epoch to tell our future selves
             // that we must block server-side, should we need to.
-            () = self.refresh.expired().await;
+            self.await_snapshot_refresh().await;
 
             tokens::DateTime::UNIX_EPOCH
         } else {
@@ -199,6 +199,11 @@ impl Envelope {
             retry_after,
             status,
         }))
+    }
+
+    #[tracing::instrument(skip_all)]
+    async fn await_snapshot_refresh(&self) {
+        self.refresh.expired().await
     }
 }
 

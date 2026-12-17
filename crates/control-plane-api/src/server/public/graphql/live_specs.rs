@@ -148,7 +148,7 @@ impl LiveSpec {
 
     /// The fully-resolved effective alert config for this task, merging all
     /// ancestor prefix layers and controller defaults.
-    #[tracing::instrument(name = "LiveSpec.effectiveAlertConfig", skip_all)]
+    #[tracing::instrument(name = "LiveSpec.effectiveAlertConfig", skip_all, fields(catalog_name = %self.catalog_name))]
     async fn effective_alert_config(
         &self,
         ctx: &Context<'_>,
@@ -190,6 +190,7 @@ impl dataloader::Loader<InferredSchemaKey> for super::PgDataLoader {
     type Value = InferredSchema;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "InferredSchemaKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[InferredSchemaKey],
@@ -224,6 +225,7 @@ impl dataloader::Loader<LiveSpecKey> for super::PgDataLoader {
     type Value = LiveSpec;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "LiveSpecKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[LiveSpecKey],
