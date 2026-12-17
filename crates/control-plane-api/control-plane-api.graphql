@@ -526,6 +526,20 @@ type CardPaymentMethodDetails {
 }
 
 """
+A total of `CatalogStatsSummary` that live specs can be ordered by.
+"""
+enum CatalogStat {
+	BYTES_READ_BY_ME
+	BYTES_READ_FROM_ME
+	BYTES_WRITTEN_BY_ME
+	BYTES_WRITTEN_TO_ME
+	DOCS_READ_BY_ME
+	DOCS_READ_FROM_ME
+	DOCS_WRITTEN_BY_ME
+	DOCS_WRITTEN_TO_ME
+}
+
+"""
 A single stored reporting bucket. The stats for a single catalog name over a
 single window of the requested time grain.
 """
@@ -3008,6 +3022,32 @@ type QueryRoot {
 	given grain, over the half-open window `[start, end)`.
 	"""
 	catalogStats(by: CatalogStatsBy!): CatalogStatsConnection!
+	"""
+	Returns the names of live specs that the caller can read, ordered by
+	`stat` summed over the half-open window `[start, end)`.
+	
+	A live spec without stats in the window sorts as zero, and equal totals
+	sort by name. Every match is returned, so that a client can page through
+	one consistent order. The query fails if more than 5,000 live specs match.
+	"""
+	liveSpecsByStat(		catalogType: CatalogType!,
+		"""
+		Case-insensitive text to find in the catalog name, or in the connector title of a capture or materialization. `%` and `_` are wildcards.
+		"""
+		search: String,		stat: CatalogStat!,		descending: Boolean! = true,
+		"""
+		Time grain of the stats to sum.
+		"""
+		grain: CatalogStatsGrain!,
+		"""
+		Inclusive lower bound, which must fall on a `grain` boundary.
+		"""
+		start: DateTime!,
+		"""
+		Exclusive upper bound, which must fall on a `grain` boundary.
+		"""
+		end: DateTime!
+	): [Name!]!
 	"""
 	Returns a discover visible to the caller, or null.
 	"""
