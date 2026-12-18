@@ -1,8 +1,8 @@
 use super::{
-    FLAG_INVALID, FLAG_VALID_ANY_OF, FLAG_VALID_IF_ELSE, FLAG_VALID_IF_THEN, FLAG_VALID_ONE_OF,
-    Frame, FrameSpeculative, KIND_ANY_OR_ONE_OF, KIND_CONTAINER, KIND_IN_PLACE, KIND_ITEMS,
-    KIND_NODE, KIND_NUMBER, KIND_PROPERTIES, KIND_PROPERTY_NAMES, KIND_STRING, KIND_UNEVALUATED,
-    Outcome, ScopedOutcome, Validation,
+    FLAG_ANNOTATED, FLAG_APPLIED, FLAG_INVALID, FLAG_VALID_ANY_OF, FLAG_VALID_IF_ELSE,
+    FLAG_VALID_IF_THEN, FLAG_VALID_ONE_OF, Frame, FrameSpeculative, KIND_ANY_OR_ONE_OF,
+    KIND_CONTAINER, KIND_IN_PLACE, KIND_ITEMS, KIND_NODE, KIND_NUMBER, KIND_PROPERTIES,
+    KIND_PROPERTY_NAMES, KIND_STRING, KIND_UNEVALUATED, Outcome, ScopedOutcome, Validation,
 };
 use crate::{
     AsNode, Node,
@@ -83,8 +83,11 @@ where
         };
         self.visit_node(node, node_type, my_tape_index);
 
-        // Unwind all active frames for `node`.
+        // The caller unwinds the root after all children have left the stack.
         let active = self.active.pop().unwrap() as usize;
+        if active == 1 {
+            return;
+        }
         while self.stack.len() != active {
             self.unwind_frame(child_index, my_tape_index);
         }
@@ -764,6 +767,7 @@ where
                         Outcome::EnumNotMatched
                     }
                     Keyword::Annotation { annotation } => {
+                        frame.flags |= FLAG_ANNOTATED;
                         if let Some(outcome) = (self.filter)(Outcome::Annotation(annotation)) {
                             frame.outcomes.push(ScopedOutcome {
                                 outcome,
@@ -781,6 +785,52 @@ where
         }
     }
 
+    // Only in-place applications remain at the root. Keep their frames until
+    // we know which parents contributed annotations to the final result.
+    #[inline]
+    pub fn unwind_root<const TRACK_ROOT: bool>(&mut self, mut visit: impl FnMut(&'s A)) {
+        const APPLIED_ANNOTATION: u8 = FLAG_APPLIED | FLAG_ANNOTATED;
+        let mut annotated = false;
+        for i in (1..self.stack.len()).rev() {
+            let (parents, frames) = self.stack.split_at_mut(i);
+            let frame = &mut frames[0];
+            let parent = &mut parents[frame.parent_frame as usize];
+            Self::unwind_into::<TRACK_ROOT>(&self.filter, frame, parent, 0, 0);
+            if !TRACK_ROOT {
+                self.stack.truncate(i);
+                continue;
+            }
+            annotated |= frame.flags & APPLIED_ANNOTATION == APPLIED_ANNOTATION;
+
+            // We only need the branch decision and schema. In particular, append
+            // leaves the child's buffer allocated even after moving every outcome.
+            if frame.outcomes.capacity() != 0 {
+                frame.outcomes = Vec::new();
+            }
+            frame.speculative = None;
+        }
+
+        if TRACK_ROOT && annotated && is_valid(self.stack[0].flags) {
+            // Parents precede their children. Discarding a branch discards its subtree.
+            for i in 1..self.stack.len() {
+                let parent = self.stack[i].parent_frame as usize;
+                if self.stack[parent].flags & FLAG_APPLIED == 0 {
+                    self.stack[i].flags &= !FLAG_APPLIED;
+                    continue;
+                }
+                if self.stack[i].flags & APPLIED_ANNOTATION != APPLIED_ANNOTATION {
+                    continue;
+                }
+                for kw in self.stack[i].keywords {
+                    if let Keyword::Annotation { annotation } = kw {
+                        visit(annotation);
+                    }
+                }
+            }
+        }
+        self.stack.truncate(1);
+    }
+
     #[inline]
     fn unwind_frame(&mut self, child_index: usize, tape_index: i32) {
         // Unwind the top Frame in place, and only then drop it. Popping it by
@@ -791,12 +841,12 @@ where
         let frame = &mut frame[0];
         let parent = &mut parents[frame.parent_frame as usize];
 
-        Self::unwind_into(&self.filter, frame, parent, child_index, tape_index);
+        Self::unwind_into::<false>(&self.filter, frame, parent, child_index, tape_index);
         self.stack.truncate(top);
     }
 
     #[inline]
-    fn unwind_into(
+    fn unwind_into<const TRACK_ROOT: bool>(
         filter: &F,
         frame: &mut Frame<'s, A>,
         parent: &mut Frame<'s, A>,
@@ -829,6 +879,9 @@ where
 
         let Some(parent_keyword) = frame.parent_keyword else {
             // We're unwinding our final result into the inert root frame.
+            if TRACK_ROOT {
+                frame.flags |= FLAG_APPLIED;
+            }
             parent.flags = frame.flags;
             std::mem::swap(&mut parent.outcomes, &mut frame.outcomes);
             return;
@@ -930,6 +983,10 @@ where
             _ => unreachable!("{parent_keyword:?}"),
         };
 
+        // A successful `not` discards the annotations of its failing subschema.
+        if TRACK_ROOT && !matches!(parent_keyword, Keyword::Not { .. }) {
+            frame.flags |= FLAG_APPLIED;
+        }
         if parent.outcomes.is_empty() {
             std::mem::swap(&mut parent.outcomes, &mut frame.outcomes);
         } else {
