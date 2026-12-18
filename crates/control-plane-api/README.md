@@ -96,7 +96,7 @@ ID, and original `User-Agent`. Authentication and body rejections are traced too
 Clients continue traces through `x-estuary-traceparent`, which carries a W3C
 `traceparent` value; Cloud Run replaces the standard header.
 
-`server/public/graphql/telemetry.rs` traces GraphQL requests and root fields other than introspection fields. Request spans record operation names and GraphQL errors, including their messages, codes, and paths. `AuthZRetry` errors are not recorded, since the handler answers them with a redirect. Some nested resolvers that do I/O or authorization outside a DataLoader use `#[tracing::instrument(name = "Type.field", skip_all)]`. Existing INFO-or-higher spans and events are exported under the request. The extension does not attach query documents, variables, or results. DataLoader batches inherit the HTTP span because loaders are created before GraphQL execution.
+`server/public/graphql/telemetry.rs` traces GraphQL requests and root fields other than introspection fields. Request spans record operation names and GraphQL errors, including their messages, codes, and paths. `AuthZRetry` errors are not recorded, since the handler answers them with a redirect. Some nested resolvers that do I/O or authorization outside a DataLoader use `#[tracing::instrument(name = "Type.field", skip_all)]`. Existing INFO-or-higher spans and events are exported under the request. The extension does not attach query documents, variables, or results. Annotations name the arguments worth recording in `fields(...)`. Each DataLoader's `load` is annotated too, and its spans are children of the HTTP span because loaders are created before GraphQL execution.
 
 ## Development
 

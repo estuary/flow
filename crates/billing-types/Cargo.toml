@@ -19,6 +19,7 @@ futures = { workspace = true }
 serde = { workspace = true }
 sqlx = { workspace = true }
 strum = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
