@@ -173,6 +173,9 @@ func (f *FlowConsumer) NewStore(shard consumer.Shard, rec *recoverylog.Recorder)
 	if err != nil {
 		return nil, fmt.Errorf("completing shard split: %w", err)
 	}
+	if rec == nil && !useRuntimeV2(shard.Spec().LabelSet) {
+		return nil, fmt.Errorf("shard %s has no recovery log, which runtime v1 requires", shard.Spec().Id)
+	}
 
 	// Note that the if/else blocks below are REQUIRED.
 	// We cannot return a *Capture directly, because it may be nil but a

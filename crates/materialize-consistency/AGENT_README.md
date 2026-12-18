@@ -145,7 +145,7 @@ must survive is rarely a property of its class — and only two exclusions remai
 So a `documentCounter` subject skips **one** scenario. Read the run's `not-applicable` lines
 rather than counting on this list to stay current.
 
-The four split and join scenarios used to be excluded from `documentCounter` as well, because a
+The four split and merge scenarios used to be excluded from `documentCounter` as well, because a
 membership change reaches a counted channel's exposure only by race. They now run for it, asserted in one
 direction only: a pass is accepted and noted, because missing the window is the common case and
 says nothing, while a failure fails the run as `RUNTIME GAP OBSERVED` with the runtime named as the
@@ -207,7 +207,7 @@ whose package is importable — `package connector` with `func main` under `cmd/
 `tests/materialize/testctl/README.md` in the connectors repository for the current list and for
 how to add one; a connector still in `package main` needs converting first.
 
-**A scenario that splits or joins shards needs the subject configured for multi-shard
+**A scenario that splits or merges shards needs the subject configured for multi-shard
 operation.** Where a connector gates that behind a feature flag the harness cannot know the
 flag's name, and a connector run multi-shard without it fails in ways that look like defects
 but are not — so set whatever the connector requires in the config you pass.

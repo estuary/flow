@@ -13,6 +13,7 @@ use std::{
 mod alerts;
 mod discover;
 mod materialize_fixture;
+mod merge_shards;
 mod oauth;
 pub(crate) mod preview_next;
 mod spec;
@@ -85,6 +86,8 @@ pub enum Command {
     ListShards(TaskSelector),
     /// Split each shard of a task on either shuffled key or rotated clock.
     SplitShards(split_shards::Split),
+    /// Merge neighbouring shards of a task on either shuffled key or rotated clock.
+    MergeShards(merge_shards::Merge),
     /// Force a materialization to immediately commit its open transaction,
     /// and wait until that transaction is acknowledged by its endpoint.
     // Former name of `task sync-now`.
@@ -288,6 +291,7 @@ impl Advanced {
                 crate::task::list_shards::do_list_shards(ctx, selector).await
             }
             Command::SplitShards(split) => split_shards::do_split(ctx, split).await,
+            Command::MergeShards(merge) => merge_shards::do_merge(ctx, merge).await,
             Command::SyncNow(sync_now) => crate::task::sync_now::do_sync_now(ctx, sync_now).await,
             Command::GazctlEnv(gazctl_env) => gazctl_env.run(ctx).await,
             Command::PreviewNext(preview) => preview.run(ctx).await,

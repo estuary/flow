@@ -481,35 +481,41 @@ func primaryAssignment(state *allocator.State, id pc.ShardID) (allocator.Assignm
 	return allocator.Assignment{}, 0, false
 }
 
-// recvJoined returns the next value of `respCh`. If shard zero stops being
-// the primary which `join` names, `join` might never be answered, so
-// recvJoined first calls `sendStop`.
+// recvJoined returns the next value of `respCh`. If any shard named in
+// `join` stops being the primary which `join` names (shard zero moved, or a
+// merge deleted a peer which never joins), `join` might never be answered,
+// so recvJoined first calls `sendStop`. Each such case ends the leader's
+// session anyway, so a Stop which crosses a successful Joined costs nothing.
 func recvJoined[R any](state *allocator.State, join *pr.Join, respCh <-chan R, sendStop func()) (R, bool) {
 	var ks = state.KS
-	var shardZero = join.Shards[0]
 	for {
 		// Taken before the check, so an update during the check still wakes us.
 		var updateCh = ks.Update()
 
 		ks.Mu.RLock()
-		var asn, createRev, found = primaryAssignment(state, pc.ShardID(shardZero.Id))
+		var moved *pr.Join_Shard
+		for _, shard := range join.Shards {
+			var asn, createRev, found = primaryAssignment(state, pc.ShardID(shard.Id))
+			if !found ||
+				asn.MemberZone != shard.Reactor.Zone ||
+				asn.MemberSuffix != shard.Reactor.Suffix ||
+				createRev != shard.EtcdCreateRevision {
+				moved = shard
+				break
+			}
+		}
 		var rev = ks.Header.Revision
 		ks.Mu.RUnlock()
 
-		var moved = !found ||
-			asn.MemberZone != shardZero.Reactor.Zone ||
-			asn.MemberSuffix != shardZero.Reactor.Suffix ||
-			createRev != shardZero.EtcdCreateRevision
-
-		if moved {
+		if moved != nil {
 			logrus.WithFields(logrus.Fields{
-				"shardId":                 join.Shards[join.ShardIndex].Id,
-				"joinRevision":            join.EtcdModRevision,
-				"movedRevision":           rev,
-				"shardZero":               shardZero.Id,
-				"shardZeroReactor":        shardZero.Reactor,
-				"shardZeroCreateRevision": shardZero.EtcdCreateRevision,
-			}).Info("shard zero moved while awaiting Joined; abandoning Join")
+				"shardId":             join.Shards[join.ShardIndex].Id,
+				"joinRevision":        join.EtcdModRevision,
+				"movedRevision":       rev,
+				"movedShard":          moved.Id,
+				"movedReactor":        moved.Reactor,
+				"movedCreateRevision": moved.EtcdCreateRevision,
+			}).Info("a shard of the Join moved or was deleted while awaiting Joined; abandoning Join")
 
 			sendStop()
 			var r, ok = <-respCh
