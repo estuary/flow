@@ -89,6 +89,15 @@ impl TenantBilling {
         Ok(Some(PaymentMethod::from(&pm)))
     }
 
+    /// Credit available toward future invoices, in cents. Zero when there is none.
+    async fn credit_balance(&self, ctx: &Context<'_>) -> Result<i64> {
+        let loader = ctx.data::<DataLoader<CustomerDataLoader>>()?;
+        let customer = loader.load_one(self.tenant.clone()).await?;
+        // Stripe's balance is negative when the customer has credit.
+        let balance = customer.and_then(|c| c.balance).unwrap_or(0);
+        Ok((-balance).max(0))
+    }
+
     #[tracing::instrument(name = "TenantBilling.invoices", skip_all)]
     async fn invoices(
         &self,
