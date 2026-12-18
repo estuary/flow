@@ -5,7 +5,6 @@
 
 use super::BillingProvider;
 use anyhow::Context;
-use std::collections::HashMap;
 
 /// The tenant's Stripe customer, or `None` if it has none. A recorded customer
 /// that was deleted in Stripe is also `None`.
@@ -42,10 +41,6 @@ pub async fn find_or_create_customer(
     pool: &sqlx::PgPool,
     provider: &dyn BillingProvider,
     tenant: &str,
-    email: &str,
-    full_name: Option<&str>,
-    billing_name: Option<&str>,
-    address: Option<stripe::Address>,
 ) -> anyhow::Result<stripe::Customer> {
     match lookup(pool, provider, tenant).await? {
         Some(customer) if customer.deleted => anyhow::bail!(
@@ -53,31 +48,8 @@ pub async fn find_or_create_customer(
              clear tenants.stripe_customer_id to create a new customer",
             customer.id
         ),
-        Some(customer) => return Ok(customer),
-        None => {
-            let mut metadata =
-                HashMap::from([("created_by_user_email".to_string(), email.to_string())]);
-            if let Some(name) = full_name {
-                metadata.insert("created_by_user_name".to_string(), name.to_string());
-            }
-            // The billing-contact name is stored in metadata, not `Customer.name`; see
-            // `update_customer_billing_profile`. Set it at creation alongside email and
-            // address so a contact captured before the customer existed is reflected,
-            // rather than waiting for the tenant controller to observe a later edit.
-            if let Some(name) = billing_name {
-                metadata.insert(
-                    billing_types::CUSTOMER_NAME_METADATA_KEY.to_string(),
-                    name.to_string(),
-                );
-            }
-            let customer = provider
-                .create_customer(tenant, Some(email), address, metadata)
-                .await?;
-            billing_types::record_customer_id(pool, tenant, &customer.id)
-                .await
-                .with_context(|| format!("recording created Stripe customer {}", customer.id))?;
-            Ok(customer)
-        }
+        Some(customer) => Ok(customer),
+        None => billing_types::create_and_record_customer(pool, provider, tenant).await,
     }
 }
 
@@ -167,7 +139,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let err = find_or_create_customer(&pool, &provider, TENANT, "a@b.test", None, None, None)
+        let err = find_or_create_customer(&pool, &provider, TENANT)
             .await
             .unwrap_err();
         assert!(err.to_string().contains("is deleted"), "{err:#}");
@@ -183,48 +155,34 @@ mod tests {
         assert_eq!(err.to_string(), format!("tenant '{TENANT}' does not exist"));
 
         insert_tenant(&pool, None).await;
-        let provider = InMemoryBillingProvider::new();
-
-        let address = stripe::Address {
-            line1: Some("1 Billing Way".to_string()),
-            ..Default::default()
-        };
-        let created = find_or_create_customer(
-            &pool,
-            &provider,
-            TENANT,
-            "billing@example.test",
-            Some("Billing User"),
-            Some("Accounts Payable"),
-            Some(address),
+        sqlx::query(
+            r#"update tenants set billing_emails = '{billing@example.test,cc@example.test}',
+                billing_name = 'Accounts Payable', billing_address = '{"line1": "1 Billing Way"}'"#,
         )
+        .execute(&pool)
         .await
         .unwrap();
+        let provider = InMemoryBillingProvider::new();
+        let created = find_or_create_customer(&pool, &provider, TENANT)
+            .await
+            .unwrap();
         assert_eq!(created.email.as_deref(), Some("billing@example.test"));
         assert_eq!(
             created.address.as_ref().and_then(|a| a.line1.as_deref()),
             Some("1 Billing Way")
         );
-        let metadata = created.metadata.as_ref().unwrap();
         assert_eq!(
-            metadata
-                .get(billing_types::TENANT_METADATA_KEY)
-                .map(String::as_str),
-            Some(TENANT)
-        );
-        assert_eq!(
-            metadata.get("created_by_user_email").map(String::as_str),
-            Some("billing@example.test")
-        );
-        assert_eq!(
-            metadata.get("created_by_user_name").map(String::as_str),
-            Some("Billing User")
-        );
-        assert_eq!(
-            metadata
-                .get(billing_types::CUSTOMER_NAME_METADATA_KEY)
-                .map(String::as_str),
-            Some("Accounts Payable")
+            created.metadata,
+            Some(std::collections::HashMap::from([
+                (
+                    billing_types::TENANT_METADATA_KEY.to_string(),
+                    TENANT.to_string()
+                ),
+                (
+                    billing_types::CUSTOMER_NAME_METADATA_KEY.to_string(),
+                    "Accounts Payable".to_string()
+                ),
+            ]))
         );
         assert_eq!(recorded(&pool).await.as_deref(), Some(created.id.as_str()));
 
@@ -234,5 +192,45 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("is billed to"), "{err:#}");
         assert_eq!(recorded(&pool).await.as_deref(), Some(created.id.as_str()));
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn billing_email_falls_back_to_the_earliest_admin(pool: sqlx::PgPool) {
+        insert_tenant(&pool, None).await;
+        let billing_email = || billing_types::billing_email(&pool, TENANT);
+        assert_eq!(billing_email().await.unwrap(), None);
+
+        sqlx::raw_sql(
+            r#"
+            insert into auth.users (id, email, created_at) values
+                ('11111111-1111-1111-1111-111111111111', 'bot@example.test', '2026-01-01'),
+                ('22222222-2222-2222-2222-222222222222', 'reader@example.test', '2026-01-02'),
+                ('33333333-3333-3333-3333-333333333333', 'first@example.test', '2026-01-03'),
+                ('44444444-4444-4444-4444-444444444444', 'second@example.test', '2026-01-04');
+            insert into internal.service_accounts (user_id, catalog_name, created_by) values
+                ('11111111-1111-1111-1111-111111111111', 'acmeCo/bot', '33333333-3333-3333-3333-333333333333');
+            insert into user_grants (user_id, object_role, capability) values
+                ('11111111-1111-1111-1111-111111111111', 'acmeCo/', 'admin'),
+                ('22222222-2222-2222-2222-222222222222', 'acmeCo/', 'read'),
+                ('44444444-4444-4444-4444-444444444444', 'acmeCo/', 'admin'),
+                ('33333333-3333-3333-3333-333333333333', 'acmeCo/', 'admin');
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            billing_email().await.unwrap().as_deref(),
+            Some("first@example.test")
+        );
+
+        sqlx::query("update tenants set billing_emails = '{billing@example.test}'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            billing_email().await.unwrap().as_deref(),
+            Some("billing@example.test")
+        );
     }
 }
