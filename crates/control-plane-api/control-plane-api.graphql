@@ -3020,6 +3020,10 @@ type QueryRoot {
 	User grants visible to the caller, optionally narrowed by `filter`.
 	"""
 	userGrants(filter: UserGrantsFilter, after: String, first: Int): UserGrantConnection!
+	"""
+	Role grants visible to the caller, optionally narrowed by `filter`.
+	"""
+	roleGrants(filter: RoleGrantsFilter, after: String, first: Int): RoleGrantConnection!
 }
 
 """
@@ -3116,6 +3120,77 @@ type RestrictedToken {
 	"""
 	prefixes: [String!]!
 	expiresAt: DateTime!
+}
+
+"""
+A grant a role holds on another prefix.
+"""
+type RoleGrant {
+	"""
+	The grant's ID.
+	"""
+	id: Id!
+	"""
+	The role holding the grant.
+	"""
+	subjectRole: Prefix!
+	"""
+	The prefix the grant applies to.
+	"""
+	objectRole: Prefix!
+	"""
+	Capability bundles the grant conveys.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
+	"""
+	Optional description of the grant.
+	"""
+	detail: String
+	"""
+	When the grant was created.
+	"""
+	createdAt: DateTime!
+	"""
+	When the grant was last updated.
+	"""
+	updatedAt: DateTime!
+}
+
+type RoleGrantConnection {
+	"""
+	Information to aid in pagination.
+	"""
+	pageInfo: PageInfo!
+	"""
+	A list of edges.
+	"""
+	edges: [RoleGrantEdge!]!
+}
+
+"""
+An edge in a connection.
+"""
+type RoleGrantEdge {
+	"""
+	The item at the end of the edge
+	"""
+	node: RoleGrant!
+	"""
+	A cursor for use in pagination
+	"""
+	cursor: String!
+}
+
+"""
+Composable filter for the `roleGrants` query. Every field only narrows
+the result set.
+"""
+input RoleGrantsFilter {
+	"""
+	Grants whose subject or object role matches, e.g.
+	`startsWith: "acmeCo/"` for the grants of a tenant.
+	"""
+	prefix: PrefixFilter
 }
 
 """

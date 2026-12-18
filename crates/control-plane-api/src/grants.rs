@@ -131,15 +131,96 @@ pub async fn fetch_user_grants_page(
     let has_next = rows.len() > limit;
     rows.truncate(limit);
 
-    // convert legacy tier to capability bundle if not already present,
-    // so that the legacy tier is always represented in the capability bundles.
     for row in &mut rows {
-        if let Some(tier) = row.legacy_tier.bundle()
-            && !row.capability_bundles.contains(&tier)
-        {
-            row.capability_bundles.insert(0, tier);
-        }
+        add_tier_bundle(row.legacy_tier, &mut row.capability_bundles);
+    }
+    Ok((rows, has_next))
+}
+
+/// A role_grant.
+#[derive(Debug, Clone)]
+pub struct RoleGrantRow {
+    pub id: models::Id,
+    pub subject_role: models::Prefix,
+    pub object_role: models::Prefix,
+    pub legacy_tier: models::authz::LegacyTier,
+    /// Capability bundles the grant conveys: the equivalent bundle of its
+    /// legacy tier, and its other bundles.
+    pub capability_bundles: Vec<models::authz::CapabilityBundle>,
+    pub detail: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Fetch a page of role grants ordered by id, and whether more follow it.
+/// A grant is included if its subject or object role is under one of
+/// `managed`. `prefix_starts_with` and `prefix_in` narrow it to grants whose
+/// subject or object role matches.
+pub async fn fetch_role_grants_page(
+    pool: &sqlx::PgPool,
+    managed: &[String],
+    prefix_starts_with: Option<&str>,
+    prefix_in: Option<&[String]>,
+    after: Option<models::Id>,
+    limit: usize,
+) -> sqlx::Result<(Vec<RoleGrantRow>, bool)> {
+    let mut rows = sqlx::query_as!(
+        RoleGrantRow,
+        r#"
+        SELECT
+            g.id AS "id!: models::Id",
+            g.subject_role AS "subject_role!: models::Prefix",
+            g.object_role AS "object_role!: models::Prefix",
+            g.capability AS "legacy_tier!: models::authz::LegacyTier",
+            g.bundles AS "capability_bundles!: Vec<models::authz::CapabilityBundle>",
+            g.detail,
+            g.created_at AS "created_at!: chrono::DateTime<chrono::Utc>",
+            g.updated_at AS "updated_at!: chrono::DateTime<chrono::Utc>"
+        FROM public.role_grants g
+        WHERE g.id IN (
+                SELECT s.id
+                FROM unnest($1::text[]) p(prefix)
+                JOIN public.role_grants s ON s.subject_role::text ^@ p.prefix
+                UNION ALL
+                SELECT o.id
+                FROM unnest($1::text[]) p(prefix)
+                JOIN public.role_grants o ON o.object_role::text ^@ p.prefix
+              )
+          AND ($2::text IS NULL OR g.subject_role::text ^@ $2 OR g.object_role::text ^@ $2)
+          AND ($3::text[] IS NULL OR g.subject_role::text = ANY($3) OR g.object_role::text = ANY($3))
+          AND ($4::flowid IS NULL OR g.id > $4::flowid)
+        ORDER BY g.id
+        LIMIT $5 + 1
+        "#,
+        managed,
+        prefix_starts_with,
+        prefix_in,
+        after as Option<models::Id>,
+        limit as i64,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let has_next = rows.len() > limit;
+    rows.truncate(limit);
+
+    for row in &mut rows {
+        add_tier_bundle(row.legacy_tier, &mut row.capability_bundles);
     }
 
     Ok((rows, has_next))
+}
+
+/// Puts the equivalent bundle of a grant's legacy tier first in its
+/// `bundles`, unless they already include it, so that the bundles describe
+/// all the grant conveys.
+fn add_tier_bundle(
+    legacy_tier: models::authz::LegacyTier,
+    bundles: &mut Vec<models::authz::CapabilityBundle>,
+) {
+    if let Some(tier) = legacy_tier.bundle()
+        && !bundles.contains(&tier)
+    {
+        bundles.insert(0, tier);
+    }
 }
