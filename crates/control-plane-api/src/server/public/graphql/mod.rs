@@ -48,6 +48,7 @@ mod publication_history;
 mod publications;
 mod refresh_tokens;
 mod restricted_tokens;
+mod role_grants;
 mod scalars;
 mod secrets;
 mod service_accounts;
@@ -116,6 +117,7 @@ pub struct QueryRoot(
     discovers::DiscoversQuery,
     publications::PublicationsQuery,
     user_grants::UserGrantsQuery,
+    role_grants::RoleGrantsQuery,
 );
 
 // Represents the portion of the GraphQL schema that deals with mutations.
