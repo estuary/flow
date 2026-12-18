@@ -50,13 +50,11 @@ this crate: reading live journals needs a logged-in user token, which only
 `flowctl` has. A segment-fed run returns `None` for the service and never dials
 shuffle at all.
 
-**Writing segments bypasses journals, not the consumer.** `segments` writes real
-`shuffle::log` blocks and mirrors the live slice actor's behavior exactly —
-synthetic document UUIDs, the schema-valid flag from validation, the packed
-shuffle key, and key-hash routing to the owning shard. The consumer therefore
-reads these documents on precisely the same path it reads live ones. A
-consequence: a shard's reader reconstructs segment filenames from *its own*
-index, so a multi-shard writer must author each stream under the matching shard
+**Writing segments.** `segments` writes real `shuffle::log` blocks with
+synthetic document UUIDs, validation flags, packed shuffle keys and key-hash
+routing. Unchecked fixtures assume validity and skip the schema check
+that flags lone deletions. Each shard reconstructs
+segment filenames from its own index, so writers must use the matching shard
 index (`ShardWriter::new`). `ShardWriter::with_segment_threshold` rolls segments
 sooner, for a caller which bounds its standing on-disk backlog: sealed segments
 are the granularity that backlog is accounted and reclaimed at.

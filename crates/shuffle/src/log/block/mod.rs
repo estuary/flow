@@ -79,7 +79,7 @@ pub struct BlockMeta {
     pub producer_bid: u16,
     /// Publication flags of this document, matching `slice::read::Meta::flags`.
     /// Bits 0-9: UUID transaction flags (OUTSIDE_TXN, CONTINUE_TXN, etc.).
-    /// Bit 15 (`FLAGS_SCHEMA_VALID = 0x8000`): document passed JSON Schema validation.
+    /// Bits 14-15 carry [`crate::validation_flags`].
     pub flags: u16,
     /// Producer Clock of this document.
     pub clock: u64,

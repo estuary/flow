@@ -423,11 +423,11 @@ pub fn push_binding(
 
 /// Build the shuffle log Append of `heap` as a document of binding `bi`, as
 /// the live slice does: stamp its synthetic UUID, archive it, set the
-/// schema-valid flag, and pack its shuffle key. It touches no transaction
+/// validation flags, and pack its shuffle key. It touches no transaction
 /// state, so documents may be built in parallel and then pushed in order.
 ///
-/// Without a `validator` the document is flagged valid unchecked: the caller
-/// vouches for it.
+/// Without a `validator` the caller vouches for validity and the shuffle
+/// omits the schema-driven root deletion flag.
 #[allow(clippy::too_many_arguments)]
 pub fn build_append<'alloc>(
     heap: &mut doc::HeapNode<'alloc>,
@@ -455,10 +455,11 @@ pub fn build_append<'alloc>(
     let archive = heap.to_archive();
     let archived = doc::ArchivedNode::from_archive(archive.as_slice());
 
-    let mut flags = uuid::Flags::OUTSIDE_TXN.0 as u32;
-    if validator.is_none_or(|validator| validator.is_valid(archived)) {
-        flags |= shuffle::FLAGS_SCHEMA_VALID as u32;
-    }
+    let flags = uuid::Flags::OUTSIDE_TXN.0
+        | match validator {
+            Some(validator) => shuffle::validation_flags(validator, archived),
+            None => shuffle::FLAGS_SCHEMA_VALID,
+        };
 
     packed_key.clear();
     doc::Extractor::extract_all(
@@ -477,7 +478,7 @@ pub fn build_append<'alloc>(
         read_delay: binding.read_delay.as_u64(),
         producer: FIXTURE_PRODUCER.as_i64(),
         clock: doc_clock.as_u64(),
-        flags,
+        flags: flags.into(),
         packed_key: packed_key.split().freeze(),
         source_byte_length: doc_archived.len() as u32,
         doc_archived,
