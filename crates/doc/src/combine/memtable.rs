@@ -339,13 +339,35 @@ impl MemTable {
         front: bool,
         known_valid: bool,
     ) -> Result<(), Error> {
+        let meta = Meta::from_packed_prefix(binding, packed_key_prefix, front, known_valid);
+        self.add_embedded_inner(meta, embedded, false)
+    }
+
+    /// Add a prevalidated shuffle document with its root deletion decision.
+    pub fn add_validated_embedded<'s>(
+        &'s self,
+        binding: u16,
+        packed_key_prefix: &[u8; 16],
+        embedded: HeapEmbedded<'s>,
+        deleted: bool,
+    ) -> Result<(), Error> {
+        let meta = Meta::from_packed_prefix(binding, packed_key_prefix, false, true);
+        self.add_embedded_inner(meta, embedded, deleted)
+    }
+
+    fn add_embedded_inner<'s>(
+        &'s self,
+        mut meta: Meta,
+        embedded: HeapEmbedded<'s>,
+        deleted: bool,
+    ) -> Result<(), Error> {
         // Safety: mutable borrow does not escape this function.
         let entries = unsafe { &mut *self.entries.get() };
 
         // Debug assertion: verify packed key prefix matches what we'd extract.
         #[cfg(debug_assertions)]
         {
-            let keys = &entries.spec.keys[binding as usize];
+            let keys = &entries.spec.keys[meta.binding()];
             Extractor::extract_all(
                 embedded.get(),
                 keys,
@@ -353,21 +375,23 @@ impl MemTable {
                 &mut entries.scratch,
                 None,
             );
-            debug_assert!(
-                entries
-                    .scratch
-                    .starts_with(&packed_key_prefix[..13.min(entries.scratch.len())]),
-                "packed_key_prefix mismatch: expected {:?}, got {:?}",
-                &packed_key_prefix[..13],
-                &entries.scratch[..13.min(entries.scratch.len())],
+            let prefix = &meta.0[2..];
+            let len = prefix.len().min(entries.scratch.len());
+            debug_assert_eq!(
+                &prefix[..len],
+                &entries.scratch[..len],
+                "packed_key_prefix mismatch"
             );
             entries.scratch.clear();
+        }
+
+        if deleted && entries.spec.is_full[meta.binding()] {
+            meta.set_deleted(true);
         }
 
         let raw = embedded.as_u64le_slice();
         let root = HeapRoot::Embedded(raw.as_ptr(), raw.len() as u32);
 
-        let meta = Meta::from_packed_prefix(binding, packed_key_prefix, front, known_valid);
         entries.queued.push(HeapEntry { meta, root });
 
         if entries.should_compact() {
@@ -446,14 +470,13 @@ impl MemTable {
                 continue;
             }
             let validator = spec.validator_index[doc.meta.binding()] as usize;
-            let outcomes = validate_root(
+            let outcomes = validate_output(
                 &doc.root,
                 &mut spec.validators[validator],
                 &spec.names[validator],
-                doc.meta.binding(),
-                validation::redact_filter,
+                spec.is_full[doc.meta.binding()],
+                &mut doc.meta,
             )?;
-            doc.meta.set_known_valid(true);
 
             if outcomes.is_empty() {
                 continue; // No need to apply redaction outcomes.
@@ -524,10 +547,6 @@ impl MemDrainer {
             }
         }
 
-        if stale_front {
-            meta.set_front(); // Transfer stale existence onto the fresh output.
-        }
-
         let binding = meta.binding();
         let validator = self.spec.validator_index[binding] as usize;
 
@@ -535,6 +554,13 @@ impl MemDrainer {
         let keys = self.spec.keys[binding].as_ref();
         let name = &self.spec.names[validator];
         let validator = &mut self.spec.validators[validator];
+
+        // A loaded document is already reduced. Only a lone source needs its
+        // own deletion annotation. Otherwise the last reduction decides.
+        let mut check_delete = is_full && !meta.front();
+        if stale_front {
+            meta.set_front(); // Transfer stale existence onto the fresh output.
+        }
 
         // Attempt to reduce additional entries.
         while let Some(next) = self.it.peek() {
@@ -559,6 +585,7 @@ impl MemDrainer {
 
             match reduce_roots(&root, &next.root, &rhs_outcomes, &self.zz_alloc, is_full) {
                 Ok((node, deleted)) => {
+                    check_delete = false;
                     meta.set_deleted(deleted);
                     meta.set_known_valid(false); // Must re-validate.
                     root = HeapRoot::from_heap_node(node);
@@ -575,8 +602,7 @@ impl MemDrainer {
         let outcomes = if meta.known_valid() {
             Vec::new() // Skip validation.
         } else {
-            meta.set_known_valid(true); // Optimistic.
-            validate_root(&root, validator, name, binding, validation::redact_filter)?
+            validate_output(&root, validator, name, check_delete, &mut meta)?
         };
 
         // If we don't need to apply redaction outcomes, return the root as-is.
@@ -644,6 +670,39 @@ fn compare_root_keys(keys: &[Extractor], l: &HeapRoot, r: &HeapRoot) -> Ordering
         (Err(le), Ok(rh)) => Extractor::compare_key(keys, le.get(), &rh),
         (Err(le), Err(re)) => Extractor::compare_key(keys, le.get(), re.get()),
     }
+}
+
+/// Remember a lone source's deletion decision before redaction. Spilled
+/// entries carry it in Meta so that drain can skip validation.
+#[inline]
+fn validate_output<'v>(
+    root: &HeapRoot,
+    validator: &'v mut crate::Validator,
+    name: &str,
+    check_delete: bool,
+    meta: &mut Meta,
+) -> Result<Vec<validation::ScopedOutcome<'v>>, Error> {
+    let outcomes = if check_delete {
+        let (outcomes, deleted) = match root.access() {
+            Ok(node) => validator.validate_with_delete(&node, validation::redact_filter),
+            Err(embedded) => {
+                validator.validate_with_delete(embedded.get(), validation::redact_filter)
+            }
+        }
+        .map_err(|invalid| Error::FailedValidation(failed_name(name, meta.binding()), invalid))?;
+        meta.set_deleted(deleted);
+        outcomes
+    } else {
+        validate_root(
+            root,
+            validator,
+            name,
+            meta.binding(),
+            validation::redact_filter,
+        )?
+    };
+    meta.set_known_valid(true);
+    Ok(outcomes)
 }
 
 /// Validate a HeapRoot, dispatching through `access()`.

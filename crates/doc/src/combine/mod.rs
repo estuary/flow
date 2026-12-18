@@ -612,6 +612,62 @@ mod test {
             .unwrap()
     }
 
+    fn force_spill(acc: &mut Accumulator) {
+        let (spec, alloc) = acc
+            .memtable
+            .take()
+            .unwrap()
+            .spill(&mut acc.spill, CHUNK_TARGET_SIZE)
+            .unwrap();
+        acc.memtable = Some(MemTable::new_in(spec, alloc));
+    }
+
+    #[test]
+    fn test_full_reduction_delete() {
+        let schema = br#"{
+            "if": {"required": ["retired"]},
+            "then": {"reduce": {"strategy": "merge", "delete": true}},
+            "else": {"reduce": {"strategy": "merge"}}
+        }"#;
+        for spill in [false, true] {
+            let spec = Spec::with_bindings(
+                [true, false]
+                    .map(|full| (full, vec![Extractor::new("/key", &SerPolicy::noop())], 0)),
+                [(
+                    "rows",
+                    Validator::new(crate::validation::build_bundle(schema).unwrap()).unwrap(),
+                )],
+                Vec::new(),
+            );
+            let mut acc = Accumulator::new(spec, tempfile::tempfile().unwrap()).unwrap();
+            let mt = acc.memtable().unwrap();
+            for (binding, key) in [(0, "lone"), (0, "merged"), (1, "delta")] {
+                let doc = json!({"key": key, "retired": true});
+                mt.add(binding, HeapNode::from_node(&doc, mt.alloc()), false)
+                    .unwrap();
+            }
+            if spill {
+                force_spill(&mut acc);
+            }
+
+            // The merge keeps "retired" but its own reduction overrides the delete.
+            let mt = acc.memtable().unwrap();
+            let update = json!({"key": "merged"});
+            mt.add(0, HeapNode::from_node(&update, mt.alloc()), false)
+                .unwrap();
+
+            let mut drainer = acc.into_drainer().unwrap();
+            assert_eq!(matches!(&drainer, Drainer::Spill { .. }), spill);
+            for (key, deleted) in [("lone", true), ("merged", false), ("delta", false)] {
+                let doc = drainer.drain_next().unwrap().unwrap();
+                let value = serde_json::to_value(SerPolicy::noop().on_owned(&doc.root)).unwrap();
+                assert_eq!(value, json!({"key": key, "retired": true}));
+                assert_eq!(doc.meta.deleted(), deleted, "{key}, spill={spill}");
+            }
+            assert!(drainer.drain_next().unwrap().is_none());
+        }
+    }
+
     #[test]
     fn test_accumulator_mem_only() {
         let spill = tempfile::tempfile().unwrap();
@@ -714,14 +770,7 @@ mod test {
             mt.add(0, node, false).unwrap();
         }
 
-        // Force a spill by taking the memtable and spilling it.
-        let (spec, alloc) = acc
-            .memtable
-            .take()
-            .unwrap()
-            .spill(&mut acc.spill, CHUNK_TARGET_SIZE)
-            .unwrap();
-        acc.memtable = Some(MemTable::new_in(spec, alloc));
+        force_spill(&mut acc);
 
         // Add more documents to a fresh memtable (second segment).
         for doc_json in [
