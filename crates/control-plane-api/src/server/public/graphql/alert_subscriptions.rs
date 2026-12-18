@@ -38,7 +38,10 @@ impl AlertSubscriptionsQuery {
         .await?;
 
         let mut conn = env.pg_pool.acquire().await?;
-        let alerts = fetch_alert_subscriptions_prefixed_by(&by.prefix, &mut conn).await?;
+        let mut alerts = fetch_alert_subscriptions_prefixed_by(&by.prefix, &mut conn).await?;
+        for subscription in &mut alerts {
+            filter_stored_alert_types(subscription);
+        }
         Ok(alerts)
     }
 }
@@ -82,11 +85,9 @@ impl AlertSubscriptionsMutation {
             )));
         }
 
-        let mut resolved_alert_types: Vec<AlertType> = alert_types
-            .as_deref()
-            .unwrap_or(default_alert_types())
-            .to_vec();
-        ensure_system_alerts(&mut resolved_alert_types);
+        let mut resolved_alert_types =
+            alert_types.unwrap_or_else(|| default_alert_types().to_vec());
+        apply_subscription_scope(&prefix, &mut resolved_alert_types, true);
 
         let updated = create_alert_subscription(
             prefix.as_str(),
@@ -135,11 +136,8 @@ impl AlertSubscriptionsMutation {
             )));
         };
 
-        let mut resolved_alert_types: Vec<AlertType> = alert_types
-            .as_deref()
-            .unwrap_or(&existing.alert_types)
-            .to_vec();
-        ensure_system_alerts(&mut resolved_alert_types);
+        let mut resolved_alert_types = alert_types.unwrap_or(existing.alert_types);
+        apply_subscription_scope(&prefix, &mut resolved_alert_types, true);
 
         let new_detail = detail.as_deref().or(existing.detail.as_deref());
 
@@ -171,7 +169,7 @@ impl AlertSubscriptionsMutation {
         super::verify_authorization(env, [&prefix], models::authz::CapabilityBit::ManageAlerts)
             .await?;
 
-        let Some(existing) =
+        let Some(mut existing) =
             delete_alert_subscription(prefix.as_str(), email.as_str(), &env.pg_pool).await?
         else {
             return Err(async_graphql::Error::new(format!(
@@ -179,6 +177,7 @@ impl AlertSubscriptionsMutation {
             )));
         };
         tracing::info!(%prefix, %email, "deleted alert subscription");
+        filter_stored_alert_types(&mut existing);
         Ok(existing)
     }
 }
@@ -194,7 +193,24 @@ fn default_alert_types() -> &'static [AlertType] {
     &DEFAULTS
 }
 
-fn ensure_system_alerts(alert_types: &mut Vec<AlertType>) {
+// Stored subscriptions may include tenant alerts that fetch_recipients can
+// only deliver to the tenant prefix.
+fn filter_stored_alert_types(subscription: &mut AlertSubscription) {
+    apply_subscription_scope(
+        &subscription.catalog_prefix,
+        &mut subscription.alert_types,
+        false,
+    );
+}
+
+fn apply_subscription_scope(prefix: &str, alert_types: &mut Vec<AlertType>, ensure_system: bool) {
+    if models::tenant_from(prefix) != prefix {
+        alert_types.retain(|ty| !ty.is_tenant_alert());
+        return;
+    }
+    if !ensure_system {
+        return;
+    }
     for system_alert in AlertType::all().iter().filter(|ty| ty.is_system()) {
         if !alert_types.contains(system_alert) {
             alert_types.push(*system_alert);
@@ -292,7 +308,6 @@ mod test {
                createAlertSubscription(
                  prefix: "aliceCo/nested/"
                  email: "different@example.test"
-                 alertTypes: ["shard_failed","auto_discover_failed"]
                ) {
                catalogPrefix
                email
@@ -309,12 +324,8 @@ mod test {
           "data": {
             "createAlertSubscription": {
               "alertTypes": [
-                "shard_failed",
-                "auto_discover_failed",
-                "free_trial",
-                "free_trial_ending",
-                "free_trial_stalled",
-                "missing_payment_method"
+                "data_movement_stalled",
+                "bindings_auto_disabled"
               ],
               "catalogPrefix": "aliceCo/nested/",
               "destination": "mailto:different@example.test",
@@ -368,7 +379,12 @@ mod test {
                updateAlertSubscription(
                  prefix: "aliceCo/nested/"
                  email: "different@example.test"
-                 alertTypes: ["auto_discover_failed"]
+                 alertTypes: [
+                   "free_trial"
+                   "auto_discover_failed"
+                   "missing_payment_method"
+                   "billing_threshold_exceeded"
+                 ]
                  detail: "new detail"
                ) {
                catalogPrefix
@@ -387,11 +403,7 @@ mod test {
           "data": {
             "updateAlertSubscription": {
               "alertTypes": [
-                "auto_discover_failed",
-                "free_trial",
-                "free_trial_ending",
-                "free_trial_stalled",
-                "missing_payment_method"
+                "auto_discover_failed"
               ],
               "catalogPrefix": "aliceCo/nested/",
               "destination": "mailto:different@example.test",
@@ -444,12 +456,22 @@ mod test {
         }
         "#);
 
+        // Simulate a nested subscription that already has a tenant alert stored.
+        sqlx::query(
+            "UPDATE alert_subscriptions SET include_alert_types = array_append(include_alert_types, 'free_trial')
+             WHERE catalog_prefix = 'aliceCo/nested/'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let list_response: serde_json::Value = server
             .graphql(
                 &serde_json::json!({
                     "query": r#"query {
                         alertSubscriptions(by: {prefix: "aliceCo/"}) {
                         catalogPrefix
+                        alertTypes
                         email
                         destination
                         detail
@@ -464,6 +486,9 @@ mod test {
           "data": {
             "alertSubscriptions": [
               {
+                "alertTypes": [
+                  "auto_discover_failed"
+                ],
                 "catalogPrefix": "aliceCo/nested/",
                 "destination": "mailto:different@example.test",
                 "detail": "new detail",
@@ -475,9 +500,7 @@ mod test {
         "#);
     }
 
-    /// Verifies that system alert types cannot be removed from a subscription.
-    /// Even when a user updates to only non-system types, the system types
-    /// are re-injected.
+    /// System alerts are mandatory on the tenant prefix.
     #[sqlx::test(
         migrations = "../../supabase/migrations",
         fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
