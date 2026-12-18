@@ -508,8 +508,9 @@ pub mod log_request {
         /// Publication clock of the document, extracted from its UUID.
         #[prost(fixed64, tag = "7")]
         pub clock: u64,
-        /// Publication flags of the document, extracted from its UUID.
-        /// Bit 15 (FLAGS_SCHEMA_VALID = 0x8000) is set when the document passes schema validation.
+        /// Publication flags and schema validation results.
+        /// Bit 15 (FLAGS_SCHEMA_VALID = 0x8000) is set for a valid document.
+        /// Bit 14 (FLAGS_ROOT_DELETE = 0x4000) marks a root deletion for full reduction.
         /// Bits 0-9 carry UUID transaction flags (OUTSIDE_TXN, CONTINUE_TXN, etc.).
         #[prost(uint32, tag = "8")]
         pub flags: u32,

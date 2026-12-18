@@ -190,8 +190,7 @@ pub struct Meta {
     pub end_offset: i64,
     /// Publication Clock of `doc` (extracted from its UUID).
     pub clock: uuid::Clock,
-    /// Publication Flags of `doc` (extracted from its UUID).
-    /// Bit 15 (`FLAGS_SCHEMA_VALID`) is set when the document passes schema validation.
+    /// UUID publication flags combined with [`crate::validation_flags`].
     pub flags: uuid::Flags,
     /// Publication Producer of `doc` (extracted from its UUID).
     pub producer: uuid::Producer,
@@ -244,7 +243,7 @@ pub fn extract_metas(
     for (bytes, end_offset) in transcoded.iter() {
         let archived = doc::ArchivedNode::from_archive(bytes);
 
-        let (producer, clock, flags) = uuid_ptr
+        let (producer, clock, mut flags) = uuid_ptr
             .query(archived)
             .and_then(|node| match node {
                 doc::ArchivedNode::String(s) => proto_gazette::uuid::parse_str(s).ok(),
@@ -287,11 +286,9 @@ pub fn extract_metas(
             }
         };
 
-        let flags = if !flags.is_ack() && validator.is_valid(archived) {
-            uuid::Flags(flags.0 | crate::FLAGS_SCHEMA_VALID)
-        } else {
-            flags
-        };
+        if !flags.is_ack() {
+            flags.0 |= crate::validation_flags(validator, archived);
+        }
 
         let meta = Meta {
             begin_offset,
@@ -640,9 +637,12 @@ mod test {
 
     #[test]
     fn test_extract_metas() {
-        // Schema requires "required_field", exercising valid, invalid, ACK bypass,
-        // and backfill marker (begin / complete) ACK paths.
-        let schema = br#"{"type":"object","required":["required_field"]}"#;
+        // Only the document with "other" is invalid. ACKs would also be
+        // flagged as deletions if they went through validation.
+        let schema = br#"{
+            "properties": {"other": false},
+            "reduce": {"strategy": "merge", "delete": true}
+        }"#;
         let bundle = doc::validation::build_bundle(schema).unwrap();
         let mut validator = doc::Validator::new(bundle).unwrap();
 
