@@ -3016,6 +3016,10 @@ type QueryRoot {
 	Returns the publication if the caller initiated it, and null otherwise.
 	"""
 	publication(id: Id!): Publication
+	"""
+	User grants visible to the caller, optionally narrowed by `filter`.
+	"""
+	userGrants(filter: UserGrantsFilter, after: String, first: Int): UserGrantConnection!
 }
 
 """
@@ -3210,7 +3214,7 @@ type ServiceAccount {
 	createdByEmail: String
 	createdAt: DateTime!
 	lastUsedAt: DateTime
-	grants: [UserGrant!]!
+	grants: [ServiceAccountGrant!]!
 	apiKeys: [ServiceAccountApiKey!]!
 }
 
@@ -3255,6 +3259,28 @@ type ServiceAccountEdge {
 	A cursor for use in pagination
 	"""
 	cursor: String!
+}
+
+"""
+A grant held by a service account: the prefix it may act on and the
+capability bundles it holds there. An account's access is the union of its
+grants, which may span multiple prefixes independent of its catalog_name
+anchor.
+"""
+type ServiceAccountGrant {
+	prefix: Prefix!
+	"""
+	The legacy tier of the grant. It omits the grant's other bundles.
+	"""
+	capability: Capability! @deprecated(reason: "Use `ServiceAccountGrant.capabilityBundles` instead.")
+	"""
+	Capability bundles the grant conveys: the equivalent bundle of its
+	legacy tier, and its other bundles.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
+	detail: String
+	createdAt: DateTime!
+	updatedAt: DateTime!
 }
 
 type SetBillingContactPayload {
@@ -3732,25 +3758,72 @@ type UsBankAccountPaymentMethodDetails {
 }
 
 """
-A user_grant held by a service account: the prefix it may act on and the
-capability bundles it holds there. An account's access is the union of its
-grants, which may span multiple prefixes independent of its catalog_name
-anchor.
+A user of the platform.
+"""
+type User {
+	id: UUID!
+	email: String
+	fullName: String
+	avatarUrl: String
+}
+
+"""
+A grant a user holds on a prefix.
 """
 type UserGrant {
+	"""
+	The grant's ID.
+	"""
+	id: Id!
+	"""
+	The user holding the grant.
+	"""
+	user: User!
+	"""
+	The prefix the grant applies to.
+	"""
 	prefix: Prefix!
 	"""
-	The legacy tier of the grant. It omits the grant's other bundles.
-	"""
-	capability: Capability! @deprecated(reason: "Use `UserGrant.capabilityBundles` instead.")
-	"""
-	Capability bundles the grant conveys: the equivalent bundle of its
-	legacy tier, and its other bundles.
+	Capability bundles the grant conveys.
 	"""
 	capabilityBundles: [CapabilityBundle!]!
+	"""
+	Optional description of the grant.
+	"""
 	detail: String
+	"""
+	When the grant was created.
+	"""
 	createdAt: DateTime!
+	"""
+	When the grant was last updated.
+	"""
 	updatedAt: DateTime!
+}
+
+type UserGrantConnection {
+	"""
+	Information to aid in pagination.
+	"""
+	pageInfo: PageInfo!
+	"""
+	A list of edges.
+	"""
+	edges: [UserGrantEdge!]!
+}
+
+"""
+An edge in a connection.
+"""
+type UserGrantEdge {
+	"""
+	The item at the end of the edge
+	"""
+	node: UserGrant!
+	"""
+	A cursor for use in pagination
+	"""
+	cursor: String!
 }
 
 """
@@ -3759,6 +3832,18 @@ A user_grant to seed a service account with at creation time.
 input UserGrantInput {
 	prefix: Prefix!
 	capability: Capability!
+}
+
+"""
+Composable filter for the `userGrants` query. Every field only narrows
+the result set.
+"""
+input UserGrantsFilter {
+	"""
+	Grants whose prefix matches, e.g. `startsWith: "acmeCo/"` for the
+	grants of a tenant.
+	"""
+	prefix: PrefixFilter
 }
 
 """
