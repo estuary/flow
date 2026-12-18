@@ -242,6 +242,10 @@ pub enum Error {
     #[error("list {paths} in `files`: they're this task's manifest and entry point")]
     CustomFilesMissing { paths: String },
     #[error(
+        "the final component of a Python task's name is its directory, and `{dir}` isn't a Python identifier: use only letters, numbers, and `_`, don't start with a number, and don't use a keyword"
+    )]
+    CustomTaskDirectory { dir: String },
+    #[error(
         "a derivation cannot mix the deprecated `module` with `files`, `config`, or `spec`: list its module in `files` instead"
     )]
     CustomLegacyMixed {},

@@ -12,7 +12,7 @@ mod staged;
 
 pub use config::{
     CDK_DEPENDENCY, LOCK, MANIFEST, ModuleConfig, Project, ProjectConfig, RESERVED, SENTINEL,
-    entry, starter_manifest,
+    entry, is_task_dir, starter_manifest,
 };
 pub use config_types::{config_shape, endpoint_config_py, query_config};
 #[cfg(feature = "staged")]

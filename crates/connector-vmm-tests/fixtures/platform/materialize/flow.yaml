@@ -7,13 +7,13 @@ import:
   - ../hello-world.flow.yaml
 
 materializations:
-  acmeCo/vmm-python/materialize-api:
+  acmeCo/vmm-python/materialize_api:
     endpoint:
       python:
         files:
           - pyproject.toml
-          - materialize-api/__init__.py
-          - materialize-api/client.py
+          - materialize_api/__init__.py
+          - materialize_api/client.py
         config:
           baseUrl: http://API_ADDRESS:8080
         spec:

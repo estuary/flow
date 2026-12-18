@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct MaterializePython {
     /// # Files of this materialization's Python project.
     /// The materialization's directory is named for the final component of the
-    /// materialization's name: `acmeCo/materialize-acme` has directory
-    /// `materialize-acme/`. Its `materialize-acme/__init__.py` defines a
+    /// materialization's name: `acmeCo/materialize_acme` has directory
+    /// `materialize_acme/`, which must be a Python identifier.
+    /// Its `materialize_acme/__init__.py` defines a
     /// `Materialization` class, which directly subclasses the generated
     /// `IMaterialization`.
     /// The project's `pyproject.toml` declares its dependencies. If you list a

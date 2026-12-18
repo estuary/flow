@@ -1,15 +1,15 @@
 # examples/capture-python, as acmeCo's, run in a VMM.
 captures:
-  acmeCo/vmm-python/source-hello:
+  acmeCo/vmm-python/source_hello:
     endpoint:
       python:
         files:
           - pyproject.toml
-          - source-hello/__init__.py
-          - source-hello/api.py
-          - source-hello/models.py
-          - source-hello/resources.py
-          - source-hello/test_api.py
+          - source_hello/__init__.py
+          - source_hello/api.py
+          - source_hello/models.py
+          - source_hello/resources.py
+          - source_hello/test_api.py
         config:
           greeting: Howdy
           count: 3

@@ -33,8 +33,8 @@ pub const ENTRY: &str = "flow_generated/main.py";
 const TASK_PACKAGE: &str = "__flow_task__";
 
 /// Python source which loads the task's directory `dir` by its path, as the
-/// package `TASK_PACKAGE`, and binds it to `task`. The directory may have any
-/// name (such as `source-acme`), and its modules import one another relatively.
+/// package `TASK_PACKAGE`, and binds it to `task`. Its modules import one
+/// another relatively.
 /// It uses the `importlib.util`, `pathlib`, `sys`, and `typing` modules, and
 /// must be run from `ENTRY`.
 pub fn load_task_py(dir: &str) -> String {

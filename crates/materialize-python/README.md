@@ -14,10 +14,11 @@ which sends the JSON `key` of each Load and Store.
 ## The project
 
 A project is its listed `files`. The materialization's directory is the final
-component of its name, verbatim (`acmeCo/materialize-acme` has
-`materialize-acme/`), and its `__init__.py` exports a `Materialization`. A
+component of its name, verbatim (`acmeCo/materialize_acme` has
+`materialize_acme/`), and its `__init__.py` exports a `Materialization`. A
 `pyproject.toml` declares its dependencies, including the CDK, whose
-`estuary_cdk.materialize` models the protocol's messages. Its modules import
+`estuary_cdk.materialize` models the protocol's messages. The directory must be
+a Python identifier (`python_connector::is_task_dir`), and its modules import
 one another relatively (`python_connector::load_task_py`).
 
 ## Entry points
@@ -93,9 +94,10 @@ one another relatively (`python_connector::load_task_py`).
   location has only standard-updates bindings; a `const: true` property
   makes them all delta.
 - **Delta-updates bindings are never loaded**, and have no `load_{name}`.
-- **Validate** type-checks and tests with the project's own pyright and pytest
-  (its `dev` dependency group), as derive-python does. Projects need
-  `extraPaths = ["flow_generated/python"]`, as the starter sets.
+- **Validate** type-checks and tests with the project's own type checker and
+  pytest (its `dev` dependency group), as derive-python does. Projects need
+  pyright's `extraPaths = ["flow_generated/python"]`, as the starter sets, or
+  the equivalent `environment.root` of ty.
 - **Generated types are the garden path.** Configuration and documents are
   parsed with the types a materialization declares, which aren't checked
   against its `spec`.

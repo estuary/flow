@@ -19,7 +19,7 @@ expression: "serde_json::to_value(requests).unwrap()"
         "config": {
           "apiKey": "k"
         },
-        "name": "acmeCo/source-acme"
+        "name": "acmeCo/source_acme"
       }
     }
   },
@@ -29,13 +29,13 @@ expression: "serde_json::to_value(requests).unwrap()"
         "config": {
           "apiKey": "k"
         },
-        "name": "acmeCo/source-acme"
+        "name": "acmeCo/source_acme"
       },
       "lastCapture": {
         "config": {
           "apiKey": "k"
         },
-        "name": "acmeCo/source-acme"
+        "name": "acmeCo/source_acme"
       }
     }
   },
@@ -45,7 +45,7 @@ expression: "serde_json::to_value(requests).unwrap()"
         "config": {
           "apiKey": "k"
         },
-        "name": "acmeCo/source-acme"
+        "name": "acmeCo/source_acme"
       },
       "sealedConfig": {
         "apiKey": "k"
