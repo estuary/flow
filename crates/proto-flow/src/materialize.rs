@@ -306,7 +306,7 @@ pub mod request {
         /// Exists is true if this document has previously been loaded or stored.
         #[prost(bool, tag = "7")]
         pub exists: bool,
-        /// Delete is true if this document is being deleted, which also implies `exists`.
+        /// Delete is true if this document is being deleted, even if `exists` is false.
         #[prost(bool, tag = "8")]
         pub delete: bool,
     }

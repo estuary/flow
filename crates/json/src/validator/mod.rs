@@ -95,13 +95,16 @@ const FLAG_VALID_IF_ELSE: u8 = 0x04;
 const FLAG_VALID_ANY_OF: u8 = 0x08;
 // FLAG_VALID_ONE_OF is set if a Keyword::OneOf in-place application validated.
 const FLAG_VALID_ONE_OF: u8 = 0x10;
+// The frame has annotation keywords.
+const FLAG_ANNOTATED: u8 = 0x20;
+// The frame contributed its annotations to its parent at the document root.
+const FLAG_APPLIED: u8 = 0x40;
 
 // Keyword classes of a Frame's schema. Validation visits each document node
 // with every active Frame, and most Frames (in-place applications especially)
 // have no keyword relevant to a given visit: these classes let a visit skip
-// them outright. Frame retains these eight as a u8 (keeping Frame within a
-// cache line); the u16 classes beyond them only matter while winding the
-// Frame, and their type keeps them from being tested against Frame::kinds.
+// them outright. Frame::kinds holds the low eight bits. The u16 classes
+// cannot be tested against Frame::kinds.
 //
 // Keywords applied to object properties.
 const KIND_PROPERTIES: u8 = 0x01;
@@ -124,6 +127,8 @@ const KIND_ANY_OR_ONE_OF: u8 = 0x80;
 const KIND_IN_PLACE: u16 = 0x0100;
 // Keyword::UnevaluatedItems or UnevaluatedProperties.
 const KIND_UNEVALUATED: u16 = 0x0200;
+// Store this class in Frame::flags. All eight bits of Frame::kinds are in use.
+const KIND_ANNOTATION: u16 = (FLAG_ANNOTATED as u16) << 8;
 
 struct FrameSpeculative<'s, A>
 where
@@ -184,19 +189,40 @@ where
         F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
         N: AsNode,
     {
-        // Inactive root frame which is unwind into.
-        self.stack.push(Frame {
-            parent_frame: 0,
-            parent_keyword: None,
-            keywords: &[],
-            flags: 0,
-            kinds: 0,
-            outcomes: Vec::new(),
-            counter: 0,
-            speculative: None,
-        });
-        self.active.push(1);
+        self.validate_inner::<_, _, false>(schema, doc, filter, |_| {})
+    }
 
+    /// Visit applicable root annotations of a valid document. The visitor is
+    /// independent of which outcomes the filter collects at any location.
+    #[inline]
+    pub fn validate_with_root_annotations<N, F>(
+        &mut self,
+        schema: &'s Schema<A>,
+        doc: &N,
+        filter: F,
+        visit: impl FnMut(&'s A),
+    ) -> (bool, Vec<ScopedOutcome<'s, A>>)
+    where
+        N: AsNode,
+        F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
+    {
+        self.validate_inner::<_, _, true>(schema, doc, filter, visit)
+    }
+
+    #[inline]
+    fn validate_inner<N, F, const TRACK_ROOT: bool>(
+        &mut self,
+        schema: &'s Schema<A>,
+        doc: &N,
+        filter: F,
+        visit: impl FnMut(&'s A),
+    ) -> (bool, Vec<ScopedOutcome<'s, A>>)
+    where
+        N: AsNode,
+        F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
+    {
+        // Frame zero holds the root result. Its parent is itself.
+        self.active.push(0);
         let mut val = Validation {
             active: &mut self.active,
             filter,
@@ -207,6 +233,7 @@ where
 
         val.wind_frame(0, None, schema, false, doc);
         val.walk(0, doc);
+        val.unwind_root::<TRACK_ROOT>(visit);
 
         let root = val.stack.pop().unwrap();
         (root.flags & FLAG_INVALID == 0, root.outcomes)

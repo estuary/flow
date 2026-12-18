@@ -66,6 +66,17 @@ pub(crate) mod testing;
 /// Note that `uuid::build()` asserts flags fit in 10 bits, so accidental
 /// round-trip (for example, in an actual document) is impossible.
 pub const FLAGS_SCHEMA_VALID: u16 = 0x8000;
+/// A full reduction of this document alone would delete its root.
+pub const FLAGS_ROOT_DELETE: u16 = 0x4000;
+
+/// Validate once at the source and pass the decision to every binding.
+pub fn validation_flags(validator: &mut doc::Validator, doc: &doc::ArchivedNode) -> u16 {
+    match validator.check_delete(doc) {
+        Some(true) => FLAGS_SCHEMA_VALID | FLAGS_ROOT_DELETE,
+        Some(false) => FLAGS_SCHEMA_VALID,
+        None => 0,
+    }
+}
 
 pub use binding::{Binding, Source};
 pub use client::SessionClient;

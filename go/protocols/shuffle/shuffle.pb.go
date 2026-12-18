@@ -1385,8 +1385,9 @@ type LogRequest_Append struct {
 	Producer int64 `protobuf:"varint,6,opt,name=producer,proto3" json:"producer,omitempty"`
 	// Publication clock of the document, extracted from its UUID.
 	Clock uint64 `protobuf:"fixed64,7,opt,name=clock,proto3" json:"clock,omitempty"`
-	// Publication flags of the document, extracted from its UUID.
-	// Bit 15 (FLAGS_SCHEMA_VALID = 0x8000) is set when the document passes schema validation.
+	// Publication flags and schema validation results.
+	// Bit 15 (FLAGS_SCHEMA_VALID = 0x8000) is set for a valid document.
+	// Bit 14 (FLAGS_ROOT_DELETE = 0x4000) marks a root deletion for full reduction.
 	// Bits 0-9 carry UUID transaction flags (OUTSIDE_TXN, CONTINUE_TXN, etc.).
 	Flags uint32 `protobuf:"varint,8,opt,name=flags,proto3" json:"flags,omitempty"`
 	// Packed shuffle key of the document.

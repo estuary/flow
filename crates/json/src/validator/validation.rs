@@ -1,8 +1,9 @@
 use super::{
-    FLAG_INVALID, FLAG_VALID_ANY_OF, FLAG_VALID_IF_ELSE, FLAG_VALID_IF_THEN, FLAG_VALID_ONE_OF,
-    Frame, FrameSpeculative, KIND_ANY_OR_ONE_OF, KIND_CONTAINER, KIND_IN_PLACE, KIND_ITEMS,
-    KIND_NODE, KIND_NUMBER, KIND_PROPERTIES, KIND_PROPERTY_NAMES, KIND_STRING, KIND_UNEVALUATED,
-    Outcome, ScopedOutcome, Validation,
+    FLAG_ANNOTATED, FLAG_APPLIED, FLAG_INVALID, FLAG_VALID_ANY_OF, FLAG_VALID_IF_ELSE,
+    FLAG_VALID_IF_THEN, FLAG_VALID_ONE_OF, Frame, FrameSpeculative, KIND_ANNOTATION,
+    KIND_ANY_OR_ONE_OF, KIND_CONTAINER, KIND_IN_PLACE, KIND_ITEMS, KIND_NODE, KIND_NUMBER,
+    KIND_PROPERTIES, KIND_PROPERTY_NAMES, KIND_STRING, KIND_UNEVALUATED, Outcome, ScopedOutcome,
+    Validation,
 };
 use crate::{
     AsNode, Node,
@@ -83,8 +84,11 @@ where
         };
         self.visit_node(node, node_type, my_tape_index);
 
-        // Unwind all active frames for `node`.
+        // The caller unwinds the root after all children have left the stack.
         let active = self.active.pop().unwrap() as usize;
+        if active == 0 {
+            return;
+        }
         while self.stack.len() != active {
             self.unwind_frame(child_index, my_tape_index);
         }
@@ -297,7 +301,8 @@ where
 
         // At depths beyond this we risk stack overflows in debug builds,
         // observed at ~834 frames, with release supporting ~8k.
-        if frame >= 512 {
+        // Allow 511 simultaneous schema applications, counting the root.
+        if frame >= 511 {
             invalidate(
                 &self.filter,
                 &mut self.stack[parent_frame],
@@ -315,7 +320,7 @@ where
             parent_frame: parent_frame as u16,
             parent_keyword,
             keywords,
-            flags: 0,
+            flags: ((kinds & KIND_ANNOTATION) >> 8) as u8,
             kinds: kinds as u8,
             outcomes: Vec::new(),
             counter: 0,
@@ -781,6 +786,54 @@ where
         }
     }
 
+    // Only in-place applications remain at the root. Keep their frames until
+    // we know which parents contributed annotations to the final result.
+    #[inline]
+    pub fn unwind_root<const TRACK_ROOT: bool>(&mut self, mut visit: impl FnMut(&'s A)) {
+        const APPLIED_ANNOTATION: u8 = FLAG_APPLIED | FLAG_ANNOTATED;
+        let mut annotated = self.stack[0].flags & FLAG_ANNOTATED != 0;
+        for i in (1..self.stack.len()).rev() {
+            let (parents, frames) = self.stack.split_at_mut(i);
+            let frame = &mut frames[0];
+            let parent = &mut parents[frame.parent_frame as usize];
+            Self::unwind_into::<TRACK_ROOT>(&self.filter, frame, parent, 0, 0);
+            if !TRACK_ROOT {
+                self.stack.truncate(i);
+                continue;
+            }
+            annotated |= frame.flags & APPLIED_ANNOTATION == APPLIED_ANNOTATION;
+
+            // We only need the branch decision and schema. In particular, append
+            // leaves the child's buffer allocated even after moving every outcome.
+            if frame.outcomes.capacity() != 0 {
+                frame.outcomes = Vec::new();
+            }
+            frame.speculative = None;
+        }
+        Self::finish_frame(&self.filter, &mut self.stack[0], 0);
+
+        if TRACK_ROOT && annotated && is_valid(self.stack[0].flags) {
+            // Parents precede their children. Discarding a branch discards its subtree.
+            self.stack[0].flags |= FLAG_APPLIED;
+            for i in 0..self.stack.len() {
+                let parent = self.stack[i].parent_frame as usize;
+                if self.stack[parent].flags & FLAG_APPLIED == 0 {
+                    self.stack[i].flags &= !FLAG_APPLIED;
+                    continue;
+                }
+                if self.stack[i].flags & APPLIED_ANNOTATION != APPLIED_ANNOTATION {
+                    continue;
+                }
+                for kw in self.stack[i].keywords {
+                    if let Keyword::Annotation { annotation } = kw {
+                        visit(annotation);
+                    }
+                }
+            }
+        }
+        self.stack.truncate(1);
+    }
+
     #[inline]
     fn unwind_frame(&mut self, child_index: usize, tape_index: i32) {
         // Unwind the top Frame in place, and only then drop it. Popping it by
@@ -791,18 +844,12 @@ where
         let frame = &mut frame[0];
         let parent = &mut parents[frame.parent_frame as usize];
 
-        Self::unwind_into(&self.filter, frame, parent, child_index, tape_index);
+        Self::unwind_into::<false>(&self.filter, frame, parent, child_index, tape_index);
         self.stack.truncate(top);
     }
 
     #[inline]
-    fn unwind_into(
-        filter: &F,
-        frame: &mut Frame<'s, A>,
-        parent: &mut Frame<'s, A>,
-        child_index: usize,
-        tape_index: i32,
-    ) {
+    fn finish_frame(filter: &F, frame: &mut Frame<'s, A>, tape_index: i32) {
         if frame.kinds & KIND_ANY_OR_ONE_OF != 0 {
             for kw in frame.keywords {
                 let invalid = match kw {
@@ -826,13 +873,18 @@ where
         if frame.speculative.is_some() {
             unwind_speculative(frame);
         }
+    }
 
-        let Some(parent_keyword) = frame.parent_keyword else {
-            // We're unwinding our final result into the inert root frame.
-            parent.flags = frame.flags;
-            std::mem::swap(&mut parent.outcomes, &mut frame.outcomes);
-            return;
-        };
+    #[inline]
+    fn unwind_into<const TRACK_ROOT: bool>(
+        filter: &F,
+        frame: &mut Frame<'s, A>,
+        parent: &mut Frame<'s, A>,
+        child_index: usize,
+        tape_index: i32,
+    ) {
+        Self::finish_frame(filter, frame, tape_index);
+        let parent_keyword = frame.parent_keyword.unwrap();
 
         enum Handling {
             InPlace,
@@ -930,6 +982,10 @@ where
             _ => unreachable!("{parent_keyword:?}"),
         };
 
+        // A successful `not` discards the annotations of its failing subschema.
+        if TRACK_ROOT && !matches!(parent_keyword, Keyword::Not { .. }) {
+            frame.flags |= FLAG_APPLIED;
+        }
         if parent.outcomes.is_empty() {
             std::mem::swap(&mut parent.outcomes, &mut frame.outcomes);
         } else {
@@ -964,15 +1020,14 @@ where
 }
 
 /// The KIND_* classes of a Keyword, by the validation passes which examine it.
-/// Classes retained by Frame use only the low eight bits.
+/// Only the low eight bits are stored in Frame::kinds.
 #[inline(always)]
 fn keyword_kinds<A: Annotation>(kw: &Keyword<A>) -> u16 {
     match kw {
-        Keyword::Annotation { .. }
-        | Keyword::Const { .. }
-        | Keyword::Enum { .. }
-        | Keyword::False
-        | Keyword::Type { .. } => KIND_NODE as u16,
+        Keyword::Annotation { .. } => KIND_NODE as u16 | KIND_ANNOTATION,
+        Keyword::Const { .. } | Keyword::Enum { .. } | Keyword::False | Keyword::Type { .. } => {
+            KIND_NODE as u16
+        }
 
         Keyword::Properties { .. } => (KIND_PROPERTIES | KIND_CONTAINER) as u16,
         Keyword::AdditionalProperties { .. } | Keyword::PatternProperties { .. } => {

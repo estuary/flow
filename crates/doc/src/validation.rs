@@ -101,7 +101,7 @@ impl Validator {
     /// Uses a no-op filter to avoid collecting outcomes or allocating.
     #[inline]
     pub fn is_valid<N: json::AsNode>(&mut self, doc: &N) -> bool {
-        let (valid, _) = self.inner.validate(self.schema_static, doc, |_| None);
+        let (valid, _) = self.inner.validate(self.schema_static, doc, ignore);
         valid
     }
 
@@ -126,6 +126,47 @@ impl Validator {
                 std::mem::transmute::<Vec<ScopedOutcome<'static>>, Vec<ScopedOutcome<'v>>>(outcomes)
             };
             Ok(outcomes)
+        } else {
+            Err(self.build_failed_validation(doc))
+        }
+    }
+
+    /// Return None for an invalid document, skipping diagnostics like `is_valid`.
+    /// For a valid document, report whether full reduction would delete the root.
+    #[inline]
+    pub fn check_delete<N: json::AsNode>(&mut self, doc: &N) -> Option<bool> {
+        let mut root = RootReduction::default();
+        let (valid, _) = self.inner.validate_with_root_annotations(
+            self.schema_static,
+            doc,
+            ignore,
+            |annotation| root.observe(annotation),
+        );
+        valid.then_some(root.deleted())
+    }
+
+    /// Return the filtered outcomes and whether a root reduction annotation
+    /// marks this document for deletion under full reduction. Conflicting
+    /// strategies never authorize a deletion.
+    #[inline]
+    pub fn validate_with_delete<N, F>(
+        &mut self,
+        doc: &N,
+        filter: F,
+    ) -> Result<(Vec<ScopedOutcome<'_>>, bool), FailedValidation>
+    where
+        N: json::AsNode,
+        F: for<'o> Fn(Outcome<'o>) -> Option<Outcome<'o>>,
+    {
+        let mut root = RootReduction::default();
+        let (valid, outcomes) = self.inner.validate_with_root_annotations(
+            self.schema_static,
+            doc,
+            filter,
+            |annotation| root.observe(annotation),
+        );
+        if valid {
+            Ok((outcomes, root.deleted()))
         } else {
             Err(self.build_failed_validation(doc))
         }
@@ -168,6 +209,38 @@ impl std::fmt::Display for FailedValidation {
 }
 impl std::error::Error for FailedValidation {}
 
+// As in reduce_node, repeated applications of the same strategy agree.
+#[derive(Default)]
+struct RootReduction<'s> {
+    first: Option<&'s crate::reduce::Strategy>,
+    conflict: bool,
+}
+
+impl<'s> RootReduction<'s> {
+    fn observe(&mut self, annotation: &'s Annotation) {
+        if let Annotation::Reduce(strategy) = annotation {
+            match self.first {
+                None => self.first = Some(strategy),
+                Some(first) => self.conflict |= first != strategy,
+            }
+        }
+    }
+
+    fn deleted(&self) -> bool {
+        !self.conflict
+            && match self.first {
+                Some(crate::reduce::Strategy::LastWriteWins(lww)) => lww.delete,
+                Some(crate::reduce::Strategy::Merge(merge)) => merge.delete,
+                _ => false,
+            }
+    }
+}
+
+#[inline(always)]
+fn ignore(_: Outcome<'_>) -> Option<Outcome<'_>> {
+    None
+}
+
 #[inline(always)]
 pub fn redact_filter<'s>(outcome: Outcome<'s>) -> Option<Outcome<'s>> {
     match &outcome {
@@ -194,6 +267,28 @@ pub fn error_filter<'s>(outcome: Outcome<'s>) -> Option<Outcome<'s>> {
 #[cfg(test)]
 mod tests {
     use crate::HeapNode;
+
+    #[test]
+    fn only_applicable_root_reductions_authorize_deletion() {
+        let schema = br#"{
+            "properties": {"child": {"reduce": {"strategy": "merge", "delete": true}}},
+            "if": {"required": ["retired"]},
+            "then": {"reduce": {"strategy": "merge", "delete": true}},
+            "allOf": [{
+                "if": {"required": ["keep"]},
+                "then": {"reduce": {"strategy": "merge"}}
+            }]
+        }"#;
+        let mut validator = super::Validator::new(super::build_bundle(schema).unwrap()).unwrap();
+        for (doc, deleted) in [
+            (serde_json::json!({"_meta": {"op": "d"}}), false),
+            (serde_json::json!({"child": {}}), false),
+            (serde_json::json!({"retired": true}), true),
+            (serde_json::json!({"retired": true, "keep": true}), false),
+        ] {
+            assert_eq!(validator.check_delete(&doc), Some(deleted), "{doc}");
+        }
+    }
 
     #[test]
     fn test_duplicate_properties() {

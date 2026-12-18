@@ -190,8 +190,7 @@ pub struct Meta {
     pub end_offset: i64,
     /// Publication Clock of `doc` (extracted from its UUID).
     pub clock: uuid::Clock,
-    /// Publication Flags of `doc` (extracted from its UUID).
-    /// Bit 15 (`FLAGS_SCHEMA_VALID`) is set when the document passes schema validation.
+    /// UUID publication flags combined with [`crate::validation_flags`].
     pub flags: uuid::Flags,
     /// Publication Producer of `doc` (extracted from its UUID).
     pub producer: uuid::Producer,
@@ -244,7 +243,7 @@ pub fn extract_metas(
     for (bytes, end_offset) in transcoded.iter() {
         let archived = doc::ArchivedNode::from_archive(bytes);
 
-        let (producer, clock, flags) = uuid_ptr
+        let (producer, clock, mut flags) = uuid_ptr
             .query(archived)
             .and_then(|node| match node {
                 doc::ArchivedNode::String(s) => proto_gazette::uuid::parse_str(s).ok(),
@@ -287,11 +286,9 @@ pub fn extract_metas(
             }
         };
 
-        let flags = if !flags.is_ack() && validator.is_valid(archived) {
-            uuid::Flags(flags.0 | crate::FLAGS_SCHEMA_VALID)
-        } else {
-            flags
-        };
+        if !flags.is_ack() {
+            flags.0 |= crate::validation_flags(validator, archived);
+        }
 
         let meta = Meta {
             begin_offset,
@@ -695,6 +692,21 @@ mod test {
             .expect("should succeed");
 
         insta::assert_debug_snapshot!(metas);
+
+        // With a root delete annotation, only the valid non-ACK gets the flag.
+        let schema =
+            br#"{"required":["required_field"],"reduce":{"strategy":"merge","delete":true}}"#;
+        let mut validator =
+            doc::Validator::new(doc::validation::build_bundle(schema).unwrap()).unwrap();
+        let deletes =
+            extract_metas(&transcoded, &uuid_ptr, &mut validator, "test/journal").unwrap();
+        assert_eq!(
+            deletes[0].flags.0,
+            metas[0].flags.0 | crate::FLAGS_ROOT_DELETE
+        );
+        for (before, after) in metas[1..].iter().zip(&deletes[1..]) {
+            assert_eq!(before.flags, after.flags);
+        }
     }
 
     #[test]
