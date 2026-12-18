@@ -318,7 +318,10 @@ raises the journal's gap floor (`ReadState::take_gap_floor`).
 Read data arrives as `LinesBatch` chunks from Gazette, which are
 transcoded via `simd_doc::SimdParser` into archived document nodes.
 For each document, the Slice extracts UUID metadata (producer, clock,
-flags) and validates the document against the binding's schema.
+flags). For non-ACK documents, the Slice also validates the document
+against the binding's schema and records validity and the root deletion
+decision in the log alongside the UUID flags.
+A materialization can then handle a lone deletion without validating again.
 
 ### 5. Ready-Read Heap and Clock Gating
 

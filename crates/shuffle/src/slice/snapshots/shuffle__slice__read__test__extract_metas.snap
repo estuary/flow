@@ -7,7 +7,7 @@ expression: metas
         begin_offset: 12345,
         end_offset: 12430,
         clock: Clock(1000s 1000ns),
-        flags: Flags(8000 (OUTSIDE_TXN)),
+        flags: Flags(c000 (OUTSIDE_TXN)),
         producer: Producer(01:00:00:00:00:00),
         backfill_event: None,
     },
