@@ -56,7 +56,6 @@ Registered task types in `task_types` module:
 - `LIVE_SPEC_CONTROLLER` - Handles live specification updates
 - `PUBLICATIONS` - Processes catalog publications
 - `DISCOVERS` - Runs connector discovery jobs
-- `EVOLUTIONS` - Handles schema evolution tasks
 - `CONNECTOR_TAGS` - Manages connector tag updates
 - `DATA_PLANE_MIGRATION` - Migrates tasks between data planes
 - `ALERT_NOTIFICATIONS` - Sends notifications as alerts fire and resolve
@@ -142,5 +141,3 @@ server.serve(permits, pool, interval, timeout, shutdown).await;
 - `models` - Flow catalog models and ID generation
 - `sqlx` - Database operations and JSON serialization
 - `tokio` - Async runtime and synchronization primitives
-
-This crate is essential for Flow's control plane automation, enabling reliable execution of long-running operations like publication validation, schema evolution, and data plane management.
