@@ -331,13 +331,15 @@ impl MemTable {
 
     /// Add a pre-serialized ArchivedEmbedded document from the shuffle reader.
     /// The packed_key_prefix is the first 16 bytes of the packed key of the document.
+    /// `known_delete` is the root deletion decision for a validated source,
+    /// or `None` if the document still needs validation.
     pub fn add_embedded<'s>(
         &'s self,
         binding: u16,
         packed_key_prefix: &[u8; 16],
         embedded: HeapEmbedded<'s>,
         front: bool,
-        known_valid: bool,
+        known_delete: Option<bool>,
     ) -> Result<(), Error> {
         // Safety: mutable borrow does not escape this function.
         let entries = unsafe { &mut *self.entries.get() };
@@ -367,7 +369,11 @@ impl MemTable {
         let raw = embedded.as_u64le_slice();
         let root = HeapRoot::Embedded(raw.as_ptr(), raw.len() as u32);
 
-        let meta = Meta::from_packed_prefix(binding, packed_key_prefix, front, known_valid);
+        let mut meta =
+            Meta::from_packed_prefix(binding, packed_key_prefix, front, known_delete.is_some());
+        if known_delete == Some(true) && !front && entries.spec.is_full[binding as usize] {
+            meta.set_deleted(true);
+        }
         entries.queued.push(HeapEntry { meta, root });
 
         if entries.should_compact() {
@@ -741,6 +747,7 @@ mod test {
         binding: u16,
         doc: &Value,
         front: bool,
+        known_delete: Option<bool>,
         keys: &[Extractor],
     ) {
         let embedded = to_embedded(doc, memtable.alloc());
@@ -751,7 +758,7 @@ mod test {
         packed_prefix[..copy_len].copy_from_slice(&scratch[..copy_len]);
 
         memtable
-            .add_embedded(binding, &packed_prefix, embedded, front, false)
+            .add_embedded(binding, &packed_prefix, embedded, front, known_delete)
             .unwrap();
     }
 
@@ -833,6 +840,56 @@ mod test {
             serde_json::to_value(SerPolicy::noop().on_owned(&doc.root)).unwrap(),
             doc.meta.front(),
         )
+    }
+
+    #[test]
+    fn test_full_reduction_delete() {
+        let schema = br#"{
+            "if": {"required": ["retired"]},
+            "then": {"reduce": {"strategy": "merge", "delete": true}},
+            "else": {"reduce": {"strategy": "merge"}}
+        }"#;
+        for spill in [false, true] {
+            let spec = Spec::with_bindings(
+                [true, false]
+                    .map(|full| (full, vec![Extractor::new("/key", &SerPolicy::noop())], 0)),
+                [(
+                    "rows",
+                    Validator::new(crate::validation::build_bundle(schema).unwrap()).unwrap(),
+                )],
+                Vec::new(),
+            );
+            let mut acc =
+                crate::combine::Accumulator::new(spec, tempfile::tempfile().unwrap()).unwrap();
+            let mt = acc.memtable().unwrap();
+            let keys = [Extractor::new("/key", &SerPolicy::noop())];
+            for (binding, key) in [(0, "lone"), (0, "merged"), (1, "delta")] {
+                let doc = json!({"key": key, "retired": true});
+                add_as_embedded(mt, binding, &doc, false, Some(true), &keys);
+            }
+            if spill {
+                force_spill(&mut acc);
+            }
+
+            // The merge keeps "retired" but its own reduction overrides the delete.
+            let mt = acc.memtable().unwrap();
+            let update = json!({"key": "merged"});
+            mt.add(0, HeapNode::from_node(&update, mt.alloc()), false)
+                .unwrap();
+
+            let mut drainer = acc.into_drainer().unwrap();
+            assert_eq!(
+                matches!(&drainer, crate::combine::Drainer::Spill { .. }),
+                spill
+            );
+            for (key, deleted) in [("lone", true), ("merged", false), ("delta", false)] {
+                let doc = drainer.drain_next().unwrap().unwrap();
+                let value = serde_json::to_value(SerPolicy::noop().on_owned(&doc.root)).unwrap();
+                assert_eq!(value, json!({"key": key, "retired": true}));
+                assert_eq!(doc.meta.deleted(), deleted, "{key}, spill={spill}");
+            }
+            assert!(drainer.drain_next().unwrap().is_none());
+        }
     }
 
     #[test]
@@ -1392,7 +1449,7 @@ mod test {
             for (front, doc) in docs {
                 let doc_0 = HeapNode::from_node(doc, memtable.alloc());
                 memtable.add(0, doc_0, *front).unwrap();
-                add_as_embedded(&memtable, 1, doc, *front, &key);
+                add_as_embedded(&memtable, 1, doc, *front, None, &key);
             }
             memtable.compact().unwrap();
         };
@@ -2070,6 +2127,7 @@ mod test {
                 0,
                 &json!({"key": "k2", "public": "also-visible", "pii": "bob"}),
                 false,
+                None,
                 &key,
             );
             add(
@@ -2127,6 +2185,7 @@ mod test {
                     "secret": "remove-me"
                 }),
                 false,
+                None,
                 &key,
             );
 
@@ -2140,6 +2199,7 @@ mod test {
                     "secret": "also removed"
                 }),
                 false,
+                None,
                 &key,
             );
 

@@ -101,7 +101,7 @@ fn add_as_embedded(
     packed_prefix[..copy_len].copy_from_slice(&scratch[..copy_len]);
 
     memtable
-        .add_embedded(binding, &packed_prefix, embedded, front, false)
+        .add_embedded(binding, &packed_prefix, embedded, front, None)
         .unwrap();
 }
 

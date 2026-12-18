@@ -113,9 +113,9 @@ impl Scanner {
             if validation_error.is_some() {
                 continue;
             }
-            // The shuffle validated against the same schema and kept only the
-            // validity bit. Validating again recovers the diagnostic.
-            if meta.flags.to_native() & shuffle::FLAGS_SCHEMA_VALID == 0 {
+            // The shuffle omits diagnostics. Revalidate failures to recover them.
+            let flags = meta.flags.to_native();
+            if flags & shuffle::FLAGS_SCHEMA_VALID == 0 {
                 let source = binding.source as usize;
                 let collection = &task.sources[source].collection_name;
                 let err = task.source_validators()?[source]
@@ -137,7 +137,7 @@ impl Scanner {
                     &doc.packed_key_prefix,
                     doc.doc.to_heap(alloc),
                     false,
-                    true, // Unflagged documents `continue` above.
+                    Some(flags & shuffle::FLAGS_ROOT_DELETE != 0),
                 )
                 .context("MemTable::add_embedded failed")?;
 
