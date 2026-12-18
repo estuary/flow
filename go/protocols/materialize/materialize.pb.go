@@ -714,7 +714,7 @@ type Request_Store struct {
 	DocJson encoding_json.RawMessage `protobuf:"bytes,6,opt,name=doc_json,json=doc,proto3,casttype=encoding/json.RawMessage" json:"doc_json,omitempty"`
 	// Exists is true if this document has previously been loaded or stored.
 	Exists bool `protobuf:"varint,7,opt,name=exists,proto3" json:"exists,omitempty"`
-	// Delete is true if this document is being deleted, which also implies `exists`.
+	// Delete is true if this document is being deleted, even if `exists` is false.
 	Delete               bool     `protobuf:"varint,8,opt,name=delete,proto3" json:"delete,omitempty"`
 	XXX_NoUnkeyedLiteral struct{} `json:"-"`
 	XXX_unrecognized     []byte   `json:"-"`

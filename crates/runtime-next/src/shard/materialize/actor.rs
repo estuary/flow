@@ -953,19 +953,29 @@ mod tests {
         );
     }
 
-    /// The scan doesn't fail on an invalid document. It keeps the error instead.
-    #[test]
-    fn scan_keeps_invalid_doc_error() -> anyhow::Result<()> {
+    fn scan_block(
+        task: &Task,
+        [first, second]: [serde_json::Value; 2],
+    ) -> anyhow::Result<(
+        scan::Scanner,
+        Option<anyhow::Error>,
+        VecDeque<materialize::Request>,
+    )> {
         use crate::leader::fixtures;
         use proto_gazette::uuid::Clock;
 
-        // Write one block: an invalid document, then a valid one.
         let journal = "test/collection";
         let producer = fixtures::pf(1, Clock::from_u64(2), Clock::zero(), -1);
         let alloc = doc::HeapNode::new_allocator();
-        let entry = |key: serde_json::Value, flags, clock| {
+        let mut validators = task.source_validators()?;
+        let mut entry = |key: serde_json::Value, clock| {
             let node = doc::HeapNode::from_node(&serde_json::json!({ "key": key }), &alloc);
             let packed = tuple::pack(&(doc::SerPolicy::noop().on(&key),));
+            let archive = node.to_archive();
+            let flags = shuffle::validation_flags(
+                &mut validators[0],
+                doc::ArchivedNode::from_archive(&archive),
+            );
             let meta = shuffle::log::BlockMeta {
                 binding: 0,
                 journal_bid: 0,
@@ -973,22 +983,20 @@ mod tests {
                 flags,
                 clock,
             };
-            let archive = Bytes::from(node.to_archive().to_vec());
+            let archive = bytes::Bytes::from(archive.to_vec());
             (meta, archive.len() as u32, packed.into(), archive)
         };
-        let valid = shuffle::FLAGS_SCHEMA_VALID;
 
         let dir = tempfile::tempdir()?;
         let mut writer = shuffle::log::Writer::new(dir.path(), 0)?;
         let (lsn, _) = writer.append_block(
             [(journal.to_string(), 0)].into(),
             [(producer.producer, 0)].into(),
-            vec![entry(42.into(), 0, 1), entry("z".into(), valid, 2)],
+            vec![entry(first, 1), entry(second, 2)],
         )?;
         let mut frontier = fixtures::frontier(journal, 0, vec![producer]);
         frontier.flushed_lsn.push(lsn);
 
-        let task = backfill_task();
         let mut scanner = scan::Scanner::new(
             crate::Accumulator::new(task.combine_spec()?)?,
             frontier,
@@ -998,16 +1006,54 @@ mod tests {
         let mut validation_error = None;
         let mut out = VecDeque::new();
         while scanner.step(
-            &task,
+            task,
             &mut validation_error,
             &Boundaries::new(1),
             &mut LoadKeys::default(),
             &mut [(Bytes::new(), Bytes::new())],
-            true, // Disable the load optimization, so "z" would be loaded.
+            true, // Disable the load optimization.
             connector_init::Codec::Json,
             &mut out,
         )? {}
 
+        Ok((scanner, validation_error, out))
+    }
+
+    #[test]
+    fn scan_stores_lone_deletes() -> anyhow::Result<()> {
+        let mut task = backfill_task();
+        Arc::get_mut(&mut task).unwrap().sources[0].read_schema_json = bytes::Bytes::from_static(
+            br#"{
+                "if": {"properties": {"key": {"const": "a"}}},
+                "then": {"reduce": {"strategy": "lastWriteWins", "delete": true}}
+            }"#,
+        );
+        let (scanner, error, _) = scan_block(&task, ["a".into(), "b".into()])?;
+        assert!(error.is_none());
+        let (acc, reader, remainders, _) = scanner.into_parts();
+        let mut drainer = drain::Drainer::new(acc, reader, remainders)?;
+        let mut stores = Vec::new();
+        while let Some(request) = drainer.step(&task.bindings, connector_init::Codec::Json)? {
+            let Some(request::Kind::Store(store)) = request.kind else {
+                panic!("expected Store");
+            };
+            let doc: serde_json::Value = serde_json::from_slice(&store.doc_json)?;
+            stores.push((doc, store.delete, store.exists));
+        }
+        assert_eq!(
+            stores,
+            [
+                (serde_json::json!({"key":"a"}), true, false),
+                (serde_json::json!({"key":"b"}), false, false),
+            ]
+        );
+        Ok(())
+    }
+
+    /// The scan doesn't fail on an invalid document. It keeps the error instead.
+    #[test]
+    fn scan_keeps_invalid_doc_error() -> anyhow::Result<()> {
+        let (_, validation_error, out) = scan_block(&backfill_task(), [42.into(), "z".into()])?;
         let err = validation_error.expect("scan keeps the error");
         let failed = err.downcast_ref::<doc::FailedValidation>().unwrap();
         assert_eq!(failed.document, serde_json::json!({ "key": 42 }));
