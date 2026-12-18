@@ -329,7 +329,8 @@ impl ServiceAccountsMutation {
             VALUES ($1, $2, $3)
             "#,
             sa_user_id,
-            format!("{}@service_accounts.estuary.dev", catalog_name.as_str()),
+            // estuary.dev identifies Estuary staff, so service accounts stay out of it.
+            format!("{catalog_name}@service_accounts.estuary-data.com"),
             serde_json::json!({
                 "full_name": catalog_name.as_str(),
             }),
