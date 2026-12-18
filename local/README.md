@@ -97,6 +97,7 @@ Offsets within a stack's 1000-wide block:
 | +25 | bigtable emulator |
 | +30 / +31 | dekaf upstream Kafka / KRaft controller |
 | +40 | data-plane-controller (dev-facing) |
+| +45 | MCP server (`estuary/mcp`'s `local:serve`) |
 | +200 + 100·p | data plane `p ∈ 0..7` (`FLOW_PLANE_BASE` = base+200) |
 
 Not stack-scoped: cockpit :9090, and the dashboard/UI origin
@@ -317,8 +318,10 @@ preserve state, delete the sentinel beforehand or don't restart.
 ## Secrets you might think are real but aren't
 
 - **`super-secret-jwt-token-with-at-least-32-characters-long`** — the Supabase
-  JWT secret. The pre-minted `SYSTEM_USER_TOKEN` in `plane-link-*.env` is a JWT
-  signed with it for the `support@estuary.dev` system user.
+  CLI's default JWT secret, and a stack's `FLOW_JWT_SECRET` unless
+  `${FLOW_STACK_DIR}/jwt-secret` exists. It signs user tokens, the anon key,
+  and the `SYSTEM_USER_TOKEN` in `plane-link-*.env` for the
+  `support@estuary.dev` system user. Anyone can forge a token of such a stack.
 - **`AGE-SECRET-KEY-1UX6ZHA…`** — SOPS age key used by reactor, runtime
   sidecar, and dekaf; its public counterpart `age1z2qskpk…` is the
   config-encryption `KMS_KEY`.
@@ -401,9 +404,9 @@ it is idempotent and Linux-only. The systemd dedup timer is
 
 `local:control-plane` writes `~/.config/flowctl/<stack>.json` (write-if-absent,
 to preserve any login tokens) with this stack's `agent_url`, `pg_url`,
-`dashboard_url`, `config_encryption_url`, and the well-known local
-`pg_public_token`. Because `FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl`
-inside the checkout targets this stack** — no `--profile` needed.
+`dashboard_url`, `config_encryption_url`, and `pg_public_token`. Because
+`FLOWCTL_PROFILE=<stack>` is ambient, **bare `flowctl` inside the checkout
+targets this stack** — no `--profile` needed.
 
 You must `export SSL_CERT_FILE=~/flow-local/ca.crt` (per command) or you'll see
 TLS violations on broker/reactor calls.
@@ -497,6 +500,14 @@ flowctl catalog list        # FLOWCTL_PROFILE is ambient
 flowctl picks up `FLOW_AUTH_TOKEN` (a refresh token), which takes precedence over
 loaded config.
 
+The task also serves a tenant that a dashboard user created, as testing MCP
+requires: name that tenant and the user's email, and the task emits the user's
+credentials.
+
+```bash
+mise run local:test-tenant --tenant <tenant> --user <email>
+```
+
 ## Driving a local runtime QA loop
 
 Keep the stack stateful while iterating. After changing reactor-side Go or Rust,
@@ -544,6 +555,29 @@ With a single stack on the host you can omit `[stack]`. It:
 
 Use `--no-remap` to forward a second stack alongside (identity sets never
 collide; the classic remap set belongs to one stack).
+
+## MCP
+
+The README of `estuary/mcp` walks through serving claude.ai or ChatGPT from a
+stack, with `local:funnel`.
+
+`local:funnel` makes this machine reachable from the internet. It refuses to
+run until the stack signs tokens with its own secret. A running stack must
+restart to take up that secret, and the restart resets its database. Run
+`local:funnel` before `local:stack` to avoid that.
+
+An agent such as claude.ai runs flowctl in its own sandbox, off this machine.
+So Funnel also serves what that flowctl uses:
+- the agent's API (`/api/` and `/authorize/user/`), which approvals' profiles
+  name. The data plane's own `/authorize/` routes stay private;
+- config-encryption (`/v1/encrypt-config`);
+- this checkout's flowctl, flow-connector-init and sops (`/dev/releases/`), which
+  `local:releases` publishes under the asset names of a flowctl release. Run it
+  again after changing flowctl.
+
+The data plane stays private. `/authorize/user/` hands out its localhost
+addresses, so commands which read journals or task logs work only on this
+machine.
 
 ## Standalone helpers
 
