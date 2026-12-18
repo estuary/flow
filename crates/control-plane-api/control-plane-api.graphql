@@ -3210,7 +3210,7 @@ type ServiceAccount {
 	createdByEmail: String
 	createdAt: DateTime!
 	lastUsedAt: DateTime
-	grants: [UserGrant!]!
+	grants: [ServiceAccountGrant!]!
 	apiKeys: [ServiceAccountApiKey!]!
 }
 
@@ -3255,6 +3255,28 @@ type ServiceAccountEdge {
 	A cursor for use in pagination
 	"""
 	cursor: String!
+}
+
+"""
+A grant held by a service account: the prefix it may act on and the
+capability bundles it holds there. An account's access is the union of its
+grants, which may span multiple prefixes independent of its catalog_name
+anchor.
+"""
+type ServiceAccountGrant {
+	prefix: Prefix!
+	"""
+	The legacy tier of the grant. It omits the grant's other bundles.
+	"""
+	capability: Capability! @deprecated(reason: "Use `ServiceAccountGrant.capabilityBundles` instead.")
+	"""
+	Capability bundles the grant conveys: the equivalent bundle of its
+	legacy tier, and its other bundles.
+	"""
+	capabilityBundles: [CapabilityBundle!]!
+	detail: String
+	createdAt: DateTime!
+	updatedAt: DateTime!
 }
 
 type SetBillingContactPayload {
@@ -3729,28 +3751,6 @@ type UsBankAccountPaymentMethodDetails {
 	bankName: String
 	last4: String
 	accountHolderType: String
-}
-
-"""
-A user_grant held by a service account: the prefix it may act on and the
-capability bundles it holds there. An account's access is the union of its
-grants, which may span multiple prefixes independent of its catalog_name
-anchor.
-"""
-type UserGrant {
-	prefix: Prefix!
-	"""
-	The legacy tier of the grant. It omits the grant's other bundles.
-	"""
-	capability: Capability! @deprecated(reason: "Use `UserGrant.capabilityBundles` instead.")
-	"""
-	Capability bundles the grant conveys: the equivalent bundle of its
-	legacy tier, and its other bundles.
-	"""
-	capabilityBundles: [CapabilityBundle!]!
-	detail: String
-	createdAt: DateTime!
-	updatedAt: DateTime!
 }
 
 """

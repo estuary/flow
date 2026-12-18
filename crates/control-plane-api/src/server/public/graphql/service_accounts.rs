@@ -9,7 +9,7 @@ pub struct ServiceAccount {
     pub created_by_email: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub last_used_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub grants: Vec<UserGrant>,
+    pub grants: Vec<ServiceAccountGrant>,
     pub api_keys: Vec<ServiceAccountApiKey>,
 }
 
@@ -23,17 +23,17 @@ pub struct UserGrantInput {
     pub legacy_tier: models::authz::LegacyTier,
 }
 
-/// A user_grant held by a service account: the prefix it may act on and the
+/// A grant held by a service account: the prefix it may act on and the
 /// capability bundles it holds there. An account's access is the union of its
 /// grants, which may span multiple prefixes independent of its catalog_name
 /// anchor.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
-pub struct UserGrant {
+pub struct ServiceAccountGrant {
     pub prefix: models::Prefix,
     /// The legacy tier of the grant. It omits the grant's other bundles.
     #[graphql(
         name = "capability",
-        deprecation = "Use `UserGrant.capabilityBundles` instead."
+        deprecation = "Use `ServiceAccountGrant.capabilityBundles` instead."
     )]
     pub legacy_tier: models::authz::LegacyTier,
     /// Capability bundles the grant conveys: the equivalent bundle of its
@@ -905,8 +905,8 @@ async fn load_service_account(
 async fn load_grants_by_user(
     pg_pool: &sqlx::PgPool,
     user_ids: &[uuid::Uuid],
-) -> sqlx::Result<std::collections::HashMap<uuid::Uuid, Vec<UserGrant>>> {
-    let mut by_user: std::collections::HashMap<uuid::Uuid, Vec<UserGrant>> =
+) -> sqlx::Result<std::collections::HashMap<uuid::Uuid, Vec<ServiceAccountGrant>>> {
+    let mut by_user: std::collections::HashMap<uuid::Uuid, Vec<ServiceAccountGrant>> =
         std::collections::HashMap::new();
     if user_ids.is_empty() {
         return Ok(by_user);
@@ -938,14 +938,17 @@ async fn load_grants_by_user(
                 capability_bundles.push(bundle);
             }
         }
-        by_user.entry(gr.user_id).or_default().push(UserGrant {
-            prefix: gr.prefix,
-            legacy_tier: gr.legacy_tier,
-            capability_bundles,
-            detail: gr.detail,
-            created_at: gr.created_at,
-            updated_at: gr.updated_at,
-        });
+        by_user
+            .entry(gr.user_id)
+            .or_default()
+            .push(ServiceAccountGrant {
+                prefix: gr.prefix,
+                legacy_tier: gr.legacy_tier,
+                capability_bundles,
+                detail: gr.detail,
+                created_at: gr.created_at,
+                updated_at: gr.updated_at,
+            });
     }
 
     Ok(by_user)
