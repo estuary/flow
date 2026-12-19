@@ -34,7 +34,10 @@ go_test(
         "lifecycle_test.go",
         "linked_extensions_test.go",
     ],
-    data = glob([".snapshots/**", "testdata/**"]),  # keep
+    data = glob([
+        ".snapshots/**",
+        "testdata/**",
+    ]),  # keep
     embed = [":materialize"],
     deps = [
         "//go/gazette/broker/protocol",

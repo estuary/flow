@@ -1,7 +1,7 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("//tools/bazel:integration.bzl", "cargo_integration_test")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -56,6 +56,17 @@ cargo_package_checks()
 
 cargo_integration_test(
     name = "sync_now",
+)
+
+cargo_integration_test(
+    name = "vmm",
+    data = [
+        ":flowctl",
+        "//:vmm_cli_fixtures",
+        "//crates/connector-vmm-tests:platform_fixtures",
+    ],
+    # The runner starts in this package.
+    rustc_env = {"CARGO_BIN_EXE_flowctl": "./flowctl"},
 )
 
 workspace_doc_test()

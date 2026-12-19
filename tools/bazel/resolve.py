@@ -28,6 +28,9 @@ TEST_HARNESSES = {
     ("catalog-tests", "derive_sqlite", "test"): "derive_sqlite_harness",
     ("catalog-tests", "timeouts", "test"): "timeouts_harness",
     ("connector", "e2e", "test"): "e2e_harness",
+    ("connector", "prune", "test"): "prune_harness",
+    ("flowctl", "vmm", "test"): "vmm_harness",
+    ("runtime-local", "execution", "test"): "execution_harness",
     ("dekaf", "field_extraction_tests", "test"): "field_extraction_tests_harness",
     ("e2e-support", "hello_world", "test"): "hello_world_harness",
     ("flowctl", "sync_now", "test"): "sync_now_harness",
@@ -189,6 +192,8 @@ def target_attributes(units, libc):
 def harness_name(package, name, kind):
     if kind == "test" and (package == "disk-daemon" or (package, name) in {
         ("dekaf", "e2e"), ("materialize-consistency", "scenarios"),
+        ("connector-vmm-tests", "kvm"), ("connector-vmm-tests", "launcher"),
+        ("connector-vmm-tests", "platform"),
     }):
         # The default profile builds and lists these binaries. Dedicated profiles run them.
         return name + "_inventory_test"

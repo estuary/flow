@@ -94,14 +94,14 @@ jobs:
     if: github.ref == 'refs/heads/johnny/flow-bazel/main'
     runs-on: ubuntu-2404-large
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5.1.0
         with:
           submodules: true
           lfs: true
 
-      - uses: jdx/mise-action@9dc7d5dd454262207dea3ab5a06a3df6afc8ff26 # v3.4.1
+      - uses: jdx/mise-action@v3.4.1
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v4.3.0
         with:
           key: rocksdb-${{ runner.os }}-${{ runner.arch }}-9.10.0
           path: |

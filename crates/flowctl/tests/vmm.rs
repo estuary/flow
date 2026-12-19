@@ -3,11 +3,11 @@
 use serde_json::json;
 use std::path::Path;
 
-const PLATFORM: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../connector-vmm-tests/fixtures/platform"
-);
-const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The repository root. Tests run from this package's directory.
+fn repo() -> String {
+    let root = std::env::current_dir().unwrap().join("../..");
+    root.canonicalize().unwrap().display().to_string()
+}
 /// An access token, unsigned, which expires in 2100.
 const TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjQxMDI0NDQ4MDB9.c2lnbmF0dXJl";
 const NOTICE: &str = "Local connectors run without VMM isolation or task egress filtering.";
@@ -37,11 +37,12 @@ fn flowctl(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String, St
 /// A VMM capture whose config, and an ordinary SQLite derivation whose
 /// lambda, `generate` would write.
 fn generate_catalog(dir: &Path) -> String {
+    let repo = repo();
     let path = dir.join("generate.flow.yaml");
     std::fs::write(
         &path,
         format!(
-            r#"import: ["{REPO}/examples/derive-patterns/inputs.flow.yaml"]
+            r#"import: ["{repo}/examples/derive-patterns/inputs.flow.yaml"]
 captures:
   acmeCo/vmm-source:
     endpoint: {{ python: {{ files: [pyproject.toml, vmm-source/__init__.py], config: source.config.yaml }} }}
@@ -272,11 +273,12 @@ async fn publication_validates_derivations_locally_and_uploads_them_as_written()
 
 #[test]
 fn a_selected_vmm_task_runs_ordinarily() {
+    let repo = repo();
     let dir = tempfile::tempdir().unwrap();
     let connector = local_connector(dir.path());
     let marker = dir.path().join("capture");
     let catalog = json!({
-        "import": [format!("{REPO}/examples/derive-patterns/inputs.flow.yaml")],
+        "import": [format!("{repo}/examples/derive-patterns/inputs.flow.yaml")],
         "captures": {"acmeCo/vmm/capture": {
             "endpoint": {"local": {"command": ["/bin/sh", connector, marker.to_str().unwrap()], "config": {}}},
             "vmm": true,
@@ -289,7 +291,7 @@ fn a_selected_vmm_task_runs_ordinarily() {
     let source = dir.path().join("flow.yaml");
     std::fs::write(&source, catalog.to_string()).unwrap();
     let source = source.to_string_lossy().into_owned();
-    let fixture = format!("{REPO}/tests/preview/ints-strings-fixture.ndjson");
+    let fixture = format!("{repo}/tests/preview/ints-strings-fixture.ndjson");
 
     let (ok, _, stderr) = flowctl(
         dir.path(),
@@ -362,18 +364,19 @@ fn a_selected_vmm_task_runs_ordinarily() {
 
 #[test]
 fn an_ordinary_task_beside_vmm_tasks_previews_and_generates() {
+    let repo = repo();
     let dir = tempfile::tempdir().unwrap();
     let mixed = dir.path().join("mixed.flow.yaml");
     std::fs::write(
         &mixed,
         format!(
-            "import:\n  - \"{REPO}/examples/derive-patterns/join-outer.flow.yaml\"\n  - \"{PLATFORM}/capture/flow.yaml\"\n"
+            "import:\n  - \"{repo}/examples/derive-patterns/join-outer.flow.yaml\"\n  - \"{repo}/crates/connector-vmm-tests/fixtures/platform/capture/flow.yaml\"\n"
         ),
     )
     .unwrap();
     let (mixed, fixture) = (
         mixed.to_string_lossy().into_owned(),
-        format!("{REPO}/tests/preview/ints-strings-fixture.ndjson"),
+        format!("{repo}/tests/preview/ints-strings-fixture.ndjson"),
     );
     let (ok, stdout, stderr) = flowctl(
         dir.path(),
@@ -427,9 +430,10 @@ fn an_ordinary_task_beside_vmm_tasks_previews_and_generates() {
 
 #[test]
 fn whole_catalog_commands_run_vmm_derivations_ordinarily() {
+    let repo = repo();
     let dir = tempfile::tempdir().unwrap();
     let catalog = json!({
-        "import": [format!("{REPO}/examples/derive-patterns/inputs.flow.yaml")],
+        "import": [format!("{repo}/examples/derive-patterns/inputs.flow.yaml")],
         "collections": {"acmeCo/vmm/joined": vmm_join([
             "select $Key, $Int as LHS;",
             "select $Key, json_array($String) as RHS;",

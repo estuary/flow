@@ -1,0 +1,18 @@
+load("//tools/bazel:cargo.bzl", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_package_checks()
+
+workspace_harness(
+    name = "flow_connector_guest_init_bin_test",
+    crate_name = "flow_connector_guest_init",
+    crate_root = "src/main.rs",
+    extra_srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/main.rs"],
+    ),
+)

@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT capability AS \"capability!: models::Capability\"\n               FROM public.user_grants WHERE user_id = $1 AND object_role = 'aliceCo/ops/'",
+  "query": "SELECT capability AS \"capability!: models::authz::LegacyTier\"\n               FROM public.user_grants WHERE user_id = $1 AND object_role = 'aliceCo/ops/'",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "capability!: models::Capability",
+        "name": "capability!: models::authz::LegacyTier",
         "type_info": {
           "Custom": {
             "name": "grant_capability",
@@ -63,5 +63,5 @@
       false
     ]
   },
-  "hash": "fdf7661de1219fc6dc2ebc5d0c97207c2ca6b5076d935a4801e5bc6873d98d82"
+  "hash": "623c727e7d050bf20676e972bc5eb0e7e8cdd3a07042d3148caaa82e568ee336"
 }

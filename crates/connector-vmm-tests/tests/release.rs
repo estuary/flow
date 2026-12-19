@@ -9,10 +9,8 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-const LIB: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../mise/tasks/ci/connector-vmm-kvm-lib.sh"
-);
+// Tests run from the package directory, under both nextest and Bazel.
+const LIB: &str = "../../mise/tasks/ci/connector-vmm-kvm-lib.sh";
 
 /// The run's loaded VMM image, and the image its boundary runs.
 const IMAGE: &str = concat!(
