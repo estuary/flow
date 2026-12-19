@@ -50,11 +50,6 @@ go_test(
         "testdata/**",
     ]),  # keep
     embed = [":shuffle"],
-    # These tests run connectors from mutable dev images in the host daemon.
-    tags = [
-        "external",
-        "no-remote",
-    ],
     deps = [
         "//go/bindings",
         "//go/bindings/testsupport",
