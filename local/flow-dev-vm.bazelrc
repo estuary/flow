@@ -1,3 +1,5 @@
 # Keep per-checkout outputs and the shared action cache on the same Btrfs mount.
 startup --output_user_root=~/cargo-target/bazel-user-root
 build --disk_cache=~/cargo-target/bazel-cache
+# The shared remote cache is the larger tier. Bazel trims this one while its server idles.
+build --experimental_disk_cache_gc_max_size=12G
