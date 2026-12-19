@@ -4,6 +4,7 @@
 # gazelle:map_kind go_test go_test //tools/bazel:go.bzl
 load("@gazelle//:def.bzl", "gazelle")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tools/bazel:cargo.bzl", "FIXTURE_TAGS")
 load("//tools/bazel:cargo_targets.bzl", "CARGO_TESTS")
 load("//tools/bazel:format_targets.bzl", "FORMAT_TARGETS")
 load(":stack.bzl", "stack_binaries")
@@ -86,10 +87,7 @@ sh_test(
         ":postgres_fixture",
         ":supabase_cli",
     ] + glob(["supabase/tests/*.sql"]),
-    tags = [
-        "no-remote",
-        "no-sandbox",
-    ],
+    tags = FIXTURE_TAGS,
 )
 
 sh_test(
@@ -176,10 +174,7 @@ sh_test(
         ":supabase_cli",
         "//tools/bazel:check_sqlx",
     ],
-    tags = [
-        "no-remote",
-        "no-sandbox",
-    ],
+    tags = FIXTURE_TAGS,
 )
 
 # Include newly added Cargo members, including crates awaiting a BUILD file.
