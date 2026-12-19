@@ -66,7 +66,9 @@ mise exec -- bazel test //crates/validation:unit_test //crates/json:doc_test
 ```
 
 DB tests start private Supabase Postgres containers. Bigtable tests start
-their own emulator and create the three catalog stats tables. The agent's `unit_db_test` reserves one worker for
+their own emulator and create the three catalog stats tables. The pinned
+Supabase CLI selects its images by version and `with-bigtable.sh` pins the
+emulator image by digest, so Bazel caches these results like other tests. The agent's `unit_db_test` reserves one worker for
 cases that reset the seeded database. Seven more workers run SQLx cases against
 per-case databases on the same Postgres instance. Its `unit_local_test` runs
 fixture-free cases across four shards. Control-plane API SQLx cases also

@@ -5,6 +5,13 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":cargo_targets.bzl", "CARGO_TARGETS")
 load(":sqlx_inputs.bzl", "SQLX_INPUTS")
 
+# Postgres and Bigtable fixtures start containers on the host Docker daemon.
+# The pinned Supabase CLI selects its images by version, and with-bigtable.sh
+# pins the emulator by digest, so declared inputs determine a result and Bazel
+# may cache and share it. Docker access requires running outside the sandbox
+# and on a host with a daemon.
+FIXTURE_TAGS = ["no-remote-exec", "no-sandbox"]
+
 def cargo_target(rule, name, build_scripts = [], sqlx_sources = "src", cargo_name = None, **kwargs):
     kwargs["rustc_flags"] = kwargs.get("rustc_flags", []) + ["-Dwarnings"]
     # The development default that .cargo/config.toml gives Cargo.
@@ -77,7 +84,7 @@ def cargo_database_unit_test(crate, data = [], name = "unit_test", filters = [],
             "INSTA_WORKSPACE_ROOT": ".",
             "INSTA_UPDATE": "no",
         },
-        tags = ["external", "no-remote", "no-sandbox", "cpu:" + str(workers)],
+        tags = FIXTURE_TAGS + ["cpu:" + str(workers)],
     )
 
 def workspace_doc_test():
@@ -162,5 +169,5 @@ def workspace_harness(
         srcs = [runner],
         args = args,
         data = files,
-        tags = ["external", "no-remote", "no-sandbox"] if postgres or bigtable else [],
+        tags = FIXTURE_TAGS if postgres or bigtable else [],
     )

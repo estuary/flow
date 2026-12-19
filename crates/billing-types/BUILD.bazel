@@ -1,4 +1,4 @@
-load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:cargo.bzl", "FIXTURE_TAGS", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
@@ -50,7 +50,7 @@ sh_test(
     srcs = ["//tools/bazel:with-postgres.sh"],
     args = ["$(rootpath //:supabase_cli)", "$(rootpath //tools/bazel:with-bigtable.sh)", "$(rootpath :freeze_harness)"],
     data = [":freeze_harness", "//:postgres_fixture", "//:supabase_cli", "//tools/bazel:with-bigtable.sh"],
-    tags = ["external", "no-remote", "no-sandbox"],
+    tags = FIXTURE_TAGS,
 )
 
 cargo_target(
@@ -68,7 +68,7 @@ sh_test(
     srcs = ["//tools/bazel:with-postgres.sh"],
     args = ["$(rootpath //:supabase_cli)", "$(rootpath //tools/bazel:with-bigtable.sh)", "$(rootpath :invoices_harness)"],
     data = [":invoices_harness", "//:postgres_fixture", "//:supabase_cli", "//tools/bazel:with-bigtable.sh"],
-    tags = ["external", "no-remote", "no-sandbox"],
+    tags = FIXTURE_TAGS,
 )
 
 cargo_target(
