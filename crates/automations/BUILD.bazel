@@ -1,4 +1,4 @@
-load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:cargo.bzl", "FIXTURE_TAGS", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
@@ -53,7 +53,7 @@ cargo_target(
     srcs = ["//tools/bazel:with-postgres.sh"],
     args = ["$(rootpath //:supabase_cli)", "$(rootpath :" + name + "_harness)"],
     data = [":" + name + "_harness", "//:postgres_fixture", "//:supabase_cli"],
-    tags = ["no-remote", "no-sandbox"],
+    tags = FIXTURE_TAGS,
 ) for name in ["unit", "fibonacci"]]
 
 cargo_package_checks()
