@@ -1,4 +1,4 @@
-load("//tools/bazel:cargo.bzl", "cargo_target", "cargo_unit_test", "workspace_doc_test")
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
@@ -28,7 +28,12 @@ cargo_target(
 
 cargo_package_checks()
 
-cargo_unit_test()
+# Invoice previews read usage from the Bigtable emulator.
+workspace_harness(
+    name = "unit_test",
+    bigtable = True,
+    crate = ":billing-types",
+)
 
 cargo_target(
     rust_test,

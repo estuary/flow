@@ -54,11 +54,12 @@ _SHARED_DB = ["integration_tests::", "discovers::test::test_prepare_discover"]
 
 # SQLx creates a database for each of these cases.
 _PRIVATE_DB = [
-    "tenant_controller::alerts::tests::card_state_and_plan_decide_alerts",
     "tenant_controller::billing_contact::tests::",
+    "tenant_controller::billing_threshold::tests::fires_once_per_crossing",
     "tenant_controller::free_trial::tests::starts_trials_of_tenants_exceeding_the_free_tier",
     "tenant_controller::quotas::tests::",
     "tenant_controller::tests::",
+    "tenant_controller::trial_alerts::tests::card_state_and_plan_decide_alerts",
 ]
 
 cargo_database_unit_test(
@@ -91,5 +92,6 @@ workspace_harness(
     name = "agent_bin_test",
     crate_name = "agent",
     crate_root = "src/main.rs",
+    extra_srcs = ["src/telemetry.rs"],
     rocksdb = True,
 )

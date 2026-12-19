@@ -1,6 +1,9 @@
 # rules_rust and cgo both take their native linker flags from the C++ toolchain.
 common --repo_env=BAZEL_LINKOPTS=-fuse-ld=mold
 build --@rules_go//go/config:tags=libsqlite3
+# Match Cargo's dev profile, which optimizes Flow and its dependencies at level 1.
+# Unoptimized frames are large enough to overflow test threads' stacks.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
 try-import /etc/estuary/flow-dev-vm.bazelrc
 
 # Go CI runs each test five times within one race-instrumented process.

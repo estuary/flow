@@ -12,7 +12,8 @@ go_library(
     ],
     cdeps = ["//native:rocks"],
     cgo = True,
-    clinkopts = ["-lsqlite3 -lrocksdb"],
+    # RocksDB links through cdeps. Its cgo directive names the host library.
+    clinkopts = ["-lsqlite3"],  # keep
     importpath = "github.com/estuary/flow/go/gazette/consumer/store-sqlite",
     visibility = ["//visibility:public"],
     deps = [

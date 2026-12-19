@@ -23,6 +23,7 @@ workspace_doc_test()
 
 workspace_harness(
     name = "lib_test",
+    bigtable = True,
     postgres = True,
     crate = ":billing-integrations",
 )

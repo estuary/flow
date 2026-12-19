@@ -23,10 +23,18 @@ case $3 in
         export GOBIN="$(dirname "$(realpath -s "$5")")"
         ;;
 esac
-# Broker Unix sockets have a short path limit. Keep database files on Bazel's filesystem.
-short=$(mktemp -d /tmp/flow-it-XXXXXXXX)
-trap 'rm -r -- "$short"' EXIT
-ln -s "$TEST_TMPDIR" "$short/data"
-export TMPDIR="$short/data"
+if [[ $3 == tmpdir ]]; then
+    # These cases refuse a temporary directory that anyone but the user and
+    # root can change, or that a symlink reaches.
+    TMPDIR=$(mktemp -d /tmp/flow-it-XXXXXXXX)
+    trap 'rm -rf -- "$TMPDIR"' EXIT
+    export TMPDIR
+else
+    # Broker Unix sockets have a short path limit. Keep database files on Bazel's filesystem.
+    short=$(mktemp -d /tmp/flow-it-XXXXXXXX)
+    trap 'rm -r -- "$short"' EXIT
+    ln -s "$TEST_TMPDIR" "$short/data"
+    export TMPDIR="$short/data"
+fi
 cd "$package"
 "$runner" "$harness"

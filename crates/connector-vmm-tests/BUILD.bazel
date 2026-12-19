@@ -38,6 +38,7 @@ workspace_harness(
     crate_name = "release",
     crate_root = "tests/release.rs",
     data = ["//:mise/tasks/ci/connector-vmm-kvm-lib.sh"],
+    real_tmpdir = True,
 )
 
 # The KVM, launcher and platform suites need KVM, sudo and rootful podman, and

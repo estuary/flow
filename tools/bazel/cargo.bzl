@@ -7,6 +7,8 @@ load(":sqlx_inputs.bzl", "SQLX_INPUTS")
 
 def cargo_target(rule, name, build_scripts = [], sqlx_sources = "src", cargo_name = None, **kwargs):
     kwargs["rustc_flags"] = kwargs.get("rustc_flags", []) + ["-Dwarnings"]
+    # The development default that .cargo/config.toml gives Cargo.
+    kwargs["rustc_env"] = dict({"FLOW_VERSION": "dev"}, **kwargs.get("rustc_env", {}))
     key = native.package_name() + ":" + (cargo_name or name)
     sqlx = SQLX_INPUTS.get(native.package_name().removeprefix("crates/") + "/" + sqlx_sources, [])
     if sqlx and not name.endswith("_musl"):
@@ -104,6 +106,8 @@ def workspace_harness(
         rocksdb = False,
         sops = False,
         postgres = False,
+        bigtable = False,
+        real_tmpdir = False,
         shard_count = None):
     """Run a native Cargo lib, bin, or integration harness one case per process."""
     harness = name + "_harness"
@@ -123,12 +127,19 @@ def workspace_harness(
         })
 
     runner = "//tools/bazel:run-integration.sh"
-    args = [native.package_name(), "$(rootpath :" + harness + ")", "sops" if sops else "local"]
+    if sops and real_tmpdir:
+        fail("A harness takes either sops or real_tmpdir")
+    fixture = "sops" if sops else "tmpdir" if real_tmpdir else "local"
+    args = [native.package_name(), "$(rootpath :" + harness + ")", fixture]
     files = [":" + harness, "//tools/bazel:run-libtest.sh", "Cargo.toml"] + data
     files += native.glob(["src/**/snapshots/*.snap", "tests/**/snapshots/*.snap"], allow_empty = True)
     if sops:
         args += ["$(rootpath //:sops)"]
         files += ["//:sops", "//:.cargo/config.toml"]
+    if bigtable:
+        args = ["$(rootpath %s)" % runner] + args
+        files += [runner]
+        runner = "//tools/bazel:with-bigtable.sh"
     if postgres:
         args = ["$(rootpath //:supabase_cli)", "$(rootpath %s)" % runner] + args
         files += ["//:postgres_fixture", "//:supabase_cli", runner]
@@ -151,5 +162,5 @@ def workspace_harness(
         srcs = [runner],
         args = args,
         data = files,
-        tags = ["external", "no-remote", "no-sandbox"] if postgres else [],
+        tags = ["external", "no-remote", "no-sandbox"] if postgres or bigtable else [],
     )
