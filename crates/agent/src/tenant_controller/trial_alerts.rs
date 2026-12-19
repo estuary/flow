@@ -22,7 +22,7 @@ pub async fn evaluate(
     status: &mut CheckStatus,
     pool: &sqlx::PgPool,
     tenant: &Tenant,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Outcome> {
     match do_evaluate(pool, tenant, customer, now).await {
@@ -43,7 +43,7 @@ pub async fn evaluate(
 async fn do_evaluate(
     pool: &sqlx::PgPool,
     tenant: &Tenant,
-    customer: Option<&anyhow::Result<Option<stripe::Customer>>>,
+    customer: Option<&anyhow::Result<Option<stripe_shared::Customer>>>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<()> {
     // These alerts' emails are written for self-serve tenants that pay by card,
@@ -354,7 +354,10 @@ mod tests {
         let live_with_card = provider
             .retrieve_customer(&"cus_acme".parse().unwrap())
             .await
-            .map(Some);
+            .map(|customer| match customer {
+                billing_types::RetrievedCustomer::Customer(customer) => Some(customer),
+                billing_types::RetrievedCustomer::DeletedCustomer(_) => None,
+            });
         let live_without_card = provider
             .update_customer_default_payment_method(&"cus_acme".parse().unwrap(), None)
             .await
