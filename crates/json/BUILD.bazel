@@ -55,7 +55,13 @@ cargo_target(
     name = name,
     srcs = ["tests/" + name + ".rs", "tests/utils.rs"],
     crate_root = "tests/" + name + ".rs",
-    data = glob(["tests/schema-fixtures/*.json", "tests/official/remotes/**/*.json", "tests/official/tests/" + draft + "/**/*.json"]) + ["tests/official/LICENSE"],
+    # The test suite is a submodule, which a fresh worktree may not have
+    # checked out. Other targets in this package still load, and these tests
+    # fail on the missing LICENSE until it is.
+    data = glob(
+        ["tests/schema-fixtures/*.json", "tests/official/remotes/**/*.json", "tests/official/tests/" + draft + "/**/*.json"],
+        allow_empty = True,
+    ) + ["tests/official/LICENSE"],
     edition = "2024",
     env = {"CARGO_MANIFEST_DIR": "crates/json"},
 ) for name, draft in [
