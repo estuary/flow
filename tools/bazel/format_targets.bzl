@@ -97,14 +97,35 @@ FORMAT_TARGETS = {
     },
     "crates/connector": {
         "2024": [
+            "src/bin/flow-connector-vmm-prune.rs",
             "src/lib.rs",
-            "tests/e2e.rs"
+            "tests/e2e.rs",
+            "tests/prune.rs"
+        ]
+    },
+    "crates/connector-guest-init": {
+        "2024": [
+            "src/main.rs"
         ]
     },
     "crates/connector-init": {
         "2024": [
             "src/lib.rs",
             "src/main.rs"
+        ]
+    },
+    "crates/connector-vmm": {
+        "2024": [
+            "src/main.rs"
+        ]
+    },
+    "crates/connector-vmm-tests": {
+        "2024": [
+            "src/lib.rs",
+            "tests/kvm.rs",
+            "tests/launcher.rs",
+            "tests/platform.rs",
+            "tests/release.rs"
         ]
     },
     "crates/control-plane-api": {
@@ -179,7 +200,8 @@ FORMAT_TARGETS = {
             "tests/mounts.rs",
             "tests/protocol.rs",
             "tests/pruning.rs",
-            "tests/resilience.rs"
+            "tests/resilience.rs",
+            "tests/runtime.rs"
         ]
     },
     "crates/doc": {
@@ -233,7 +255,8 @@ FORMAT_TARGETS = {
             "build.rs",
             "src/lib.rs",
             "src/main.rs",
-            "tests/sync_now.rs"
+            "tests/sync_now.rs",
+            "tests/vmm.rs"
         ]
     },
     "crates/gazette": {
@@ -396,7 +419,8 @@ FORMAT_TARGETS = {
     "crates/runtime-local": {
         "2024": [
             "src/lib.rs",
-            "tests/connector_state.rs"
+            "tests/connector_state.rs",
+            "tests/execution.rs"
         ]
     },
     "crates/runtime-next": {
@@ -462,8 +486,10 @@ FORMAT_TARGETS = {
         "2024": [
             "src/lib.rs",
             "tests/common.rs",
+            "tests/execution_tests.rs",
             "tests/field_selection_conflicts.rs",
             "tests/group_by_conflicts.rs",
+            "tests/hostname_tests.rs",
             "tests/indirect_specs_tests.rs",
             "tests/materialization_collection_resets.rs",
             "tests/scenario_tests.rs",

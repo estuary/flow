@@ -1,0 +1,57 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+cargo_target(
+    rust_library,
+    name = "connector-vmm-tests",
+    testonly = True,
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "connector_vmm_tests",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_package_checks()
+
+filegroup(
+    name = "platform_fixtures",
+    srcs = glob(["fixtures/platform/**"]),
+)
+
+workspace_doc_test()
+
+workspace_harness(
+    name = "lib_test",
+    crate = ":connector-vmm-tests",
+)
+
+# Runs `ci:connector-vmm-kvm`'s claim and release functions under bash, against
+# stand-ins for host services.
+workspace_harness(
+    name = "release_integration_test",
+    crate_name = "release",
+    crate_root = "tests/release.rs",
+    data = ["//:mise/tasks/ci/connector-vmm-kvm-lib.sh"],
+)
+
+# The KVM, launcher and platform suites need KVM, sudo and rootful podman, and
+# run under their own nextest profiles. Bazel compiles and lists their cases.
+[cargo_target(
+    rust_test,
+    name = name + "_inventory_test",
+    srcs = ["tests/" + name + ".rs"] + glob(["tests/common/**/*.rs"]),
+    args = ["--list"],
+    crate_name = name,
+    crate_root = "tests/" + name + ".rs",
+    edition = "2024",
+) for name in [
+    "kvm",
+    "launcher",
+    "platform",
+]]

@@ -9,6 +9,7 @@ go_library(
         "//go/gazette/broker/protocol",
         "//go/protocols/capture",
         "//go/protocols/derive",
+        "//go/protocols/flow",
         "//go/protocols/materialize",
         "//go/protocols/ops",
         "//go/protocols/runtime",

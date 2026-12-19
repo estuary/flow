@@ -43,10 +43,16 @@ go_test(
         "mapping_test.go",
         "specs_test.go",
     ],
-    data = glob([".snapshots/**", "testdata/**"]),  # keep
-    # These tests run connectors from mutable dev images in the host daemon.
-    tags = ["external", "no-remote"],
+    data = glob([
+        ".snapshots/**",
+        "testdata/**",
+    ]),  # keep
     embed = [":flow"],
+    # These tests run connectors from mutable dev images in the host daemon.
+    tags = [
+        "external",
+        "no-remote",
+    ],
     deps = [
         "//go/bindings",
         "//go/bindings/testsupport",

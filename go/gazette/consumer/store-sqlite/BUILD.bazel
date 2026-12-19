@@ -12,7 +12,7 @@ go_library(
     ],
     cdeps = ["//native:rocks"],
     cgo = True,
-    clinkopts = ["-lsqlite3 "],
+    clinkopts = ["-lsqlite3 -lrocksdb"],
     importpath = "github.com/estuary/flow/go/gazette/consumer/store-sqlite",
     visibility = ["//visibility:public"],
     deps = [

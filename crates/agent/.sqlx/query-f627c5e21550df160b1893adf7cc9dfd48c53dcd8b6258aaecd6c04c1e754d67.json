@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update controller_jobs set\n        status = jsonb_set(status::jsonb, '{activation, shard_status, first_ts}', to_jsonb($2::text))::json\n        where live_spec_id = (select id from live_specs where catalog_name = $1)\n        and status->'activation'->'shard_status'->>'first_ts' is not null\n        returning 1 as \"must_exist: bool\";",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "must_exist: bool",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f627c5e21550df160b1893adf7cc9dfd48c53dcd8b6258aaecd6c04c1e754d67"
+}

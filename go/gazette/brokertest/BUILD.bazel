@@ -12,7 +12,6 @@ go_library(
         "//go/gazette/broker",
         "//go/gazette/broker/client",
         "//go/gazette/broker/fragment",
-        "//go/gazette/broker/http_gateway",
         "//go/gazette/broker/protocol",
         "//go/gazette/broker/protocol/ext",
         "//go/gazette/keyspace",

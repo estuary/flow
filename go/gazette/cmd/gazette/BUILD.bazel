@@ -10,7 +10,6 @@ go_library(
         "//go/gazette/auth",
         "//go/gazette/broker",
         "//go/gazette/broker/fragment",
-        "//go/gazette/broker/http_gateway",
         "//go/gazette/broker/protocol",
         "//go/gazette/broker/stores",
         "//go/gazette/broker/stores/azure",
