@@ -38,6 +38,12 @@ def cargo_test(
         tags = ["manual"],
         **source
     )
+    # Insta reads an integration harness's snapshots from its package.
+    snapshots = [
+        snapshot
+        for snapshot in native.glob(["tests/snapshots/" + name + "__*.snap"], allow_empty = True)
+        if snapshot not in data
+    ]
     tools = {
         "local": [],
         "broker": ["//go/gazette/etcdtest:server", "//go/gazette/cmd/gazette"],
@@ -48,7 +54,7 @@ def cargo_test(
         srcs = ["//tools/bazel:run-integration.sh"],
         args = [native.package_name(), "$(rootpath :" + harness + ")", fixture] +
                ["$(rootpath " + tool + ")" for tool in tools],
-        data = [":" + harness, "//tools/bazel:run-libtest.sh"] + data + tools,
+        data = [":" + harness, "//tools/bazel:run-libtest.sh"] + data + tools + snapshots,
         size = "large",
         tags = ["external", "no-remote", "no-sandbox"] if fixture == "docker" else [],
     )

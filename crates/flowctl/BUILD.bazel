@@ -75,6 +75,7 @@ workspace_harness(
     name = "lib_test",
     crate = ":flowctl_lib",
     rocksdb = True,
+    sops = True,
 )
 
 workspace_harness(
