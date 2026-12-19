@@ -156,20 +156,20 @@ enum InvoiceAction {
     /// found during classification, or None when none exists yet (execute then
     /// creates one).
     Create {
-        replace: Option<stripe::InvoiceId>,
-        customer: Option<stripe::Customer>,
+        replace: Option<stripe_shared::InvoiceId>,
+        customer: Option<stripe_shared::Customer>,
     },
     /// Update an existing draft invoice's line items. `customer` is the tenant's
     /// recorded customer, already found during classification.
     Update {
-        existing_invoice_id: stripe::InvoiceId,
-        customer: stripe::Customer,
+        existing_invoice_id: stripe_shared::InvoiceId,
+        customer: stripe_shared::Customer,
     },
 }
 
 impl InvoiceAction {
     /// The customer located during classification, if one is recorded.
-    fn customer(&self) -> Option<&stripe::Customer> {
+    fn customer(&self) -> Option<&stripe_shared::Customer> {
         match self {
             InvoiceAction::Skip { .. } => None,
             InvoiceAction::Create { customer, .. } => customer.as_ref(),
@@ -202,18 +202,19 @@ impl Invoice {
     async fn locate_invoice(
         &self,
         provider: &dyn BillingProvider,
-    ) -> anyhow::Result<Option<stripe::Invoice>> {
+    ) -> anyhow::Result<Option<stripe_shared::Invoice>> {
         let Some(recorded) = &self.stripe_invoice_id else {
             return Ok(None);
         };
-        let invoice_id: stripe::InvoiceId = recorded
+        let invoice_id: stripe_shared::InvoiceId = recorded
             .parse()
             .with_context(|| format!("invalid recorded Stripe invoice ID {recorded}"))?;
-        let invoice = provider.retrieve_invoice(&invoice_id).await?;
+        let invoice = provider.retrieve_invoice(&invoice_id, false).await?;
         if let Some(invoice) = &invoice {
-            let customer = self.stripe_customer_id.as_deref().with_context(|| {
-                format!("No recorded Stripe customer for invoice {}", invoice.id)
-            })?;
+            let customer = self
+                .stripe_customer_id
+                .as_deref()
+                .with_context(|| format!("No recorded Stripe customer for invoice {invoice_id}"))?;
             crate::stripe_utils::verify_invoice_customer(invoice, customer)?;
         }
         Ok(invoice)
@@ -223,10 +224,10 @@ impl Invoice {
     async fn record_invoice_id(
         &self,
         db_client: &Pool<Postgres>,
-        invoice_id: Option<&stripe::InvoiceId>,
+        invoice_id: Option<&stripe_shared::InvoiceId>,
     ) -> anyhow::Result<()> {
         let expected = self.stripe_invoice_id.as_deref();
-        let invoice_id = invoice_id.map(stripe::InvoiceId::as_str);
+        let invoice_id = invoice_id.map(stripe_shared::InvoiceId::as_str);
         let updated = match self.invoice_type {
             InvoiceType::Final => sqlx::query!(
                 r#"
@@ -289,13 +290,13 @@ impl Invoice {
     /// Usage invoices follow the tenant's collection method. `send-invoices`
     /// switches a `charge_automatically` draft to `send_invoice` when the
     /// customer has no default payment method.
-    fn stripe_collection_method(&self) -> stripe::CollectionMethod {
+    fn stripe_collection_method(&self) -> stripe_shared::InvoiceCollectionMethod {
         if self.invoice_type == InvoiceType::Manual
             || self.collection_method == billing_types::CollectionMethod::SendInvoice
         {
-            stripe::CollectionMethod::SendInvoice
+            stripe_shared::InvoiceCollectionMethod::SendInvoice
         } else {
-            stripe::CollectionMethod::ChargeAutomatically
+            stripe_shared::InvoiceCollectionMethod::ChargeAutomatically
         }
     }
 
@@ -350,19 +351,19 @@ impl Invoice {
         // Reuse this lookup for payment-method checks and execution.
         let customer = match self.stripe_customer_id.as_deref() {
             Some(recorded) => {
-                let id: stripe::CustomerId = recorded
+                let id: stripe_shared::CustomerId = recorded
                     .parse()
                     .with_context(|| format!("invalid recorded Stripe customer ID {recorded}"))?;
                 let customer = provider
                     .retrieve_customer(&id)
                     .await
                     .with_context(|| format!("Retrieving Stripe customer {id}"))?;
-                if customer.deleted {
+                let billing_types::RetrievedCustomer::Customer(customer) = customer else {
                     bail!(
                         "Stripe customer {id} of tenant {tenant} is deleted; clear tenants.stripe_customer_id to invoice a new customer",
                         tenant = self.billed_prefix
                     );
-                }
+                };
                 Some(customer)
             }
             None => None,
@@ -433,11 +434,12 @@ impl Invoice {
             });
         };
 
+        let invoice_id = invoice.id.context("recorded Stripe invoice has no ID")?;
         // A tenant can have a recorded invoice without a recorded customer. Updating or replacing the invoice needs the customer.
         let Some(customer) = customer else {
             bail!(
                 "Found invoice {id}, but tenant {tenant} has no Stripe customer",
-                id = invoice.id,
+                id = invoice_id,
                 tenant = self.billed_prefix
             );
         };
@@ -445,11 +447,11 @@ impl Invoice {
             // Manual invoices are excluded from --recreate-existing: an
             // already-sent (open) manual invoice must not be voided and
             // reissued, and a manual draft is refreshed via the Update arm below.
-            Some(stripe::InvoiceStatus::Open | stripe::InvoiceStatus::Draft)
+            Some(stripe_shared::InvoiceStatus::Open | stripe_shared::InvoiceStatus::Draft)
                 if recreate_existing && !matches!(self.invoice_type, InvoiceType::Manual) =>
             {
                 Ok(InvoiceAction::Create {
-                    replace: Some(invoice.id),
+                    replace: Some(invoice_id),
                     customer: Some(customer),
                 })
             }
@@ -459,53 +461,53 @@ impl Invoice {
             // invoice but failed before creating its replacement. Without
             // the flag, the unsupported-state error below keeps a voided
             // invoice loud rather than silently re-billing the tenant.
-            Some(stripe::InvoiceStatus::Void)
+            Some(stripe_shared::InvoiceStatus::Void)
                 if recreate_existing && !matches!(self.invoice_type, InvoiceType::Manual) =>
             {
                 tracing::warn!(
                     "Found voided invoice {id}; treating it as absent",
-                    id = invoice.id.to_string()
+                    id = invoice_id.to_string()
                 );
                 Ok(InvoiceAction::Create {
                     replace: None,
                     customer: Some(customer),
                 })
             }
-            Some(stripe::InvoiceStatus::Draft) => {
+            Some(stripe_shared::InvoiceStatus::Draft) => {
                 tracing::debug!(
                     "Found existing draft invoice {id}",
-                    id = invoice.id.to_string()
+                    id = invoice_id.to_string()
                 );
                 Ok(InvoiceAction::Update {
-                    existing_invoice_id: invoice.id,
+                    existing_invoice_id: invoice_id,
                     customer,
                 })
             }
-            Some(stripe::InvoiceStatus::Open)
+            Some(stripe_shared::InvoiceStatus::Open)
                 if matches!(self.invoice_type, InvoiceType::Manual) =>
             {
                 tracing::debug!(
                     "Manual invoice {id} already open, skipping",
-                    id = invoice.id.to_string()
+                    id = invoice_id.to_string()
                 );
                 Ok(InvoiceAction::Skip {
                     result: InvoiceResult::AlreadyProcessed,
                 })
             }
-            Some(stripe::InvoiceStatus::Open) => {
+            Some(stripe_shared::InvoiceStatus::Open) => {
                 bail!(
                     "Found open invoice {id}. Pass --recreate-existing to void and recreate this invoice.",
-                    id = invoice.id.to_string()
+                    id = invoice_id.to_string()
                 )
             }
             Some(
-                status @ (stripe::InvoiceStatus::Paid
-                | stripe::InvoiceStatus::Void
-                | stripe::InvoiceStatus::Uncollectible),
+                status @ (stripe_shared::InvoiceStatus::Paid
+                | stripe_shared::InvoiceStatus::Void
+                | stripe_shared::InvoiceStatus::Uncollectible),
             ) if matches!(self.invoice_type, InvoiceType::Manual) => {
                 tracing::debug!(
                     "Manual invoice {id} already in state {status}, skipping",
-                    id = invoice.id.to_string(),
+                    id = invoice_id.to_string(),
                     status = status
                 );
                 Ok(InvoiceAction::Skip {
@@ -515,14 +517,14 @@ impl Invoice {
             Some(status) => {
                 bail!(
                     "Found invoice {id} in unsupported state {status}, skipping.",
-                    id = invoice.id.to_string(),
+                    id = invoice_id.to_string(),
                     status = status
                 );
             }
             None => {
                 bail!(
                     "Unexpected missing status from invoice {id}",
-                    id = invoice.id.to_string()
+                    id = invoice_id.to_string()
                 );
             }
         }
@@ -579,11 +581,11 @@ impl Invoice {
             tenant = self.billed_prefix
         );
         let custom_fields = vec![
-            stripe::CreateInvoiceCustomFields {
+            stripe_billing::invoice::CustomFieldParams {
                 name: "Billing Period Start".to_string(),
                 value: date_start_human,
             },
-            stripe::CreateInvoiceCustomFields {
+            stripe_billing::invoice::CustomFieldParams {
                 name: "Billing Period End".to_string(),
                 value: date_end_human,
             },
@@ -593,23 +595,29 @@ impl Invoice {
         // Remove the existing invoice if --recreate-existing was used
         if let Some(ref replace_id) = replace {
             // Re-verify the invoice status before removing it (guard against race conditions)
-            let existing = stripe::Invoice::retrieve(client, replace_id, &[]).await?;
+            let existing = stripe_billing::invoice::RetrieveInvoice::new(replace_id.clone())
+                .send(client)
+                .await?;
             match existing.status {
-                Some(stripe::InvoiceStatus::Draft) => {
+                Some(stripe_shared::InvoiceStatus::Draft) => {
                     tracing::warn!(
                         "Found draft invoice {id}, deleting and recreating",
                         id = replace_id.to_string(),
                     );
-                    stripe::Invoice::delete(client, replace_id).await?;
+                    stripe_billing::invoice::DeleteInvoice::new(replace_id.clone())
+                        .send(client)
+                        .await?;
                 }
                 // Stripe only permits deleting drafts; a finalized invoice
                 // must be voided instead.
-                Some(stripe::InvoiceStatus::Open) => {
+                Some(stripe_shared::InvoiceStatus::Open) => {
                     tracing::warn!(
                         "Found open invoice {id}, voiding and recreating",
                         id = replace_id.to_string(),
                     );
-                    stripe::Invoice::void(client, replace_id).await?;
+                    stripe_billing::invoice::VoidInvoiceInvoice::new(replace_id.clone())
+                        .send(client)
+                        .await?;
                 }
                 Some(status) => {
                     bail!(
@@ -629,7 +637,7 @@ impl Invoice {
 
         let collection_method = self.stripe_collection_method();
         // `send_invoice` requires a due date; `charge_automatically` must not carry one.
-        let due_date = (collection_method == stripe::CollectionMethod::SendInvoice)
+        let due_date = (collection_method == stripe_shared::InvoiceCollectionMethod::SendInvoice)
             .then(|| (Utc::now() + Duration::days(30)).timestamp());
 
         let invoice = if let Some(existing_id) = existing_invoice_id {
@@ -637,7 +645,9 @@ impl Invoice {
                 "Updating existing invoice {id}",
                 id = existing_id.to_string()
             );
-            let existing = stripe::Invoice::retrieve(client, &existing_id, &[]).await?;
+            let existing = stripe_billing::invoice::RetrieveInvoice::new(existing_id.clone())
+                .send(client)
+                .await?;
 
             // Re-verify the invoice is still an updatable draft. It was a draft at
             // classification time, but a concurrent run or a human finalizing /
@@ -645,7 +655,7 @@ impl Invoice {
             // finalized invoice's line items would otherwise fail with an opaque
             // Stripe error. Mirrors the guard on the delete/recreate path above.
             match existing.status {
-                Some(stripe::InvoiceStatus::Draft) => {}
+                Some(stripe_shared::InvoiceStatus::Draft) => {}
                 Some(status) => {
                     bail!(
                         "Invoice {id} changed to state {status} since classification, cannot update.",
@@ -663,23 +673,10 @@ impl Invoice {
 
             // A manual bill's dates can be edited after its invoice is drafted,
             // so every update refreshes its description, custom fields, and metadata.
-            #[derive(serde::Serialize)]
-            struct UpdateDraft<'a> {
-                #[serde(skip_serializing_if = "Option::is_none")]
-                collection_method: Option<stripe::CollectionMethod>,
-                #[serde(skip_serializing_if = "Option::is_none")]
-                due_date: Option<i64>,
-                description: &'a str,
-                custom_fields: &'a [stripe::CreateInvoiceCustomFields],
-                metadata: &'a HashMap<String, String>,
-            }
-            let mut update = UpdateDraft {
-                collection_method: None,
-                due_date: None,
-                description: &description,
-                custom_fields: &custom_fields,
-                metadata: &metadata,
-            };
+            let mut update = stripe_billing::invoice::UpdateInvoice::new(existing_id.clone())
+                .description(description)
+                .custom_fields(custom_fields)
+                .metadata(metadata);
 
             // The create path sets the collection method from the bill and its tenant,
             // but the update path reuses whatever the invoice was originally created
@@ -688,64 +685,71 @@ impl Invoice {
             // `send_invoice`. The reverse direction is deliberately not applied: it
             // would undo the send workflow's switch to `send_invoice` for tenants
             // without a payment method on file.
-            if collection_method == stripe::CollectionMethod::SendInvoice
-                && existing.collection_method != Some(collection_method)
+            if collection_method == stripe_shared::InvoiceCollectionMethod::SendInvoice
+                && existing.collection_method != collection_method
             {
                 tracing::debug!(
                     "Reconciling collection method of invoice {id} to {collection_method:?}",
                     id = existing_id.to_string()
                 );
-                update.collection_method = Some(collection_method);
-                update.due_date = Some(due_date.expect("send_invoice always sets a due date"));
+                update = update
+                    .collection_method(collection_method)
+                    .due_date(due_date.expect("send_invoice always sets a due date"));
             }
 
-            client
-                .post_form(&format!("/invoices/{existing_id}"), update)
+            update
+                .send(client)
                 .await
                 .context("Updating existing draft invoice")?
         } else {
-            let invoice = stripe::Invoice::create(
-                client,
-                stripe::CreateInvoice {
-                    customer: Some(customer.id.to_owned()),
-                    due_date,
-                    description: Some(&description),
-                    collection_method: Some(collection_method),
-                    auto_advance: Some(false),
-                    custom_fields: Some(custom_fields),
-                    metadata: Some(metadata),
-                    ..Default::default()
-                },
-            )
-            .await
-            .context("Creating a new invoice")?;
-            tracing::debug!("Created a new invoice {id}", id = invoice.id);
+            let mut request = stripe_billing::invoice::CreateInvoice::new()
+                .customer(customer.id.as_str())
+                .description(description)
+                .collection_method(collection_method)
+                .auto_advance(false)
+                .custom_fields(custom_fields)
+                .metadata(metadata);
+            if let Some(due_date) = due_date {
+                request = request.due_date(due_date);
+            }
+            let invoice = request
+                .send(client)
+                .await
+                .context("Creating a new invoice")?;
+            tracing::debug!(id = ?invoice.id, "Created a new invoice");
 
             // Record the invoice before populating it, so a failure below leaves
             // a recorded draft that the next run updates rather than duplicates.
-            self.record_invoice_id(db_client, Some(&invoice.id))
-                .await
-                .with_context(|| format!("Recording created Stripe invoice {}", invoice.id))?;
+            self.record_invoice_id(
+                db_client,
+                Some(
+                    invoice
+                        .id
+                        .as_ref()
+                        .context("created Stripe invoice has no ID")?,
+                ),
+            )
+            .await
+            .context("recording created Stripe invoice")?;
             invoice
         };
 
+        let invoice_id = invoice.id.context("Stripe draft invoice has no ID")?;
         // Clear out line items from invoice, if there are any
-        for item in stripe::InvoiceItem::list(
-            client,
-            &stripe::ListInvoiceItems {
-                invoice: Some(invoice.id.to_owned()),
-                ..Default::default()
-            },
-        )
-        .await?
-        .data
-        .into_iter()
+        for item in stripe_billing::invoice_item::ListInvoiceItem::new()
+            .invoice(invoice_id.as_str())
+            .send(client)
+            .await?
+            .data
+            .into_iter()
         {
             tracing::debug!(
                 "Delete invoice line item: '{desc}'",
                 desc = item.description.to_owned().unwrap_or_default()
             );
-            stripe::InvoiceItem::delete(client, &item.id).await?;
+            stripe_billing::invoice_item::DeleteInvoiceItem::new(item.id)
+                .send(client)
+                .await?;
         }
 
         let mut diff: f64 = 0.0;
@@ -754,22 +758,19 @@ impl Invoice {
             let description = item.description.clone().unwrap_or("".to_string());
             tracing::debug!("Created new invoice line item: '{description}'");
             diff = diff + ((item.count.ceil() - item.count) * item.rate as f64);
-            stripe::InvoiceItem::create(
-                client,
-                stripe::CreateInvoiceItem {
-                    quantity: Some(item.count.ceil() as u64),
-                    unit_amount: Some(item.rate),
-                    currency: Some(stripe::Currency::USD),
-                    description: Some(description.as_str()),
-                    invoice: Some(invoice.id.to_owned()),
-                    period: Some(stripe::Period {
-                        start: Some(date_start_secs),
-                        end: Some(date_end_secs),
-                    }),
-                    ..stripe::CreateInvoiceItem::new(customer.id.to_owned())
-                },
-            )
-            .await?;
+            stripe_billing::invoice_item::CreateInvoiceItem::new()
+                .customer(customer.id.as_str())
+                .quantity(item.count.ceil() as u64)
+                .unit_amount_decimal(item.rate.to_string())
+                .currency(stripe_types::Currency::USD)
+                .description(description)
+                .invoice(invoice_id.as_str())
+                .period(stripe_billing::invoice_item::Period {
+                    start: date_start_secs,
+                    end: date_end_secs,
+                })
+                .send(client)
+                .await?;
         }
 
         if diff > 0.0 {
@@ -780,17 +781,28 @@ impl Invoice {
         }
 
         // Re-fetch invoice and customer for fresh data (balance may have changed)
-        let check_invoice = stripe::Invoice::retrieve(client, &invoice.id, &[]).await?;
-        let fresh_customer = stripe::Customer::retrieve(client, &customer.id, &[]).await?;
+        let check_invoice = stripe_billing::invoice::RetrieveInvoice::new(invoice_id)
+            .send(client)
+            .await?;
+        let billing_types::RetrievedCustomer::Customer(fresh_customer) =
+            stripe_core::customer::RetrieveCustomer::new(customer.id.clone())
+                .send(client)
+                .await?
+        else {
+            bail!(
+                "Stripe customer {} was deleted during invoice creation",
+                customer.id
+            );
+        };
         let credit_balance = fresh_customer.balance.unwrap_or(0);
 
         let expected = (self.subtotal + (diff.ceil() as i64) + credit_balance).max(0);
 
-        if !check_invoice.amount_due.eq(&Some(expected)) {
+        if check_invoice.amount_due != expected {
             bail!(
                 "The correct bill is ${our_bill:.2}, but the invoice's total is ${their_bill:.2}",
                 our_bill = self.subtotal as f64 / 100.0,
-                their_bill = check_invoice.amount_due.unwrap_or(0) as f64 / 100.0
+                their_bill = check_invoice.amount_due as f64 / 100.0
             )
         }
 
@@ -888,8 +900,9 @@ pub(crate) async fn load_invoices(
 }
 
 pub async fn do_publish_invoices(cmd: &PublishInvoice) -> anyhow::Result<()> {
-    let stripe_client = stripe::Client::new(cmd.stripe_api_key.to_owned())
-        .with_strategy(stripe::RequestStrategy::ExponentialBackoff(4));
+    let stripe_client = stripe::ClientBuilder::new(cmd.stripe_api_key.to_owned())
+        .request_strategy(stripe::RequestStrategy::ExponentialBackoff(4))
+        .build()?;
     let billing_provider = StripeBillingProvider::from_client(stripe_client.clone());
     let db_pool = crate::connect_db(&cmd.connection_string, 5).await?;
 
@@ -1145,14 +1158,17 @@ async fn clean_up_stale_draft(
         let Some(stripe_invoice) = invoice.locate_invoice(provider).await? else {
             return Ok(());
         };
-        if stripe_invoice.status != Some(stripe::InvoiceStatus::Draft) {
+        if stripe_invoice.status != Some(stripe_shared::InvoiceStatus::Draft) {
             return Ok(());
         }
+        let invoice_id = stripe_invoice
+            .id
+            .context("Stripe draft invoice has no ID")?;
         if dry_run {
             tracing::warn!(
                 tenant = invoice.billed_prefix.to_string(),
                 "[dry-run] Would delete stale draft invoice {}",
-                stripe_invoice.id
+                invoice_id
             );
             return Ok(());
         }
@@ -1161,7 +1177,9 @@ async fn clean_up_stale_draft(
             tenant = invoice.billed_prefix,
             "Deleting stale draft invoice"
         );
-        stripe::Invoice::delete(client, &stripe_invoice.id).await?;
+        stripe_billing::invoice::DeleteInvoice::new(invoice_id)
+            .send(client)
+            .await?;
         invoice.record_invoice_id(db_client, None).await?;
         Ok(())
     }
@@ -1199,8 +1217,8 @@ async fn ensure_customer_for_invoicing(
     provider: &dyn BillingProvider,
     db_client: &Pool<Postgres>,
     tenant: &str,
-    found: Option<stripe::Customer>,
-) -> anyhow::Result<stripe::Customer> {
+    found: Option<stripe_shared::Customer>,
+) -> anyhow::Result<stripe_shared::Customer> {
     let customer = if let Some(customer) = found {
         customer
     } else {
@@ -1209,10 +1227,10 @@ async fn ensure_customer_for_invoicing(
         let billing_email = billing_row
             .as_ref()
             .and_then(|r| r.billing_email.as_deref());
-        let billing_address: Option<stripe::Address> = billing_row
+        let billing_address: Option<stripe_shared::Address> = billing_row
             .as_ref()
             .and_then(|r| r.billing_address.as_ref())
-            .map(|v| serde_json::from_value::<stripe::Address>(v.clone()))
+            .map(|v| serde_json::from_value::<stripe_shared::Address>(v.clone()))
             .transpose()
             .context("deserializing billing_address")?;
         let metadata = HashMap::from([(
@@ -1322,7 +1340,7 @@ async fn earliest_admin_email(
 /// report tenants that would fail to invoice rather than over-reporting success.
 async fn billing_email_available(
     db_client: &Pool<Postgres>,
-    customer: Option<&stripe::Customer>,
+    customer: Option<&stripe_shared::Customer>,
     tenant: &str,
 ) -> anyhow::Result<bool> {
     if customer.is_some_and(|c| c.email.is_some()) {
@@ -1384,21 +1402,21 @@ mod tests {
         panic!("unexpected stats read")
     }
 
-    fn stripe_invoice(id: &str, status: stripe::InvoiceStatus) -> stripe::Invoice {
-        stripe::Invoice {
-            id: id.parse().unwrap(),
+    fn stripe_invoice(id: &str, status: stripe_shared::InvoiceStatus) -> stripe_shared::Invoice {
+        stripe_shared::Invoice {
+            id: Some(id.parse().unwrap()),
             status: Some(status),
-            customer: Some(stripe::Expandable::Id(CUSTOMER_ID.parse().unwrap())),
-            ..Default::default()
+            customer: Some(stripe_types::Expandable::Id(CUSTOMER_ID.parse().unwrap())),
+            ..billing_types::stripe_fixtures::invoice()
         }
     }
 
-    fn customer() -> stripe::Customer {
-        stripe::Customer {
+    fn customer() -> stripe_shared::Customer {
+        stripe_shared::Customer {
             id: CUSTOMER_ID.parse().unwrap(),
             email: Some("billing@acme.test".to_string()),
             balance: Some(0),
-            ..Default::default()
+            ..billing_types::stripe_fixtures::customer()
         }
     }
 
@@ -1434,7 +1452,7 @@ mod tests {
 
     #[tokio::test]
     async fn recorded_objects_are_retrieved_by_id() {
-        use stripe::InvoiceStatus::{Draft, Open};
+        use stripe_shared::InvoiceStatus::{Draft, Open};
 
         let cases = [
             (
@@ -1445,8 +1463,8 @@ mod tests {
             (
                 bill(InvoiceType::Manual, Some("in_recorded")),
                 false,
-                ok(stripe::Invoice {
-                    customer: Some(stripe::Expandable::Id("cus_other".parse().unwrap())),
+                ok(stripe_shared::Invoice {
+                    customer: Some(stripe_types::Expandable::Id("cus_other".parse().unwrap())),
                     ..stripe_invoice("in_recorded", Draft)
                 }),
             ),
@@ -1641,10 +1659,10 @@ mod tests {
             )
         });
         insta::assert_snapshot!(outcomes.join("\n"), @r"
-        Final ChargeDefaultPaymentMethod: ChargeAutomatically
-        Final SendInvoice: SendInvoice
-        Manual ChargeDefaultPaymentMethod: SendInvoice
-        Manual SendInvoice: SendInvoice
+        Final ChargeDefaultPaymentMethod: charge_automatically
+        Final SendInvoice: send_invoice
+        Manual ChargeDefaultPaymentMethod: send_invoice
+        Manual SendInvoice: send_invoice
         ");
     }
 
@@ -1656,10 +1674,10 @@ mod tests {
             .await
             .unwrap();
 
-        let created = stripe::Customer {
+        let created = stripe_shared::Customer {
             id: "cus_created".parse().unwrap(),
             email: None,
-            ..Default::default()
+            ..billing_types::stripe_fixtures::customer()
         };
         let (client, requests) = stripe_stub(vec![ok(created)]).await;
         let provider = StripeBillingProvider::from_client(client);
@@ -1733,7 +1751,10 @@ mod tests {
         let update = bill(InvoiceType::Manual, Some("in_draft"));
         let (client, requests) = stripe_stub(vec![
             ok(customer()),
-            ok(stripe_invoice("in_draft", stripe::InvoiceStatus::Draft)),
+            ok(stripe_invoice(
+                "in_draft",
+                stripe_shared::InvoiceStatus::Draft,
+            )),
         ])
         .await;
         let provider = StripeBillingProvider::from_client(client.clone());
@@ -1756,8 +1777,14 @@ mod tests {
         skipped.date_end = "2025-01-31".parse().unwrap();
         let (client, requests) = stripe_stub(vec![
             ok(customer()),
-            ok(stripe_invoice("in_stale", stripe::InvoiceStatus::Open)),
-            ok(stripe_invoice("in_stale", stripe::InvoiceStatus::Draft)),
+            ok(stripe_invoice(
+                "in_stale",
+                stripe_shared::InvoiceStatus::Open,
+            )),
+            ok(stripe_invoice(
+                "in_stale",
+                stripe_shared::InvoiceStatus::Draft,
+            )),
         ])
         .await;
         let provider = StripeBillingProvider::from_client(client.clone());
@@ -1793,7 +1820,7 @@ mod tests {
 
         cmd.dry_run = false;
         let mut usage = bill(InvoiceType::Final, None);
-        let draft_id: stripe::InvoiceId = "in_usage_draft".parse().unwrap();
+        let draft_id: stripe_shared::InvoiceId = "in_usage_draft".parse().unwrap();
         usage
             .record_invoice_id(&pool, Some(&draft_id))
             .await
@@ -1842,10 +1869,16 @@ mod tests {
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({"error":{"message":"failure"}}),
         );
-        let draft = ok(stripe_invoice("in_stale", stripe::InvoiceStatus::Draft));
-        let foreign_draft = stripe::Invoice {
-            customer: Some(stripe::Expandable::Id("cus_other".parse().unwrap())),
-            ..stripe_invoice("in_stale", stripe::InvoiceStatus::Draft)
+        let deleted = ok(serde_json::json!({
+            "object": "invoice", "id": "in_stale", "deleted": true
+        }));
+        let draft = ok(stripe_invoice(
+            "in_stale",
+            stripe_shared::InvoiceStatus::Draft,
+        ));
+        let foreign_draft = stripe_shared::Invoice {
+            customer: Some(stripe_types::Expandable::Id("cus_other".parse().unwrap())),
+            ..stripe_invoice("in_stale", stripe_shared::InvoiceStatus::Draft)
         };
 
         for (responses, expected_requests, expected) in [
@@ -1860,7 +1893,7 @@ mod tests {
                 Some("in_stale"),
             ),
             (
-                vec![draft.clone(), draft],
+                vec![draft, deleted],
                 vec!["GET /v1/invoices/in_stale", "DELETE /v1/invoices/in_stale"],
                 None,
             ),
@@ -1991,7 +2024,7 @@ mod tests {
         .await
         .unwrap();
 
-        let id = |id: &str| id.parse::<stripe::InvoiceId>().unwrap();
+        let id = |id: &str| id.parse::<stripe_shared::InvoiceId>().unwrap();
         let usage = bill(InvoiceType::Final, None);
         let manual = bill(InvoiceType::Manual, None);
 
@@ -2074,13 +2107,17 @@ mod tests {
     #[sqlx::test(migrations = "../../supabase/migrations")]
     async fn draft_details_follow_bill_dates(pool: sqlx::PgPool) {
         let manual = bill(InvoiceType::Manual, Some("in_draft"));
-        let mut draft = stripe_invoice("in_draft", stripe::InvoiceStatus::Draft);
-        draft.collection_method = Some(stripe::CollectionMethod::SendInvoice);
-        draft.amount_due = Some(manual.subtotal);
+        let mut draft = stripe_invoice("in_draft", stripe_shared::InvoiceStatus::Draft);
+        draft.collection_method = stripe_shared::InvoiceCollectionMethod::SendInvoice;
+        draft.amount_due = manual.subtotal;
         let (client, requests) = stripe_stub(vec![
             ok(&draft),
             ok(&draft),
-            ok(stripe::List::<stripe::InvoiceItem>::default()),
+            ok(stripe_types::List::<stripe_billing::InvoiceItem> {
+                data: vec![],
+                has_more: false,
+                url: "/v1/invoiceitems".into(),
+            }),
             ok(&draft),
             ok(customer()),
         ])

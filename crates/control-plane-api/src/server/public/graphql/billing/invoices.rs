@@ -746,17 +746,17 @@ mod tests {
         .await
         .unwrap();
         let provider = billing::InMemoryBillingProvider::new();
-        provider.add_invoice(stripe::Invoice {
-            id: "in_preview_test".parse().unwrap(),
-            amount_due: Some(2600),
-            status: Some(stripe::InvoiceStatus::Open),
-            ..Default::default()
+        provider.add_invoice(stripe_shared::Invoice {
+            id: Some("in_preview_test".parse().unwrap()),
+            amount_due: 2600,
+            status: Some(stripe_shared::InvoiceStatus::Open),
+            ..billing_types::stripe_fixtures::invoice()
         });
-        provider.add_invoice(stripe::Invoice {
-            id: "in_manual_preview_test".parse().unwrap(),
-            amount_due: Some(750),
-            status: Some(stripe::InvoiceStatus::Open),
-            ..Default::default()
+        provider.add_invoice(stripe_shared::Invoice {
+            id: Some("in_manual_preview_test".parse().unwrap()),
+            amount_due: 750,
+            status: Some(stripe_shared::InvoiceStatus::Open),
+            ..billing_types::stripe_fixtures::invoice()
         });
         let server = test_server::TestServer::start_with(
             pool.clone(),
