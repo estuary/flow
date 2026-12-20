@@ -109,39 +109,9 @@ jobs:
             ~/rocksdb-9.10.0/lib/
 
       - run: mise run build:rocksdb
-
-      # Trial: carry Bazel's action and repository caches between runs in the
-      # Actions cache, to compare against a shared remote cache.
-      - name: Restore Bazel caches
-        id: bazel-cache
-        uses: actions/cache/restore@v4.3.0
-        with:
-          key: bazel-pilot-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: bazel-pilot-${{ runner.os }}-${{ runner.arch }}-
-          path: |
-            ~/.cache/bazel-disk
-            ~/.cache/bazel-repo
-      - name: Use Bazel caches
-        run: |
-          du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo || true
-          echo "build --disk_cache=$HOME/.cache/bazel-disk" >> ~/.bazelrc
-          echo "common --repository_cache=$HOME/.cache/bazel-repo" >> ~/.bazelrc
-
       - run: mise exec -- bazel build //:platform_binaries
       - run: mise exec -- bazel test --keep_going --test_output=errors //:platform_checks
       - run: mise exec -- bazel test --config=go-ci --keep_going --test_output=errors //go/...
-
-      - name: Measure Bazel caches
-        if: always()
-        run: du -sh ~/.cache/bazel-disk ~/.cache/bazel-repo
-      - name: Save Bazel caches
-        if: always() && steps.bazel-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4.3.0
-        with:
-          key: bazel-pilot-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          path: |
-            ~/.cache/bazel-disk
-            ~/.cache/bazel-repo
 
   platform-test:
     name: Platform Test
