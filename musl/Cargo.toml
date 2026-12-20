@@ -9,18 +9,24 @@ edition = "2024"
 [dependencies]
 addr-0_15_6 = { package = "addr", version = "=0.15.6", default-features = false, features = ["std"] }
 anyhow-1_0_104 = { package = "anyhow", version = "=1.0.104", default-features = false, features = ["default", "std"] }
+apache-avro-0_21_0 = { package = "apache-avro", version = "=0.21.0", default-features = false, features = ["bzip", "snappy", "zstandard"] }
 async-trait-0_1_92 = { package = "async-trait", version = "=0.1.92", default-features = false, features = [] }
 base64-0_23_1 = { package = "base64", version = "=0.23.1", default-features = false, features = ["alloc", "default", "simd-unsafe", "std"] }
-bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = [] }
+bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = ["serde", "std"] }
 bitvec-1_1_1 = { package = "bitvec", version = "=1.1.1", default-features = false, features = ["alloc", "atomic", "default", "std"] }
 bumpalo-3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false, features = ["collections", "default"] }
 bytes-1_12_1 = { package = "bytes", version = "=1.12.1", default-features = false, features = ["default", "std"] }
 caseless-0_2_2 = { package = "caseless", version = "=0.2.2", default-features = false, features = [] }
+chardetng-0_1_17 = { package = "chardetng", version = "=0.1.17", default-features = false, features = [] }
 chrono-tz-0_10_4 = { package = "chrono-tz", version = "=0.10.4", default-features = false, features = ["default", "std"] }
 chrono-0_4_45 = { package = "chrono", version = "=0.4.45", default-features = false, features = ["alloc", "clock", "default", "iana-time-zone", "js-sys", "now", "oldtime", "serde", "std", "wasm-bindgen", "wasmbind", "winapi", "windows-link"] }
 clap-4_6_7 = { package = "clap", version = "=4.6.7", default-features = false, features = ["color", "default", "derive", "env", "error-context", "help", "std", "suggestions", "usage"] }
 colored_json-5_0_0 = { package = "colored_json", version = "=5.0.0", default-features = false, features = [] }
+criterion-0_8_2 = { package = "criterion", version = "=0.8.2", default-features = false, features = ["cargo_bench_support", "default", "plotters", "rayon"] }
+csv-1_4_0 = { package = "csv", version = "=1.4.0", default-features = false, features = [] }
+encoding_rs-0_8_44 = { package = "encoding_rs", version = "=0.8.44", default-features = false, features = ["alloc", "default", "serde"] }
 enumset-1_1_15 = { package = "enumset", version = "=1.1.15", default-features = false, features = ["serde"] }
+flate2-1_1_10 = { package = "flate2", version = "=1.1.10", default-features = false, features = ["any_impl", "any_zlib", "default", "miniz_oxide", "runtime_detection", "rust_backend", "zlib-rs"] }
 futures-0_3_34 = { package = "futures", version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "default", "executor", "futures-executor", "std"] }
 handlebars-6_4_4 = { package = "handlebars", version = "=6.4.4", default-features = false, features = ["default"] }
 highway-1_3_0 = { package = "highway", version = "=1.3.0", default-features = false, features = ["default", "std"] }
@@ -33,16 +39,24 @@ lazy_static-1_5_1 = { package = "lazy_static", version = "=1.5.1", default-featu
 libc-0_2_191 = { package = "libc", version = "=0.2.191", default-features = false, features = ["default", "extra_traits", "std"] }
 mediatype-0_23_0 = { package = "mediatype", version = "=0.23.0", default-features = false, features = [] }
 memchr-2_8_3 = { package = "memchr", version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
+mime-0_3_17 = { package = "mime", version = "=0.3.17", default-features = false, features = [] }
+num-bigint-0_5_1 = { package = "num-bigint", version = "=0.5.1", default-features = false, features = ["default", "std"] }
+parquet-60_2_0 = { package = "parquet", version = "=60.2.0", default-features = false, features = ["arrow", "arrow-array", "arrow-buffer", "arrow-data", "arrow-ipc", "arrow-schema", "arrow-select", "base64", "brotli", "default", "flate2", "flate2-zlib-rs", "json", "lz4", "lz4_flex", "serde_json", "simdutf8", "snap", "zstd"] }
 pathfinding-4_16_0 = { package = "pathfinding", version = "=4.16.0", default-features = false, features = [] }
 pbjson-types-0_9_0 = { package = "pbjson-types", version = "=0.9.0", default-features = false, features = [] }
 pbjson-0_9_0 = { package = "pbjson", version = "=0.9.0", default-features = false, features = [] }
 percent-encoding-2_3_2 = { package = "percent-encoding", version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
 prost-0_14_4 = { package = "prost", version = "=0.14.4", default-features = false, features = ["default", "derive", "std"] }
+protobuf-json-mapping-3_7_2 = { package = "protobuf-json-mapping", version = "=3.7.2", default-features = false, features = [] }
+protobuf-parse-3_7_2 = { package = "protobuf-parse", version = "=3.7.2", default-features = false, features = [] }
+protobuf-3_7_2 = { package = "protobuf", version = "=3.7.2", default-features = false, features = ["default"] }
 psl-2_1_246 = { package = "psl", version = "=2.1.246", default-features = false, features = ["default", "helpers"] }
+quick-xml-0_42_0 = { package = "quick-xml", version = "=0.42.0", default-features = false, features = ["default"] }
 rand-0_9_5 = { package = "rand", version = "=0.9.5", default-features = false, features = ["alloc", "default", "os_rng", "small_rng", "std", "std_rng", "thread_rng"] }
 regex-1_13_1 = { package = "regex", version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 reqwest-0_13_5 = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["__rustls", "__rustls-aws-lc-rs", "__tls", "form", "http2", "json", "query", "rustls", "stream"] }
 rkyv-0_8_18 = { package = "rkyv", version = "=0.8.18", default-features = false, features = ["alloc", "bytecheck", "default", "std"] }
+rustix-1_1_6 = { package = "rustix", version = "=1.1.6", default-features = false, features = ["alloc", "default", "fs", "mm", "mount", "net", "process", "std", "thread"] }
 schemars-1_2_3 = { package = "schemars", version = "=1.2.3", default-features = false, features = ["chrono04", "default", "derive", "schemars_derive", "std"] }
 serde-1_0_229 = { package = "serde", version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "serde_derive", "std"] }
 serde_json-1_0_154 = { package = "serde_json", version = "=1.0.154", default-features = false, features = ["alloc", "default", "float_roundtrip", "raw_value", "std"] }
@@ -60,9 +74,12 @@ tonic-prost-0_14_9 = { package = "tonic-prost", version = "=0.14.9", default-fea
 tonic-0_14_9 = { package = "tonic", version = "=0.14.9", default-features = false, features = ["_tls-any", "channel", "codegen", "default", "h2", "router", "server", "tls-aws-lc", "tls-connect-info", "tls-native-roots", "transport"] }
 tracing-subscriber-0_3_23 = { package = "tracing-subscriber", version = "=0.3.23", default-features = false, features = ["alloc", "ansi", "default", "env-filter", "fmt", "json", "matchers", "nu-ansi-term", "once_cell", "registry", "serde", "serde_json", "sharded-slab", "smallvec", "std", "thread_local", "time", "tracing", "tracing-log", "tracing-serde"] }
 tracing-0_1_44 = { package = "tracing", version = "=0.1.44", default-features = false, features = ["attributes", "default", "std", "tracing-attributes"] }
+unicode-bom-2_0_3 = { package = "unicode-bom", version = "=2.0.3", default-features = false, features = [] }
 unicode-normalization-0_1_26 = { package = "unicode-normalization", version = "=0.1.26", default-features = false, features = ["default", "std"] }
 url-2_5_9 = { package = "url", version = "=2.5.9", default-features = false, features = ["default", "serde", "std"] }
 uuid-1_29_0 = { package = "uuid", version = "=1.29.0", default-features = false, features = ["default", "serde", "std"] }
 validator-0_21_0 = { package = "validator", version = "=0.21.0", default-features = false, features = ["derive", "validator_derive"] }
 xxhash-rust-0_8_19 = { package = "xxhash-rust", version = "=0.8.19", default-features = false, features = ["xxh3"] }
 zeroize-1_9_1 = { package = "zeroize", version = "=1.9.1", default-features = false, features = ["alloc", "default", "derive", "zeroize_derive"] }
+zip-9_2_2 = { package = "zip", version = "=9.2.2", default-features = false, features = ["_bzip2_any", "_deflate-any", "aes-crypto", "bzip2", "default", "deflate", "deflate-flate2", "deflate-flate2-zlib-rs", "deflate-zopfli", "deflate64", "lzma", "ppmd", "time", "xz", "zstd"] }
+zstd-0_14_3 = { package = "zstd", version = "=0.14.3", default-features = false, features = ["arrays", "default", "legacy", "zdict_builder"] }

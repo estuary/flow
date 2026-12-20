@@ -166,6 +166,15 @@ crate.annotation(
     repositories = ["musl_index"],
 )
 
+# As Cargo's cc crate does for musl targets, compile bundled C with musl's
+# headers and libc. The host GCC's glibc headers reference fortified symbols
+# that musl lacks.
+crate.annotation(
+    build_script_env = {"CC": "/usr/bin/musl-gcc"},
+    crate = "zstd-sys",
+    repositories = ["musl_index"],
+)
+
 bazel_dep(name = "rules_shell", version = "0.6.1")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")

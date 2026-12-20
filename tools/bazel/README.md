@@ -121,3 +121,21 @@ run separately from flow-web's native harnesses.
 Bazel caches each test action, including individual shards. The integration and
 fixture wrappers launch each libtest case in its own process. The mise workflow
 applies nextest's scheduling policies across the workspace.
+
+## Release builds
+
+`//:release_binaries` names the executables a platform release ships for one
+architecture. Build them with the release configuration:
+
+```sh
+mise exec -- bazel build --config=release //:release_binaries
+```
+
+The configuration matches Cargo's release profile: opt-level 3, thin LTO and
+no debug info. It stamps `git describe` from `workspace-status.sh` into crates
+whose `rustc_env` uses `FLOW_VERSION` from `cargo.bzl`, and into Go's
+`mainboilerplate` version. Other crates see `FLOW_VERSION=dev`, so a crate
+that starts reading the version must declare it to be stamped.
+
+Musl builds compile bundled C with `musl-gcc`, as Cargo's `cc` crate does,
+through crate annotations in `MODULE.bazel`.

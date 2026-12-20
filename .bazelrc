@@ -6,6 +6,15 @@ build --@rules_go//go/config:tags=libsqlite3
 build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
 try-import /etc/estuary/flow-dev-vm.bazelrc
 
+# Release builds match Cargo's release profile: optimized, thin LTO and no debug
+# info. They embed `git describe` as the version of crates that declare FLOW_VERSION.
+build:release --compilation_mode=opt
+build:release --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=3
+build:release --@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=debuginfo
+build:release --@rules_rust//rust/settings:lto=thin
+build:release --stamp
+build:release --workspace_status_command=tools/bazel/workspace-status.sh
+
 # Go CI runs each test five times within one race-instrumented process.
 test:platform-ci --define=flow_go_vet=1
 test:platform-ci --@rules_go//go/config:race

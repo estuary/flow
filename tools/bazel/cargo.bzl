@@ -12,10 +12,22 @@ load(":sqlx_inputs.bzl", "SQLX_INPUTS")
 # and on a host with a daemon.
 FIXTURE_TAGS = ["no-remote-exec", "no-sandbox"]
 
+# A rustc_env value that is the release version under --stamp and "dev" otherwise.
+# Only crates that declare it are stamped, so a new tag recompiles just those.
+FLOW_VERSION = "{STABLE_FLOW_VERSION}"
+
 def cargo_target(rule, name, build_scripts = [], sqlx_sources = "src", cargo_name = None, **kwargs):
     kwargs["rustc_flags"] = kwargs.get("rustc_flags", []) + ["-Dwarnings"]
     # The development default that .cargo/config.toml gives Cargo.
-    kwargs["rustc_env"] = dict({"FLOW_VERSION": "dev"}, **kwargs.get("rustc_env", {}))
+    env = dict({"FLOW_VERSION": "dev"}, **kwargs.get("rustc_env", {}))
+    if FLOW_VERSION in env.values():
+        kwargs["rustc_env"] = select({
+            "//tools/bazel:stamped": env,
+            "//conditions:default": {k: "dev" if v == FLOW_VERSION else v for k, v in env.items()},
+        })
+        kwargs["stamp"] = -1
+    else:
+        kwargs["rustc_env"] = env
     key = native.package_name() + ":" + (cargo_name or name)
     sqlx = SQLX_INPUTS.get(native.package_name().removeprefix("crates/") + "/" + sqlx_sources, [])
     if sqlx and not name.endswith("_musl"):

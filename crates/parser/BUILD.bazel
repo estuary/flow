@@ -3,6 +3,8 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 load("//tools/bazel:integration.bzl", "cargo_test")
 
+package(default_visibility = ["//visibility:public"])
+
 cargo_package_checks()
 
 cargo_target(
@@ -10,6 +12,26 @@ cargo_target(
     name = "parser",
     srcs = glob(["src/**/*.rs"], exclude = ["src/main.rs"]),
     crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_library,
+    name = "parser_musl",
+    srcs = glob(["src/**/*.rs"], exclude = ["src/main.rs"]),
+    crate_name = "parser",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    version = "0.0.0",
+)
+
+cargo_target(
+    rust_binary,
+    name = "flow-parser_musl",
+    srcs = ["src/main.rs"],
+    crate_name = "flow_parser",
+    crate_root = "src/main.rs",
     edition = "2024",
     version = "0.0.0",
 )
