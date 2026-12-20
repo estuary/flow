@@ -653,6 +653,27 @@ mod test {
     }
 
     #[test]
+    fn secret_exec_requires_named_variables() {
+        let exec = ["flowctl", "secret", "exec"];
+        let parse = |args: &[&str]| Cli::try_parse_from([&exec[..], args].concat());
+
+        parse(&[
+            "--secret",
+            "A=acmeCo/a",
+            "--secret",
+            "B=acmeCo/b",
+            "--",
+            "env",
+            "-0",
+        ])
+        .expect("command parses");
+        parse(&["--secret", "acmeCo/a", "--", "env"]).expect_err("VAR= is required");
+        parse(&["--secret", "=acmeCo/a", "--", "env"]).expect_err("VAR is required");
+        parse(&["--", "env"]).expect_err("a secret is required");
+        parse(&["--secret", "A=acmeCo/a"]).expect_err("command is required");
+    }
+
+    #[test]
     fn test_filter_default_prefixes() {
         fn pre(prefix: &str) -> AuthorizedPrefix {
             AuthorizedPrefix {

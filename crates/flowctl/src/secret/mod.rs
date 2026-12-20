@@ -39,6 +39,23 @@ pub enum Command {
     /// Requires the `DecryptSecret` capability, which is distinct from the
     /// `ViewSecret` capability that `list` requires.
     Decrypt(DecryptArgs),
+    /// Run a command with decrypted secrets in its environment
+    ///
+    /// Each `--secret VAR=NAME` decrypts secret NAME into the command's
+    /// environment variable VAR. A string is set as is, and any other value
+    /// as JSON. flowctl prints no value, so it stays out of your terminal and
+    /// transcript, but the command may still reveal it.
+    ///
+    /// Use single quotes so that the command's own shell expands the variables,
+    /// which aren't set in yours. Pass a value on stdin rather than in
+    /// arguments, which process listings show:
+    ///
+    ///   flowctl secret exec --secret TOKEN=acmeCo/widgets/token -- sh -c \
+    ///     'printf "Authorization: Bearer %s" "$TOKEN" | curl -H @- https://example.com/'
+    ///
+    /// Requires the `DecryptSecret` capability on each secret, as `decrypt` does.
+    #[clap(verbatim_doc_comment)]
+    Exec(ExecArgs),
     /// List secrets you can view, with their current secret ids.
     List(ListArgs),
     /// Delete a secret by name, or every secret under a prefix.
@@ -74,6 +91,26 @@ pub struct DecryptArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct ExecArgs {
+    /// An environment variable and the catalog name of the secret it holds.
+    /// Repeat it for each secret.
+    #[clap(long = "secret", value_name = "VAR=NAME", required = true, value_parser = parse_secret_var)]
+    pub secrets: Vec<(String, String)>,
+    /// Command to run, followed by its arguments.
+    #[clap(last = true, required = true, value_name = "COMMAND")]
+    pub command: Vec<std::ffi::OsString>,
+}
+
+fn parse_secret_var(arg: &str) -> Result<(String, String), String> {
+    match arg.split_once('=') {
+        Some((var, name)) if !var.is_empty() && !name.is_empty() => {
+            Ok((var.to_string(), name.to_string()))
+        }
+        _ => Err("expected VAR=NAME, such as TOKEN=acmeCo/widgets/token".to_string()),
+    }
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ListArgs {
     /// List only secrets under this catalog prefix.
     pub prefix: Option<String>,
@@ -94,6 +131,7 @@ impl Secrets {
         match &self.cmd {
             Command::Set(args) => do_set(args, ctx).await,
             Command::Decrypt(args) => do_decrypt(args, ctx).await,
+            Command::Exec(args) => do_exec(args, ctx).await,
             Command::List(args) => do_list(args, ctx).await,
             Command::Delete(args) => do_delete(args, ctx).await,
         }
@@ -204,25 +242,47 @@ async fn wrap_secret(
 }
 
 async fn do_decrypt(args: &DecryptArgs, ctx: &mut crate::CliContext) -> anyhow::Result<()> {
+    println!("{}", decrypt(ctx, &args.name).await?);
+    Ok(())
+}
+
+async fn do_exec(args: &ExecArgs, ctx: &mut crate::CliContext) -> anyhow::Result<()> {
+    let (program, program_args) = args.command.split_first().expect("clap requires a command");
+    let mut command = std::process::Command::new(program);
+    command.args(program_args);
+
+    let mut vars = std::collections::BTreeSet::new();
+    for (var, _name) in &args.secrets {
+        anyhow::ensure!(vars.insert(var), "--secret names {var} more than once");
+    }
+    // Every secret is decrypted before the command runs, so a failure runs nothing.
+    for (var, name) in &args.secrets {
+        command.env(var, decrypt(ctx, name).await?);
+    }
+
+    ctx.exec = Some(command);
+    Ok(())
+}
+
+/// Decrypt secret `name` into text. A string value is returned raw, so that
+/// a command consuming it does the obvious thing. Anything else is JSON.
+async fn decrypt(ctx: &crate::CliContext, name: &str) -> anyhow::Result<String> {
     let decryption = tokens::fetch_once(flow_client_next::workflows::UserSecretDecrypt {
         client: ctx.config_encryption_client(),
         user_tokens: ctx.user_tokens.clone(),
-        name: models::Secret::new(&args.name),
+        name: models::Secret::new(name),
     })
     .await
-    .with_context(|| format!("failed to decrypt secret '{}'", args.name))?;
+    .with_context(|| format!("failed to decrypt secret '{name}'"))?;
 
     let value = decryption
         .value
         .expect("a successful decryption has a value");
 
-    // A string value prints raw, so that piping it into another command does
-    // the obvious thing. Anything else prints as JSON.
-    match value {
-        serde_json::Value::String(string) => println!("{string}"),
-        value => println!("{value}"),
-    }
-    Ok(())
+    Ok(match value {
+        serde_json::Value::String(string) => string,
+        value => value.to_string(),
+    })
 }
 
 async fn do_list(args: &ListArgs, ctx: &mut crate::CliContext) -> anyhow::Result<()> {
