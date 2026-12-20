@@ -50,6 +50,19 @@ struct MaskClaims {
     prefix_mask: Option<serde::de::IgnoredAny>,
 }
 
+impl MaskClaims {
+    fn is_restricted(&self) -> bool {
+        self.capability_mask.is_some() || self.prefix_mask.is_some()
+    }
+}
+
+/// Returns whether `access_token` parses as a restricted access token.
+/// Its signature and expiry are not checked.
+pub fn is_restricted(access_token: &str) -> bool {
+    tokens::jwt::parse_unverified::<MaskClaims>(access_token.as_bytes())
+        .is_ok_and(|unverified| unverified.claims().is_restricted())
+}
+
 impl tokens::Source for UserTokenSource {
     type Token = UserToken;
     type Revoke = std::future::Pending<()>;
@@ -61,11 +74,7 @@ impl tokens::Source for UserTokenSource {
         // Map a Some(access_token) into Some((access_token, valid_for, restricted)).
         let access_token = if let Some(token) = &self.tokens.access_token {
             let unverified = tokens::jwt::parse_unverified::<MaskClaims>(token.as_bytes())?;
-            let MaskClaims {
-                capability_mask,
-                prefix_mask,
-            } = unverified.claims();
-            let restricted = capability_mask.is_some() || prefix_mask.is_some();
+            let restricted = unverified.claims().is_restricted();
             Some((token, unverified.valid_for(), restricted))
         } else {
             None
@@ -413,5 +422,13 @@ mod tests {
             panic!("expected an unauthenticated error");
         };
         assert_eq!(status.code(), tonic::Code::Unauthenticated);
+    }
+
+    #[test]
+    fn restricted_access_tokens_are_recognized() {
+        let expired = restricted_access_token(TimeDelta::minutes(-5));
+        assert!(is_restricted(&expired));
+        assert!(!is_restricted(&access_token(TimeDelta::hours(1))));
+        assert!(!is_restricted("not-a-jwt"));
     }
 }
