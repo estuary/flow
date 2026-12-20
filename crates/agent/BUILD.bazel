@@ -1,4 +1,4 @@
-load("//tools/bazel:cargo.bzl", "cargo_database_unit_test", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:cargo.bzl", "FLOW_VERSION", "cargo_database_unit_test", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -21,6 +21,7 @@ cargo_target(
     edition = "2024",
     rustc_env = {
         "CARGO_PKG_NAME": "agent",
+        "FLOW_VERSION": FLOW_VERSION,
         "SQLX_OFFLINE": "true",
         "SQLX_OFFLINE_DIR": ".sqlx",
     },

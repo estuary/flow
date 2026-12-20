@@ -32,6 +32,8 @@ platform(
     }),
 ) for name, binary in {
     "connector-init": "//crates/connector-init:flow-connector-init",
+    "connector-guest-init": "//crates/connector-guest-init:flow-connector-guest-init",
+    "parser": "//crates/parser:flow-parser_musl",
     "capture-python": "//crates/capture-python",
     "derive-python": "//crates/derive-python",
     "derive-typescript": "//crates/derive-typescript",

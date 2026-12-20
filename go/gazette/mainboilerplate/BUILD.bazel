@@ -12,6 +12,11 @@ go_library(
         "service.go",
     ],
     importpath = "github.com/estuary/flow/go/gazette/mainboilerplate",
+    # Applied only under --stamp, which release builds pass.
+    x_defs = {
+        "BuildDate": "{BUILD_DATE}",
+        "Version": "{STABLE_FLOW_VERSION}",
+    },
     visibility = ["//visibility:public"],
     deps = [
         "//go/gazette/auth",

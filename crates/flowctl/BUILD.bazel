@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
-load("//tools/bazel:cargo.bzl", "cargo_target", "workspace_doc_test", "workspace_harness")
+load("//tools/bazel:cargo.bzl", "FLOW_VERSION", "cargo_target", "workspace_doc_test", "workspace_harness")
 load("//tools/bazel:integration.bzl", "cargo_integration_test")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 
@@ -27,7 +27,7 @@ cargo_target(
     edition = "2024",
     rustc_env = {
         "CARGO_PKG_NAME": "flowctl",
-        "CARGO_PKG_VERSION": "dev",
+        "CARGO_PKG_VERSION": FLOW_VERSION,
     },
     version = "0.0.0",
 )
@@ -47,7 +47,7 @@ cargo_target(
     crate_name = "flowctl",
     crate_root = "src/main.rs",
     edition = "2024",
-    rustc_env = {"CARGO_PKG_VERSION": "dev"},
+    rustc_env = {"CARGO_PKG_VERSION": FLOW_VERSION},
     rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
     version = "0.0.0",
 )

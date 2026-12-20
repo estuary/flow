@@ -253,19 +253,39 @@ test_suite(
     ],
 )
 
+# The executables a platform release ships for one architecture.
+# Build them with --config=release.
 filegroup(
-    name = "platform_binaries",
+    name = "release_binaries",
     srcs = [
-        "//crates/bindings",
+        "//crates/agent",
+        "//crates/config-encryption:flow-config-encryption",
+        "//crates/connector:flow-connector-vmm-prune",
+        "//crates/connector-vmm:flow-connector-vmm",
+        "//crates/data-plane-controller",
+        "//crates/dekaf",
+        "//crates/disk-daemon:flow-disk-daemon",
         "//crates/flowctl",
+        "//crates/oidc-discovery-server",
+        "//crates/runtime-sidecar",
         "//go/flowctl-go",
         "//go/gazette/cmd/gazctl",
         "//go/gazette/cmd/gazette",
         "//musl:capture-python",
+        "//musl:connector-guest-init",
         "//musl:connector-init",
         "//musl:derive-python",
         "//musl:derive-typescript",
         "//musl:materialize-python",
+        "//musl:parser",
+    ],
+)
+
+filegroup(
+    name = "platform_binaries",
+    srcs = [
+        ":release_binaries",
+        "//crates/bindings",
     ],
 )
 

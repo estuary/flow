@@ -6,6 +6,12 @@ exports_files(["check-generator.sh", "resolve.py", "sqlx_inputs.py", "cargo_targ
 
 exports_files(["run-libtest.sh", "run-integration.sh", "run-db-tests.sh", "catalog-bin/docker", "format-test.sh", "catalog-test.sh", "flow-schema-test.sh", "with-bigtable.sh", "with-postgres.sh"])
 
+# Release builds pass --stamp, which embeds tools/bazel/workspace-status.sh's version.
+config_setting(
+    name = "stamped",
+    values = {"stamp": "true"},
+)
+
 config_setting(
     name = "go_ci_vet",
     visibility = ["//visibility:public"],
