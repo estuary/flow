@@ -384,3 +384,5 @@ pub mod serde_opt_bytes {
         }
     }
 }
+
+// Bazel cache trial: a comment-only edit to a widely used crate. Remove after measuring.
