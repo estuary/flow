@@ -223,12 +223,34 @@
   "moduleExtensions": {
     "//wasm:browsers.bzl%browser_tools": {
       "general": {
-        "bzlTransitiveDigest": "2vUzicVKwYHftByE0zjFx4HY2ilJU83tJZlIGd9N8dk=",
+        "bzlTransitiveDigest": "x7iUoCDN1zRi/KC+kOuZ73rXldtavbMB8fyz7tfttDk=",
         "usagesDigest": "AHZFoSNOSsjxhYNHrYvV+CxNhGSuVB1p3unyhGt4RfE=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
         ],
         "generatedRepoSpecs": {
+          "flow_binaryen_amd64": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/WebAssembly/binaryen/releases/download/version_117/binaryen-version_117-x86_64-linux.tar.gz"
+              ],
+              "sha256": "3dc677006555b355ea2da5e82602065a161d5e83eaefd3f759afa00b96e83212",
+              "strip_prefix": "binaryen-version_117",
+              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"bin/wasm-opt\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
+            }
+          },
+          "flow_binaryen_arm64": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://github.com/WebAssembly/binaryen/releases/download/version_117/binaryen-version_117-aarch64-linux.tar.gz"
+              ],
+              "sha256": "ad560204426015a815faa45693c83bef7d58677d38a39422c272a30ba4b6da2a",
+              "strip_prefix": "binaryen-version_117",
+              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"bin/wasm-opt\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
+            }
+          },
           "flow_bindgen_amd64": {
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
             "attributes": {
@@ -237,7 +259,7 @@
               ],
               "sha256": "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f",
               "strip_prefix": "wasm-bindgen-0.2.130-x86_64-unknown-linux-musl",
-              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"wasm-bindgen-test-runner\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
+              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"wasm-bindgen\", \"wasm-bindgen-test-runner\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
             }
           },
           "flow_bindgen_arm64": {
@@ -248,7 +270,7 @@
               ],
               "sha256": "99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d",
               "strip_prefix": "wasm-bindgen-0.2.130-aarch64-unknown-linux-musl",
-              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"wasm-bindgen-test-runner\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
+              "build_file_content": "\npackage(default_visibility = [\"//visibility:public\"])\nexports_files([\"wasm-bindgen\", \"wasm-bindgen-test-runner\"])\nfilegroup(name = \"runtime\", srcs = glob([\"**\"], exclude = [\"BUILD.bazel\"]))\n"
             }
           },
           "flow_chrome_amd64": {
