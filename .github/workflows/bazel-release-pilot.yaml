@@ -49,6 +49,25 @@ jobs:
           "${dir}/flowctl" --version
           ls -l "${dir}"
 
+      # flowctl's Linux release asset, from the outputs ci:bazel-package built.
+      # It needs the glibc and libstdc++ of the Ubuntu 24.04 it builds on.
+      - name: Package flowctl Linux release
+        if: runner.arch == 'X64'
+        run: |
+          mise run ci:bazel-flowctl-release
+          tar -tzvf ~/flowctl-release/flowctl-x86_64-linux.tar.gz
+          ~/flowctl-release/flowctl-x86_64-linux --version
+          objdump -T ~/flowctl-release/flowctl-x86_64-linux | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          objdump -T ~/flowctl-release/flowctl-x86_64-linux | grep -o 'GLIBCXX_[0-9.]*' | sort -uV | tail -1
+
+      - uses: actions/upload-artifact@v4.6.2
+        if: runner.arch == 'X64'
+        with:
+          name: bazel-flowctl-linux
+          path: ~/flowctl-release/*
+          if-no-files-found: error
+          retention-days: 7
+
       # The bundler target imports the module as an ES module, which Node
       # loads with --experimental-wasm-modules. npm lists what it would publish.
       - name: Smoke-test flow-web
