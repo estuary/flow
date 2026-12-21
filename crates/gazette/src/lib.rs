@@ -123,7 +123,9 @@ impl Error {
                 | broker::Status::InsufficientJournalBrokers
                 // Transient because its a condition of the cluster which an
                 // operator must resolve, and not an error of the client.
-                | broker::Status::IndexHasGreaterOffset => true,
+                | broker::Status::IndexHasGreaterOffset
+                // Transient because the replica is still loading its fragment index.
+                | broker::Status::IndexNotYetLoaded => true,
                 // All other errors are not transient (callers may special case).
                 _ => false,
             },

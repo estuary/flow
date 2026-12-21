@@ -31,6 +31,7 @@ func (s *RetrySuite) TestReaderRetries(c *gc.C) {
 		readFixture{content: "foo", err: errors.New("whoops")},
 		readFixture{content: "barba", err: errors.New("whoops")},
 		readFixture{status: pb.Status_NOT_JOURNAL_BROKER},
+		readFixture{status: pb.Status_INDEX_NOT_YET_LOADED},
 		readFixture{content: "zbing", status: pb.Status_OFFSET_NOT_YET_AVAILABLE},
 
 		readFixture{content: "next "},
