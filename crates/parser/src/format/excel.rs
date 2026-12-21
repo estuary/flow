@@ -25,15 +25,20 @@
 //! header is named after its column letter, as are cells beyond the last header. A repeated
 //! name gets a numeric suffix: the second `Market` becomes `Market_2`.
 //!
-//! .xlsx and .xlsb sheets are streamed cell by cell, so memory stays bounded regardless of
-//! sheet size. calamine's cell readers borrow the workbook, so they run on a separate thread
-//! that owns it, and rows are passed back over a bounded channel. .xls sheets are read whole,
-//! which is bounded by the format's limit of 65,536 rows.
+//! .xlsx and .xlsb sheets are streamed cell by cell, so memory doesn't grow with the number of
+//! rows. calamine's cell readers borrow the workbook, so they run on a separate thread that
+//! owns it, and rows are passed back over a bounded channel. An .xls workbook is read whole:
+//! calamine parses every sheet when it opens the file, before sheets are selected, so its
+//! memory grows with the used area of all its sheets.
+//!
+//! A row holds at most one cell per column and `MAX_ROW_TEXT_BYTES` of text, and a cell at most
+//! Excel's 32,767 characters. calamine reads a cell's whole text before these limits are
+//! checked, so one oversized cell is still read into memory before the parse fails.
 use super::{Input, Output, ParseError, Parser};
 use crate::config::excel::ExcelConfig;
 use calamine::Reader as _;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufReader, Seek};
 use std::sync::mpsc;
@@ -43,6 +48,14 @@ const MAX_COLUMNS: u32 = 16_384;
 
 /// Maximum number of rows, which is also Excel's own limit.
 const MAX_ROWS: u32 = 1_048_576;
+
+/// Maximum number of characters in a cell's text, which is also Excel's own limit.
+const MAX_CELL_CHARS: usize = 32_767;
+
+/// Maximum total bytes of text in one row. Excel allows a row of 16,384 cells of 32,767
+/// characters each, which is gigabytes, so this is far below Excel's own limits but far above
+/// any real row.
+const MAX_ROW_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Maximum uncompressed size of a workbook's shared strings table. calamine holds the whole
 /// table in memory, unlike sheets, which are streamed. The in-memory table is typically 1-2
@@ -117,6 +130,17 @@ pub enum ExcelError {
         "cell at row {row}, column {col} of sheet '{sheet}' is beyond Excel's maximum of {MAX_ROWS} rows and {MAX_COLUMNS} columns"
     )]
     CellOutOfRange { sheet: String, row: u64, col: u64 },
+
+    #[error(
+        "cell at row {row}, column {col} of sheet '{sheet}' is longer than Excel's maximum of {MAX_CELL_CHARS} characters"
+    )]
+    CellTooLong { sheet: String, row: u64, col: u64 },
+
+    #[error("row {row} of sheet '{sheet}' has more than Excel's maximum of {MAX_COLUMNS} cells")]
+    TooManyCells { sheet: String, row: u64 },
+
+    #[error("row {row} of sheet '{sheet}' holds more than {MAX_ROW_TEXT_BYTES} bytes of text")]
+    RowTooLarge { sheet: String, row: u64 },
 
     #[error("failed to read sheet '{sheet}': {message}")]
     Read { sheet: String, message: String },
@@ -223,68 +247,157 @@ impl Workbook {
 /// often named inconsistently. `prefix` is the start of the file, from `Input::peek`.
 fn open_workbook(mut file: File, prefix: &[u8]) -> Result<Workbook, ExcelError> {
     if prefix == CFB_MAGIC {
-        let wb = calamine::Xls::new(BufReader::new(file))
-            .map_err(|err| ExcelError::Open(err.to_string()))?;
+        let wb = open_with(|| calamine::Xls::new(BufReader::new(file)))?;
         return Ok(Workbook::Xls(wb));
     }
 
     let mut archive = zip::ZipArchive::new(file.try_clone()?)
         .map_err(|err| ExcelError::NotAWorkbook(err.to_string()))?;
     check_whole_read_parts(&mut archive)?;
-    let is_xlsb = archive.index_for_name("xl/workbook.bin").is_some();
+    let is_xlsb = archive
+        .file_names()
+        .filter_map(Result::ok)
+        .any(|name| normalize_part_name(&name) == "xl/workbook.bin");
     drop(archive);
     file.rewind()?;
 
     let reader = BufReader::new(file);
     if is_xlsb {
-        let wb = calamine::Xlsb::new(reader).map_err(|err| ExcelError::Open(err.to_string()))?;
-        Ok(Workbook::Xlsb(wb))
+        Ok(Workbook::Xlsb(open_with(|| calamine::Xlsb::new(reader))?))
     } else {
-        let wb = calamine::Xlsx::new(reader).map_err(|err| ExcelError::Open(err.to_string()))?;
-        Ok(Workbook::Xlsx(wb))
+        Ok(Workbook::Xlsx(open_with(|| calamine::Xlsx::new(reader))?))
+    }
+}
+
+/// Runs a calamine constructor. calamine can panic on a malformed workbook while opening it,
+/// on this thread rather than the reader thread, so a panic is caught and reported as an error.
+fn open_with<T, E: std::fmt::Display>(
+    open: impl FnOnce() -> Result<T, E>,
+) -> Result<T, ExcelError> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(open)) {
+        Ok(Ok(workbook)) => Ok(workbook),
+        Ok(Err(err)) => Err(ExcelError::Open(err.to_string())),
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".to_string());
+            Err(ExcelError::Open(format!(
+                "the workbook is malformed: {message}"
+            )))
+        }
     }
 }
 
 /// Checks the parts calamine reads whole into memory before it opens the workbook. Each part's
 /// declared uncompressed size must pass `check_part_size`. The zip reader enforces declared
-/// sizes, so a part can't inflate beyond what it declares. styles.xml is also scanned, because
-/// calamine's memory for it grows faster than its size (see `MAX_CELL_FORMATS`).
-fn check_whole_read_parts(archive: &mut zip::ZipArchive<File>) -> Result<(), ExcelError> {
-    let mut styles_idx = None;
-
+/// sizes, so a part can't inflate beyond what it declares. Every styles.xml is also scanned,
+/// because calamine's memory for it grows faster than its size (see `MAX_CELL_FORMATS`).
+///
+/// Part names are compared as calamine looks them up: ignoring ASCII case, with `\` or `/`
+/// as the separator. calamine finds the workbook part through `_rels/.rels`, so that part is
+/// limited under whatever name it has.
+fn check_whole_read_parts<R: io::Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<(), ExcelError> {
+    let mut parts = Vec::with_capacity(archive.len());
     for idx in 0..archive.len() {
         let entry = archive
             .by_index_raw(idx)
             .map_err(|err| ExcelError::NotAWorkbook(err.to_string()))?;
+        // calamine looks up UTF-8 paths, so it never reads an entry whose name isn't UTF-8.
         let Ok(name) = entry.name() else {
             continue;
         };
-        let name = name.to_ascii_lowercase();
-
-        check_part_size(&name, entry.size())?;
-        if name.rsplit('/').next() == Some("styles.xml") {
-            styles_idx = Some(idx);
-        }
+        let name = normalize_part_name(&name);
+        check_part_size(&name, None, entry.size())?;
+        parts.push((idx, name, entry.size()));
     }
 
-    if let Some(idx) = styles_idx {
-        let entry = archive
-            .by_index(idx)
-            .map_err(|err| ExcelError::NotAWorkbook(err.to_string()))?;
-        check_styles(BufReader::new(entry))?;
+    // `_rels/.rels` passed its size check above, so it's safe to read whole.
+    let workbook_part = match parts.iter().find(|(_, name, _)| name == "_rels/.rels") {
+        Some((idx, _, _)) => {
+            let entry = archive
+                .by_index(*idx)
+                .map_err(|err| ExcelError::NotAWorkbook(err.to_string()))?;
+            office_document_part(BufReader::new(entry))?
+        }
+        None => None,
+    };
+
+    for (idx, name, size) in parts {
+        check_part_size(&name, workbook_part.as_deref(), size)?;
+        if name.rsplit('/').next() == Some("styles.xml") {
+            let entry = archive
+                .by_index(idx)
+                .map_err(|err| ExcelError::NotAWorkbook(err.to_string()))?;
+            check_styles(BufReader::new(entry))?;
+        }
     }
     Ok(())
 }
 
+/// Normalizes a zip entry name for comparison, as calamine does when it looks up a part.
+fn normalize_part_name(name: &str) -> String {
+    name.replace('\\', "/").to_ascii_lowercase()
+}
+
+/// Returns the normalized name of the workbook part, from the `officeDocument` relationship
+/// in `_rels/.rels`.
+fn office_document_part(reader: impl io::BufRead) -> Result<Option<String>, ExcelError> {
+    let invalid = |err: String| ExcelError::Open(format!("invalid _rels/.rels: {err}"));
+    let mut xml = quick_xml::Reader::from_reader(reader);
+    xml.config_mut().check_end_names = false;
+    let mut buf = Vec::new();
+
+    loop {
+        buf.clear();
+        let start = match xml
+            .read_event_into(&mut buf)
+            .map_err(|err| invalid(err.to_string()))?
+        {
+            quick_xml::events::Event::Start(start) | quick_xml::events::Event::Empty(start) => {
+                start
+            }
+            quick_xml::events::Event::Eof => return Ok(None),
+            _ => continue,
+        };
+        if start.local_name().as_ref() != "Relationship" {
+            continue;
+        }
+
+        let mut is_office_document = false;
+        let mut target = None;
+        for attribute in start.attributes() {
+            let attribute = attribute.map_err(|err| invalid(err.to_string()))?;
+            let value = attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map_err(|err| invalid(err.to_string()))?;
+            match attribute.key.local_name().as_ref() {
+                "Type" => is_office_document = value.ends_with("/relationships/officeDocument"),
+                "Target" => target = Some(value.into_owned()),
+                _ => {}
+            }
+        }
+        if let (true, Some(target)) = (is_office_document, target) {
+            let target = normalize_part_name(&target);
+            return Ok(Some(target.trim_start_matches('/').to_string()));
+        }
+    }
+}
+
 /// Checks the uncompressed `size` of a part that calamine reads whole. Parts that are streamed
-/// (worksheets) or never read (such as pivot caches and images) have no limit. `name` is lowercase.
-fn check_part_size(name: &str, size: u64) -> Result<(), ExcelError> {
+/// (worksheets) or never read (such as pivot caches and images) have no limit. `name` and
+/// `workbook_part` are normalized by `normalize_part_name`.
+fn check_part_size(name: &str, workbook_part: Option<&str>, size: u64) -> Result<(), ExcelError> {
     let file = name.rsplit('/').next().unwrap_or(name);
 
     let limit = if file.starts_with("sharedstrings.") {
         MAX_SHARED_STRINGS_BYTES
     } else if file.starts_with("styles.")
         || file.starts_with("workbook.")
+        || Some(name) == workbook_part
         || name.contains("/theme/")
         || file.ends_with(".rels")
         || file == "[content_types].xml"
@@ -309,6 +422,8 @@ fn check_part_size(name: &str, size: u64) -> Result<(), ExcelError> {
 fn check_styles(reader: impl io::BufRead) -> Result<(), ExcelError> {
     let beyond = |reason: String| ExcelError::StylesBeyondExcelLimits { reason };
     let mut xml = quick_xml::Reader::from_reader(reader);
+    // calamine reads styles.xml without checking end tags, so this scan doesn't either.
+    xml.config_mut().check_end_names = false;
     let mut buf = Vec::new();
     let mut in_cell_xfs = false;
     let mut cell_formats = 0usize;
@@ -594,6 +709,8 @@ struct RowBuilder {
     columns: ColumnNames,
     row: Option<u32>,
     cells: Vec<(u32, Cell)>,
+    /// Bytes of text in `cells`.
+    text_bytes: usize,
     error_cells: u64,
 }
 
@@ -606,6 +723,7 @@ impl RowBuilder {
             columns: ColumnNames::new(start.1),
             row: None,
             cells: Vec::new(),
+            text_bytes: 0,
             error_cells: 0,
         }
     }
@@ -622,12 +740,43 @@ impl RowBuilder {
         if row < self.start.0 || col < self.start.1 || cell == Cell::Empty {
             return Ok(None);
         }
+        let text_bytes = match &cell {
+            Cell::Value(Value::String(text)) => text.len(),
+            _ => 0,
+        };
+        // Text of at most MAX_CELL_CHARS bytes can't have more characters than that, so only
+        // longer text is counted.
+        if let Cell::Value(Value::String(text)) = &cell
+            && text_bytes > MAX_CELL_CHARS
+            && text.chars().count() > MAX_CELL_CHARS
+        {
+            return Err(ExcelError::CellTooLong {
+                sheet: self.sheet.clone(),
+                row: row as u64 + 1,
+                col: col as u64 + 1,
+            });
+        }
 
         let completed = if self.row != Some(row) {
             self.finish()
         } else {
             None
         };
+        // A row has at most one cell per column, but a crafted sheet can repeat a cell
+        // reference without limit, and `finish` merges repeats only when the row ends.
+        if self.cells.len() >= MAX_COLUMNS as usize {
+            return Err(ExcelError::TooManyCells {
+                sheet: self.sheet.clone(),
+                row: row as u64 + 1,
+            });
+        }
+        self.text_bytes += text_bytes;
+        if self.text_bytes > MAX_ROW_TEXT_BYTES {
+            return Err(ExcelError::RowTooLarge {
+                sheet: self.sheet.clone(),
+                row: row as u64 + 1,
+            });
+        }
         self.row = Some(row);
         self.cells.push((col, cell));
         Ok(completed)
@@ -638,6 +787,7 @@ impl RowBuilder {
     fn finish(&mut self) -> Option<Value> {
         let row = self.row.take()?;
         let cells = std::mem::take(&mut self.cells);
+        self.text_bytes = 0;
         if cells.is_empty() {
             return None;
         }
@@ -680,6 +830,8 @@ struct ColumnNames {
     /// Indexed by column, relative to `first_col`.
     names: Vec<Option<String>>,
     used: HashSet<String>,
+    /// The next suffix to try for each repeated name, so repeats don't rescan suffixes.
+    next_suffix: HashMap<String, u32>,
 }
 
 impl ColumnNames {
@@ -690,6 +842,7 @@ impl ColumnNames {
             first_col,
             names: Vec::new(),
             used,
+            next_suffix: HashMap::new(),
         }
     }
 
@@ -719,10 +872,14 @@ impl ColumnNames {
         if self.used.insert(base.clone()) {
             return base;
         }
-        (2..)
-            .map(|n| format!("{base}_{n}"))
-            .find(|candidate| self.used.insert(candidate.clone()))
-            .unwrap()
+        let next = self.next_suffix.entry(base.clone()).or_insert(2);
+        loop {
+            let candidate = format!("{base}_{next}");
+            *next += 1;
+            if self.used.insert(candidate.clone()) {
+                return candidate;
+            }
+        }
     }
 }
 
@@ -833,6 +990,23 @@ mod test {
     }
 
     #[test]
+    fn repeated_header_names_get_increasing_suffixes() {
+        let mut columns = ColumnNames::new(0);
+        for (col, name) in ["x", "x_2", "x", "x", "y", "x"].into_iter().enumerate() {
+            columns.set(col as u32, name.to_string());
+        }
+        let names: Vec<String> = (0..6).map(|col| columns.get(col).to_string()).collect();
+        assert_eq!(vec!["x", "x_2", "x_3", "x_4", "y", "x_5"], names);
+
+        // Many repeats are named in linear time.
+        let mut columns = ColumnNames::new(0);
+        for col in 0..MAX_COLUMNS {
+            columns.set(col, "x".to_string());
+        }
+        assert_eq!("x_16384", columns.get(MAX_COLUMNS - 1));
+    }
+
+    #[test]
     fn rows_are_built_with_header_names() {
         let (docs, error_cells) = build(
             (0, 0),
@@ -931,6 +1105,59 @@ mod test {
     }
 
     #[test]
+    fn rows_are_limited_to_one_cell_per_column() {
+        let mut rows = RowBuilder::new("Sheet 1".to_string(), (0, 0), false);
+        for col in 0..MAX_COLUMNS {
+            rows.push(0, col, text("x")).unwrap();
+        }
+        // A repeated reference adds a cell without moving to another column.
+        for _ in 0..MAX_COLUMNS {
+            rows.push(1, 0, text("x")).unwrap();
+        }
+        let err = rows.push(1, 0, text("x")).unwrap_err();
+        assert_eq!(
+            "row 2 of sheet 'Sheet 1' has more than Excel's maximum of 16384 cells",
+            err.to_string()
+        );
+    }
+
+    #[test]
+    fn row_text_is_limited() {
+        let mut rows = RowBuilder::new("Sheet 1".to_string(), (0, 0), false);
+        let cell = "a".repeat(MAX_CELL_CHARS);
+        let full_cells = MAX_ROW_TEXT_BYTES / MAX_CELL_CHARS;
+        for col in 0..full_cells as u32 {
+            rows.push(0, col, text(&cell)).unwrap();
+        }
+        let err = rows.push(0, full_cells as u32, text(&cell)).unwrap_err();
+        assert_eq!(
+            "row 1 of sheet 'Sheet 1' holds more than 67108864 bytes of text",
+            err.to_string()
+        );
+
+        // The budget is per row.
+        let mut rows = RowBuilder::new("Sheet 1".to_string(), (0, 0), false);
+        for row in 0..(full_cells as u32 + 1) {
+            rows.push(row, 0, text(&cell)).unwrap();
+        }
+    }
+
+    #[test]
+    fn cell_text_is_limited_to_excels_maximum() {
+        let mut rows = RowBuilder::new("Sheet 1".to_string(), (0, 0), false);
+        // Two bytes per character, so this is longer than the limit in bytes but not characters.
+        rows.push(0, 0, text(&"é".repeat(MAX_CELL_CHARS))).unwrap();
+
+        let err = rows
+            .push(0, 1, text(&"a".repeat(MAX_CELL_CHARS + 1)))
+            .unwrap_err();
+        assert_eq!(
+            "cell at row 1, column 2 of sheet 'Sheet 1' is longer than Excel's maximum of 32767 characters",
+            err.to_string()
+        );
+    }
+
+    #[test]
     fn whole_read_parts_are_limited_and_streamed_parts_are_not() {
         let checks: Vec<String> = [
             ("xl/sharedstrings.xml", MAX_SHARED_STRINGS_BYTES),
@@ -948,7 +1175,7 @@ mod test {
             ("xl/media/image1.png", u64::MAX),
         ]
         .into_iter()
-        .map(|(name, size)| match check_part_size(name, size) {
+        .map(|(name, size)| match check_part_size(name, None, size) {
             Ok(()) => format!("{name} {size}: ok"),
             Err(err) => err.to_string(),
         })
@@ -970,6 +1197,91 @@ mod test {
             "xl/media/image1.png 18446744073709551615: ok",
         ]
         "#);
+    }
+
+    #[test]
+    fn renamed_workbook_part_is_limited() {
+        let workbook = Some("xl/book.xml");
+        check_part_size("xl/book.xml", workbook, MAX_WHOLE_PART_BYTES).unwrap();
+        let err = check_part_size("xl/book.xml", workbook, MAX_WHOLE_PART_BYTES + 1).unwrap_err();
+        assert!(matches!(err, ExcelError::PartTooLarge { .. }), "{err}");
+    }
+
+    #[test]
+    fn workbook_part_is_found_through_package_relationships() {
+        let rels = |target: &str| {
+            format!(
+                r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="{target}"/>
+                </Relationships>"#
+            )
+        };
+        let part = |xml: String| office_document_part(xml.as_bytes()).unwrap();
+
+        assert_eq!(
+            Some("xl/workbook.xml".to_string()),
+            part(rels("xl/workbook.xml"))
+        );
+        assert_eq!(Some("xl/book.xml".to_string()), part(rels("/XL\\Book.xml")));
+        assert_eq!(None, part("<Relationships/>".to_string()));
+    }
+
+    /// Builds an in-memory zip of the given parts, in order.
+    fn archive(parts: &[(&str, &[u8])]) -> zip::ZipArchive<io::Cursor<Vec<u8>>> {
+        let mut writer = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        for (name, data) in parts {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            io::Write::write_all(&mut writer, data).unwrap();
+        }
+        zip::ZipArchive::new(writer.finish().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_styles_part_is_scanned_under_any_separator() {
+        let bomb = styles_xml("Calibri", MAX_CELL_FORMATS + 1);
+        let decoy = styles_xml("Calibri", 3);
+
+        for parts in [
+            // The real styles part, followed by a small decoy elsewhere.
+            vec![("xl/styles.xml", &bomb[..]), ("zz/styles.xml", &decoy[..])],
+            // A backslash separator, which calamine accepts as `/`.
+            vec![("xl\\styles.xml", &bomb[..])],
+            // Different case, which calamine also accepts.
+            vec![("XL/Styles.xml", &bomb[..])],
+        ] {
+            let err = check_whole_read_parts(&mut archive(&parts)).unwrap_err();
+            assert!(
+                matches!(err, ExcelError::StylesBeyondExcelLimits { .. }),
+                "{parts:?}: {err}"
+            );
+        }
+        check_whole_read_parts(&mut archive(&[("xl/styles.xml", &decoy[..])])).unwrap();
+    }
+
+    #[test]
+    fn styles_with_mismatched_end_tags_are_scanned() {
+        // calamine reads styles.xml without checking end tags, so the scan must too.
+        let styles =
+            br#"<styleSheet><cellXfs count="1"><xf numFmtId="0"></xff></cellXfs></styleSheet>"#;
+        check_styles(&styles[..]).unwrap();
+    }
+
+    #[test]
+    fn panics_while_opening_are_errors() {
+        let err = open_with(|| -> Result<(), String> { panic!("short record") }).unwrap_err();
+        assert_eq!(
+            "failed to open Excel workbook: the workbook is malformed: short record",
+            err.to_string()
+        );
+        let err =
+            open_with(|| -> Result<(), String> { Err("missing part".to_string()) }).unwrap_err();
+        assert_eq!(
+            "failed to open Excel workbook: missing part",
+            err.to_string()
+        );
     }
 
     fn styles_xml(font_name: &str, cell_formats: usize) -> Vec<u8> {
