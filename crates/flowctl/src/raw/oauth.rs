@@ -158,6 +158,7 @@ pub async fn do_oauth(
     struct AuthorizeResponse {
         url: String,
         state: String,
+        code_verifier: String,
     }
 
     let authorize_response_bytes = reqwest::Client::new()
@@ -208,6 +209,7 @@ pub async fn do_oauth(
             "oauth2_spec": oauth_spec
         },
         "state": authorize_response.state,
+        "code_verifier": authorize_response.code_verifier,
         "config": endpoint_config,
         "redirect_uri": redirect_uri
     });
