@@ -872,7 +872,8 @@ async fn resume_from_checkpoint(
     let phase1_dir = log_dir.join("resume_checkpoint_p1");
     let phase2_dir = log_dir.join("resume_checkpoint_p2");
     let phase3_dir = log_dir.join("resume_checkpoint_p3");
-    for dir in [&phase1_dir, &phase2_dir, &phase3_dir] {
+    let phase4_dir = log_dir.join("resume_checkpoint_p4");
+    for dir in [&phase1_dir, &phase2_dir, &phase3_dir, &phase4_dir] {
         std::fs::create_dir_all(dir).unwrap();
     }
 
@@ -1030,7 +1031,7 @@ async fn resume_from_checkpoint(
         service,
         build_task(materialization_spec),
         build_shards(1, service.peer_endpoint(), &phase3_dir),
-        resume_frontier.reduce(recovery_frontier),
+        resume_frontier.clone().reduce(recovery_frontier.clone()),
     )
     .await
     .expect("SessionClient::open phase 3");
@@ -1048,6 +1049,46 @@ async fn resume_from_checkpoint(
     );
 
     session.close().await.expect("close phase 3");
+
+    // ---- Phase 4: the same restart, checkpointed one byte past bananas'
+    // write head, as when its newest fragments were deleted. Bananas' probe
+    // finds nothing readable, so it starts caught up and apples commits as in
+    // phase 3.
+    let mut past_head = resume_frontier.reduce(recovery_frontier);
+    let bananas = past_head
+        .journals
+        .iter_mut()
+        .find(|jf| jf.journal.contains("bananas"))
+        .unwrap();
+    bananas.producers[0].offset -= 1; // A closed producer's offset is its negated end.
+
+    let mut session = shuffle::SessionClient::open(
+        service,
+        build_task(materialization_spec),
+        build_shards(1, service.peer_endpoint(), &phase4_dir),
+        past_head,
+    )
+    .await
+    .expect("SessionClient::open phase 4");
+
+    let progress_frontier = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        next_resolved_checkpoint(&mut session, "phase 4 checkpoint"),
+    )
+    .await
+    .expect("phase 4 timed out: a checkpoint past the write head stalled the Slice");
+    let mut phase4_shard_state: ShardState = (0..1).map(|_| None).collect();
+    let progress_read =
+        collect_read_entries(&progress_frontier, &phase4_dir, &mut phase4_shard_state);
+    insta::assert_debug_snapshot!(
+        "resume_from_checkpoint_progress",
+        Checkpoint {
+            frontier: &progress_frontier,
+            read: progress_read,
+        }
+    );
+
+    session.close().await.expect("close phase 4");
 }
 
 /// One publisher writes CONTINUE_TXN documents across two different
