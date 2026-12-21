@@ -124,12 +124,17 @@ applies nextest's scheduling policies across the workspace.
 
 ## Release builds
 
-`//:release_binaries` names the executables a platform release ships for one
+`//release:binaries` names the executables a platform release ships for one
 architecture. Build them with the release configuration:
 
 ```sh
-mise exec -- bazel build --config=release //:release_binaries
+mise exec -- bazel build --config=release //release:binaries
 ```
+
+Each Rust executable carries a `.dep-v0` section listing its packages, as
+`cargo auditable` builds do, which image scanners read. `resolve.py` generates
+the lists in `auditable_packages.bzl` from the units Cargo resolves for each
+binary and architecture.
 
 The configuration matches Cargo's release profile: opt-level 3, thin LTO and
 no debug info. It stamps `git describe` from `workspace-status.sh` into crates
