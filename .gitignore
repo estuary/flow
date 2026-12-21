@@ -34,4 +34,4 @@ mise.local.toml
 .rules_rust_analyzer/
 
 # Written by tools/bazel/sqlx-prepare.sh.
-/tools/bazel/sqlx-prepare/prepare.env
+/tools/bazel/sqlx-prepare/*.env
