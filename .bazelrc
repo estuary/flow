@@ -20,3 +20,8 @@ test:platform-ci --define=flow_go_vet=1
 test:platform-ci --@rules_go//go/config:race
 test:go-ci --config=platform-ci
 test:go-ci --test_timeout=660
+
+# rust-analyzer's check-on-save builds with these settings. Using them for every
+# build gives both the same action keys, so they share the disk and remote caches.
+build --@rules_rust//rust/settings:error_format=json
+build --@rules_rust//rust/settings:rustc_output_diagnostics=true

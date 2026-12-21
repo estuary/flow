@@ -139,3 +139,17 @@ that starts reading the version must declare it to be stamped.
 
 Musl builds compile bundled C with `musl-gcc`, as Cargo's `cc` crate does,
 through crate annotations in `MODULE.bazel`.
+
+## rust-analyzer
+
+rules_rust configures rust-analyzer to discover crates and check on save through
+Bazel, with no Cargo build:
+
+```sh
+mise exec -- bazel run @rules_rust//tools/rust_analyzer:setup -- vscode
+```
+
+Discovery and check-on-save run in their own Bazel server. `.bazelrc` gives every
+build the JSON error format they use, so both share cached actions and a crate
+saved in the editor is already built for the terminal, and the reverse. A
+rules_rust patch in `patches/` renders those diagnostics for the terminal.

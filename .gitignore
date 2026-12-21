@@ -29,3 +29,6 @@ mise.local.toml
 
 # Bazel workspace convenience links
 /bazel-*
+
+# rules_rust rust-analyzer launcher, written by its setup tool.
+.rules_rust_analyzer/

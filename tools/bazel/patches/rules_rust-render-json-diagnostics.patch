@@ -1,0 +1,23 @@
+--- a/util/process_wrapper/rustc.rs
++++ b/util/process_wrapper/rustc.rs
+@@ -95,15 +95,14 @@
+ }
+ 
+ fn output_based_on_error_format(
+-    line: String,
++    _line: String,
+     rendered: String,
+     error_format: ErrorFormat,
+ ) -> LineOutput {
+     match error_format {
+-        // If the output should be json, we just forward the messages as-is
+-        // using `line`.
+-        ErrorFormat::Json => LineOutput::Message(line),
+-        // Otherwise we return the rendered field.
+-        ErrorFormat::Rendered => LineOutput::Message(rendered),
++        // The output file already holds the JSON line. A terminal is better
++        // served by the rendered message, so rust-analyzer's JSON format can be
++        // every build's format and share its cached actions.
++        ErrorFormat::Json | ErrorFormat::Rendered => LineOutput::Message(rendered),
+     }
+ }
