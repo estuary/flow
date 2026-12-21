@@ -18,7 +18,9 @@ platform(
     }),
     visibility = ["//crates/flow-web:__pkg__"],
 ) for name, archive, target in [
+    ("bindgen", "bindgen", "wasm-bindgen"),
     ("runner", "bindgen", "wasm-bindgen-test-runner"),
+    ("wasm_opt", "binaryen", "bin/wasm-opt"),
     ("chrome", "chrome", "chrome"),
     ("chrome_runtime", "chrome", "runtime"),
     ("chromedriver", "chromedriver", "chromedriver"),

@@ -49,6 +49,20 @@ jobs:
           "${dir}/flowctl" --version
           ls -l "${dir}"
 
+      # The bundler target imports the module as an ES module, which Node
+      # loads with --experimental-wasm-modules. npm lists what it would publish.
+      - name: Smoke-test flow-web
+        run: |
+          pkg=$(mktemp -d)
+          tar -xzf ~/flow-package/estuary-flow-web.tgz -C "${pkg}"
+          (cd "${pkg}/package" && npm pack --dry-run --json | jq -c '.[0] | {name, version, files: [.files[].path]}')
+          node --experimental-wasm-modules --input-type=module -e "
+            const web = await import('${pkg}/package/flow_web.js');
+            const schema = web.get_trigger_config_schema();
+            if (typeof schema !== 'object' || schema === null) throw new Error('unexpected schema');
+            console.log('get_trigger_config_schema keys:', Object.keys(schema).join(','));
+          "
+
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: bazel-release-${{ runner.os }}-${{ runner.arch }}

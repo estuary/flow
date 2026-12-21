@@ -1,8 +1,19 @@
-"""Pinned Linux browser tools for the flow-web integration tests."""
+"""Pinned Linux tools for flow-web: its browser tests and its npm package."""
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 _ARCHIVES = {
+    # wasm-pack 0.13.1 optimizes with binaryen version_117.
+    "binaryen_amd64": (
+        "https://github.com/WebAssembly/binaryen/releases/download/version_117/binaryen-version_117-x86_64-linux.tar.gz",
+        "3dc677006555b355ea2da5e82602065a161d5e83eaefd3f759afa00b96e83212",
+        "binaryen-version_117",
+    ),
+    "binaryen_arm64": (
+        "https://github.com/WebAssembly/binaryen/releases/download/version_117/binaryen-version_117-aarch64-linux.tar.gz",
+        "ad560204426015a815faa45693c83bef7d58677d38a39422c272a30ba4b6da2a",
+        "binaryen-version_117",
+    ),
     "bindgen_amd64": (
         "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz",
         "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f",
@@ -55,10 +66,15 @@ _ARCHIVES = {
     ),
 }
 
+_EXECUTABLES = {
+    "binaryen": ["bin/wasm-opt"],
+    "bindgen": ["wasm-bindgen", "wasm-bindgen-test-runner"],
+}
+
 def _browser_tools(ctx):
     for name, (url, digest, prefix) in _ARCHIVES.items():
         tool = name.split("_")[0]
-        executable = "wasm-bindgen-test-runner" if tool == "bindgen" else tool
+        executables = _EXECUTABLES.get(tool, [tool])
         http_archive(
             name = "flow_" + name,
             urls = [url],
@@ -66,9 +82,9 @@ def _browser_tools(ctx):
             strip_prefix = prefix,
             build_file_content = """
 package(default_visibility = ["//visibility:public"])
-exports_files(["%s"])
+exports_files(%s)
 filegroup(name = "runtime", srcs = glob(["**"], exclude = ["BUILD.bazel"]))
-""" % executable,
+""" % repr(executables),
         )
 
 browser_tools = module_extension(implementation = _browser_tools)

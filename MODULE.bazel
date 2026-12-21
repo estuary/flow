@@ -256,6 +256,8 @@ use_repo(crate, "wasm_index")
 browser_tools = use_extension("//wasm:browsers.bzl", "browser_tools")
 use_repo(
     browser_tools,
+    "flow_binaryen_amd64",
+    "flow_binaryen_arm64",
     "flow_bindgen_amd64",
     "flow_bindgen_arm64",
     "flow_chrome_amd64",
