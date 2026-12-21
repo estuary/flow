@@ -293,6 +293,15 @@ filegroup(
 exports_files([".cargo/config.toml"])
 
 alias(
+    name = "etcd",
+    actual = select({
+        "@platforms//cpu:aarch64": "@etcd_linux_arm64//:etcd",
+        "@platforms//cpu:x86_64": "@etcd_linux_amd64//:etcd",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+alias(
     name = "sops",
     actual = select({
         "@platforms//cpu:aarch64": "@sops_linux_arm64//file",
