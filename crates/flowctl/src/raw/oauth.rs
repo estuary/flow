@@ -231,9 +231,30 @@ pub async fn do_oauth(
         .header("apikey", ctx.config.get_pg_public_token())
         .json(&code_request_body)
         .send()
-        .await?
-        .json::<serde_json::Value>()
         .await?;
+
+    let status = code_response.status();
+    let code_response_bytes = code_response.bytes().await?;
+
+    if !status.is_success() {
+        bail!(
+            "Access token request failed with status {status}: {}",
+            String::from_utf8_lossy(&code_response_bytes)
+        );
+    }
+
+    let code_response = serde_json::from_slice::<serde_json::Value>(&code_response_bytes)
+        .with_context(|| {
+            let str = String::from_utf8_lossy(&code_response_bytes);
+            format!("Unexpected access-token response body: {str}")
+        })?;
+
+    // Some providers reject a token request with a success status and an
+    // error body. The edge function then finds none of the fields that
+    // `accessTokenResponseMap` names, and returns an empty object.
+    if code_response == serde_json::json!({}) {
+        bail!("Access token response held none of the fields in accessTokenResponseMap");
+    }
 
     println!(
         "🎉 Got access token response: \n{}",
