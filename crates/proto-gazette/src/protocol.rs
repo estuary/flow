@@ -939,6 +939,8 @@ pub enum Status {
     /// The Append is refused because a fragment store is unhealthy.
     /// The store has failed its health check for an extended period.
     FragmentStoreUnhealthy = 15,
+    /// Retry the non-blocking read after the broker's first fragment listing.
+    IndexNotYetLoaded = 16,
 }
 impl Status {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -963,6 +965,7 @@ impl Status {
             Self::RegisterMismatch => "REGISTER_MISMATCH",
             Self::Suspended => "SUSPENDED",
             Self::FragmentStoreUnhealthy => "FRAGMENT_STORE_UNHEALTHY",
+            Self::IndexNotYetLoaded => "INDEX_NOT_YET_LOADED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -984,6 +987,7 @@ impl Status {
             "REGISTER_MISMATCH" => Some(Self::RegisterMismatch),
             "SUSPENDED" => Some(Self::Suspended),
             "FRAGMENT_STORE_UNHEALTHY" => Some(Self::FragmentStoreUnhealthy),
+            "INDEX_NOT_YET_LOADED" => Some(Self::IndexNotYetLoaded),
             _ => None,
         }
     }

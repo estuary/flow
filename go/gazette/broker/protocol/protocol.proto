@@ -66,6 +66,8 @@ enum Status {
   // The Append is refused because a fragment store is unhealthy.
   // The store has failed its health check for an extended period.
   FRAGMENT_STORE_UNHEALTHY = 15;
+  // Retry the non-blocking read after the broker's first fragment listing.
+  INDEX_NOT_YET_LOADED = 16;
 }
 
 // CompressionCode defines codecs known to Gazette.
