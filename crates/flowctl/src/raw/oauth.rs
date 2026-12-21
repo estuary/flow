@@ -26,12 +26,18 @@ pub struct Oauth {
     client_secret: String,
     /// The endpoint config you want to test with. This is the config for a
     /// sample user account that will perform the end-to-end consent flow
-    #[clap(long)]
+    #[clap(long, value_parser = parse_json)]
     endpoint_config: serde_json::Value,
     /// If the connector's oauth spec required needs any other values injected.
     /// This will match the `connectors.oauth2_injected_values` column in the database.
-    #[clap(long)]
+    #[clap(long, value_parser = parse_json)]
     injected_values: Option<serde_json::Value>,
+}
+
+// Unless it's given a parser, clap builds a `serde_json::Value` flag with
+// `From<String>`, which makes a JSON string instead of parsing the text.
+fn parse_json(input: &str) -> Result<serde_json::Value, serde_json::Error> {
+    serde_json::from_str(input)
 }
 
 const OAUTH_CREDENTIALS_KEY: &str = "credentials";
@@ -271,5 +277,38 @@ where
         resp = rx => {
             return Ok(resp?)
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::Oauth;
+
+    #[derive(clap::Parser)]
+    struct Cli {
+        #[clap(flatten)]
+        oauth: Oauth,
+    }
+
+    #[test]
+    fn json_flags_are_parsed_as_json() {
+        let cli = <Cli as clap::Parser>::try_parse_from([
+            "oauth",
+            "--source=flow.yaml",
+            "--client-id=id",
+            "--client-secret=secret",
+            r#"--endpoint-config={"host":"example.com"}"#,
+            r#"--injected-values={"tenant":"acmeCo"}"#,
+        ])
+        .unwrap();
+
+        assert_eq!(
+            cli.oauth.endpoint_config,
+            serde_json::json!({"host": "example.com"})
+        );
+        assert_eq!(
+            cli.oauth.injected_values,
+            Some(serde_json::json!({"tenant": "acmeCo"}))
+        );
     }
 }
