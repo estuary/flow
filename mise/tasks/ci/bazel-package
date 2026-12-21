@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Lay out Bazel's release build in ~/flow-package, as ci:package does from Cargo's"
+
+cd "$(git rev-parse --show-toplevel)"
+case "$(uname -m)" in
+x86_64) arch=amd64 ;;
+aarch64) arch=arm64 ;;
+*) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+dir="${HOME}/flow-package/${arch}"
+rm -rf "${dir}"
+mkdir -p "${dir}"
+git describe --tags --dirty > "${HOME}/flow-package/tags"
+
+bazel build --config=release //release:binaries //:etcd //:sops
+# cquery prints paths relative to the execution root, which holds both
+# bazel-out and the external repositories.
+execroot="$(bazel info --config=release execution_root 2>/dev/null)"
+files() { bazel cquery --config=release --output=files "$@" 2>/dev/null; }
+for file in $(files //release:binaries); do
+    cp "${execroot}/${file}" "${dir}/"
+done
+cp "${execroot}/$(files //:etcd)" "${dir}/etcd"
+cp "${execroot}/$(files //:sops)" "${dir}/sops"
+chmod +x "${dir}"/*
+
+# As in ci:package: a VMM built with the test-controls feature accepts --exec.
+if [[ "$("${dir}/flow-connector-vmm" run --help)" == *--exec* ]]; then
+    echo "flow-connector-vmm accepts --exec: it was built with the test-controls feature" >&2
+    exit 1
+fi
+
+# flowctl-go links the bindings staticlib, whose crates ship as an SBOM beside
+# it. cargo-cyclonedx reads the manifests and compiles nothing.
+cargo cyclonedx --quiet \
+    --no-build-deps \
+    --manifest-path crates/bindings/Cargo.toml \
+    --target "$(uname -m)-unknown-linux-gnu" \
+    --format json \
+    --spec-version 1.5 \
+    --override-filename flowctl-go.cdx
+mv crates/bindings/flowctl-go.cdx.json "${dir}/"
+find crates -name flowctl-go.cdx.json -delete
+
+cp crates/data-plane-controller/entrypoint.sh "${dir}/data-plane-controller-entrypoint.sh"
+cp crates/oidc-discovery-server/entrypoint.sh "${dir}/oidc-discovery-server-entrypoint.sh"
+cp crates/agent/api-entrypoint.sh "${dir}/agent-api-entrypoint.sh"

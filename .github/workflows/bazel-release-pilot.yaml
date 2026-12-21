@@ -1,0 +1,75 @@
+name: Bazel Release Pilot
+permissions:
+  contents: read
+
+# Builds the platform release with Bazel beside Platform Build, on both
+# architectures, and publishes nothing: no images, release assets or caches.
+on:
+  push:
+    branches: [johnny/flow-bazel/main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bazel-release-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-2404-large, ubuntu-2404-arm-large]
+
+    name: Bazel Release Build
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          # Release builds stamp `git describe --tags`.
+          fetch-depth: 0
+          fetch-tags: true
+          submodules: true
+
+      - uses: jdx/mise-action@v3.4.1
+
+      - uses: actions/cache/restore@v4.3.0
+        with:
+          key: rocksdb-${{ runner.os }}-${{ runner.arch }}-9.10.0
+          path: |
+            ~/rocksdb-9.10.0/include/
+            ~/rocksdb-9.10.0/lib/
+
+      - run: mise run build:rocksdb
+      - run: mise run ci:bazel-package
+
+      - name: Show stamped versions
+        run: |
+          dir=~/flow-package/$(ls ~/flow-package | grep -E '^(amd64|arm64)$')
+          cat ~/flow-package/tags
+          "${dir}/flowctl" --version
+          ls -l "${dir}"
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: bazel-release-${{ runner.os }}-${{ runner.arch }}
+          path: ~/flow-package/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  bazel-release-images:
+    name: Bazel Release Images
+    needs: [bazel-release-build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5.1.0
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          path: ~/flow-package/
+          merge-multiple: true
+
+      # Downloaded artifacts lose their permissions.
+      - run: chmod +x ~/flow-package/amd64/* ~/flow-package/arm64/*
+
+      # PUSH=false builds this runner's architecture and loads the images into
+      # the local daemon, without attestations or a registry.
+      - run: PUSH=false ./mise/tasks/ci/docker-images
