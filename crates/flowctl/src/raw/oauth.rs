@@ -191,7 +191,9 @@ pub async fn do_oauth(
     );
     println!("Opening authorize URL {}", authorize_response.url);
 
-    open::that(authorize_response.url)?;
+    if let Err(error) = open::that(&authorize_response.url) {
+        tracing::warn!(%error, "Couldn't open a browser. Open the authorize URL above yourself");
+    }
 
     let redirect_params = get_single_request_query(([127, 0, 0, 1], port)).await?;
 
