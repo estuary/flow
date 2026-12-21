@@ -14,7 +14,7 @@ rm -rf "${dir}"
 mkdir -p "${dir}"
 git describe --tags --dirty > "${HOME}/flow-package/tags"
 
-bazel build --config=release //release:binaries //:etcd //:sops
+bazel build --config=release //release:binaries //:etcd //:sops //crates/flow-web:estuary-flow-web
 # cquery prints paths relative to the execution root, which holds both
 # bazel-out and the external repositories.
 execroot="$(bazel info --config=release execution_root 2>/dev/null)"
@@ -24,6 +24,7 @@ for file in $(files //release:binaries); do
 done
 cp "${execroot}/$(files //:etcd)" "${dir}/etcd"
 cp "${execroot}/$(files //:sops)" "${dir}/sops"
+cp "${execroot}/$(files //crates/flow-web:estuary-flow-web)" "${HOME}/flow-package/estuary-flow-web.tgz"
 chmod +x "${dir}"/*
 
 # As in ci:package: a VMM built with the test-controls feature accepts --exec.

@@ -3,19 +3,25 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tools/bazel:platform_binary.bzl", "platform_binary")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//tools/bazel:wasm.bzl", "wasm_library")
+load("//tools/bazel:wasm.bzl", "wasm_library", "wasm_npm_package")
 load("//tools/bazel:package_checks.bzl", "cargo_package_checks")
 
 cargo_package_checks()
 
 wasm_library()
 
+# The release's estuary-flow-web.tgz.
+wasm_npm_package(
+    name = "estuary-flow-web",
+    scope = "estuary",
+    out_name = "flow_web",
+)
+
 cargo_target(
     rust_test,
     name = "web_harness",
     srcs = ["tests/web.rs"],
     crate_name = "web",
-    rustc_flags = ["-Copt-level=1"],
     tags = ["manual"],
     target_compatible_with = ["@platforms//cpu:wasm32"],
 )
