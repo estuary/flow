@@ -2,7 +2,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//:stack.bzl", "stack_binaries")
 load("@rules_go//go:def.bzl", "nogo")
 
-exports_files(["check-generator.sh", "resolve.py", "sqlx_inputs.py", "cargo_targets.bzl", "format_targets.bzl", "sqlx_inputs.bzl"])
+exports_files(["auditable_packages.bzl", "check-generator.sh", "resolve.py", "sqlx_inputs.py", "cargo_targets.bzl", "format_targets.bzl", "sqlx_inputs.bzl"])
 
 exports_files(["run-libtest.sh", "run-integration.sh", "run-db-tests.sh", "catalog-bin/docker", "format-test.sh", "catalog-test.sh", "flow-schema-test.sh", "with-bigtable.sh", "with-postgres.sh"])
 

@@ -1,0 +1,47 @@
+load("//tools/bazel:auditable.bzl", "auditable_binary")
+
+# The executables a platform release ships for one architecture, each carrying
+# its package list as `cargo auditable` builds do. Build them with
+# --config=release.
+
+_ARCH = select({
+    "@platforms//cpu:aarch64": "aarch64",
+    "@platforms//cpu:x86_64": "x86_64",
+})
+
+_RUST = {
+    "agent": ("gnu", "//crates/agent"),
+    "data-plane-controller": ("gnu", "//crates/data-plane-controller"),
+    "dekaf": ("gnu", "//crates/dekaf"),
+    "flow-config-encryption": ("gnu", "//crates/config-encryption:flow-config-encryption"),
+    "flow-connector-vmm": ("gnu", "//crates/connector-vmm:flow-connector-vmm"),
+    "flow-connector-vmm-prune": ("gnu", "//crates/connector:flow-connector-vmm-prune"),
+    "flow-disk-daemon": ("gnu", "//crates/disk-daemon:flow-disk-daemon"),
+    "flowctl": ("gnu", "//crates/flowctl"),
+    "oidc-discovery-server": ("gnu", "//crates/oidc-discovery-server"),
+    "runtime-sidecar": ("gnu", "//crates/runtime-sidecar"),
+    "capture-python": ("musl", "//musl:capture-python"),
+    "derive-python": ("musl", "//musl:derive-python"),
+    "derive-typescript": ("musl", "//musl:derive-typescript"),
+    "flow-connector-guest-init": ("musl", "//musl:connector-guest-init"),
+    "flow-connector-init": ("musl", "//musl:connector-init"),
+    "flow-parser": ("musl", "//musl:parser"),
+    "materialize-python": ("musl", "//musl:materialize-python"),
+}
+
+[auditable_binary(
+    name = name,
+    binary = binary,
+    package_binary = name,
+    triple = _ARCH + "-" + libc,
+) for name, (libc, binary) in _RUST.items()]
+
+filegroup(
+    name = "binaries",
+    srcs = [":" + name for name in _RUST] + [
+        "//go/flowctl-go",
+        "//go/gazette/cmd/gazctl",
+        "//go/gazette/cmd/gazette",
+    ],
+    visibility = ["//visibility:public"],
+)

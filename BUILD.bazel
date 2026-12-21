@@ -202,6 +202,7 @@ sh_test(
                ".cargo/config.toml",
                "Cargo.lock",
                "Cargo.toml",
+               "//tools/bazel:auditable_packages.bzl",
                "//tools/bazel:cargo_targets.bzl",
                "//tools/bazel:format_targets.bzl",
                "//tools/bazel:resolve.py",
