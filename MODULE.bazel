@@ -35,7 +35,14 @@ go_deps.gazelle_override(
     path = "github.com/mattn/go-sqlite3",
 )
 
-bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "rules_rust", version = "0.76.1")
+
+# Print rendered diagnostics while the build uses rust-analyzer's JSON format.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = ["//tools/bazel/patches:rules_rust-render-json-diagnostics.patch"],
+)
 
 # From the Rust 1.100.0 release manifest for the supported Linux toolchains.
 RUST_SHA256 = {
@@ -90,7 +97,7 @@ rust.repository_set(
     target_triple = "x86_64-unknown-linux-musl",
     versions = ["1.100.0"],
 )
-use_repo(rust, "flow_arm_musl__aarch64-unknown-linux-musl__stable", "flow_x86_musl__x86_64-unknown-linux-musl__stable", "rust_toolchains")
+use_repo(rust, "rust_toolchains")
 
 tools = use_extension("@rules_rust//rust:extensions.bzl", "rust_host_tools")
 tools.host_tools(
@@ -104,7 +111,12 @@ native_deps = use_repo_rule("//native:repository.bzl", "flow_native")
 
 native_deps(name = "flow_native")
 
-register_toolchains("@flow_arm_musl__aarch64-unknown-linux-musl__stable//:all", "@flow_x86_musl__x86_64-unknown-linux-musl__stable//:all")
+# The hub lists each set's GNU toolchain first, and it also matches the musl
+# platforms. Register the musl toolchains ahead of it.
+register_toolchains(
+    "@rust_toolchains//:flow_arm_musl__aarch64-unknown-linux-musl__stable",
+    "@rust_toolchains//:flow_x86_musl__x86_64-unknown-linux-musl__stable",
+)
 
 register_toolchains("@rust_toolchains//:all")
 
