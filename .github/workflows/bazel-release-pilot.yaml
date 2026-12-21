@@ -87,3 +87,39 @@ jobs:
       # PUSH=false builds this runner's architecture and loads the images into
       # the local daemon, without attestations or a registry.
       - run: PUSH=false ./mise/tasks/ci/docker-images
+
+  # flowctl's macOS release, built as ci:flowctl-release builds it with Cargo:
+  # one universal binary plus sops. Unsigned, and uploaded only as an artifact.
+  bazel-flowctl-macos:
+    name: Bazel flowctl macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5.1.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      # mise sources mise/tasks/local/stack-env for every command, and it locks
+      # with flock, which macOS lacks.
+      - run: brew install flock
+      - uses: jdx/mise-action@v3.4.1
+        with:
+          install_args: bazel
+
+      - run: mise run ci:bazel-flowctl-release
+
+      - name: Check the universal binary
+        run: |
+          tar -xzf ~/flowctl-release/flowctl-multiarch-macos.tar.gz -C "$(mktemp -d)"
+          lipo -info ~/flowctl-release/flowctl-multiarch-macos
+          ~/flowctl-release/flowctl-multiarch-macos --version
+          arch -x86_64 ~/flowctl-release/flowctl-multiarch-macos --version
+          otool -L ~/flowctl-release/flowctl-multiarch-macos
+          tar -tzvf ~/flowctl-release/flowctl-multiarch-macos.tar.gz
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: bazel-flowctl-macos
+          path: ~/flowctl-release/*
+          if-no-files-found: error
+          retention-days: 7
