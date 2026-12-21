@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Regenerate SQLx prepared queries with Bazel against a private, migrated Postgres"
+
+cd "$(git rev-parse --show-toplevel)"
+
+bazel build //:supabase_cli
+supabase="$(bazel info output_base)/$(bazel cquery --output=files //:supabase_cli 2>/dev/null)"
+TEST_TMPDIR="$(mktemp -d)" exec bash tools/bazel/with-postgres.sh "$supabase" bash tools/bazel/sqlx-prepare.sh

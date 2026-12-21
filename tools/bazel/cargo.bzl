@@ -20,14 +20,31 @@ def cargo_target(rule, name, build_scripts = [], sqlx_sources = "src", cargo_nam
     kwargs["rustc_flags"] = kwargs.get("rustc_flags", []) + ["-Dwarnings"]
     # The development default that .cargo/config.toml gives Cargo.
     env = dict({"FLOW_VERSION": "dev"}, **kwargs.get("rustc_env", {}))
+    variants = {"//conditions:default": {k: "dev" if v == FLOW_VERSION else v for k, v in env.items()}}
     if FLOW_VERSION in env.values():
-        kwargs["rustc_env"] = select({
-            "//tools/bazel:stamped": env,
-            "//conditions:default": {k: "dev" if v == FLOW_VERSION else v for k, v in env.items()},
-        })
+        variants["//tools/bazel:stamped"] = env
         kwargs["stamp"] = -1
-    else:
-        kwargs["rustc_env"] = env
+    if "SQLX_OFFLINE_DIR" in env:
+        # tools/bazel/sqlx-prepare.sh compiles query crates against a live
+        # database. The env file it writes names the database and the directory
+        # where their macros write prepared queries. Migrations become inputs,
+        # so a schema change recompiles them.
+        variants["//tools/bazel:sqlx_prepare"] = {
+            k: v
+            for k, v in variants["//conditions:default"].items()
+            if k not in ("SQLX_OFFLINE", "SQLX_OFFLINE_DIR")
+        }
+        kwargs["rustc_env_files"] = kwargs.get("rustc_env_files", []) + select({
+            "//tools/bazel:sqlx_prepare": ["//tools/bazel/sqlx-prepare:prepare.env"],
+            "//conditions:default": [],
+        })
+        compile_data = kwargs.get("compile_data", [])
+        if "//:migrations" not in compile_data:
+            kwargs["compile_data"] = compile_data + select({
+                "//tools/bazel:sqlx_prepare": ["//:migrations"],
+                "//conditions:default": [],
+            })
+    kwargs["rustc_env"] = select(variants) if len(variants) > 1 else variants["//conditions:default"]
     key = native.package_name() + ":" + (cargo_name or name)
     sqlx = SQLX_INPUTS.get(native.package_name().removeprefix("crates/") + "/" + sqlx_sources, [])
     if sqlx and not name.endswith("_musl"):

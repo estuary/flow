@@ -32,3 +32,6 @@ mise.local.toml
 
 # rules_rust rust-analyzer launcher, written by its setup tool.
 .rules_rust_analyzer/
+
+# Written by tools/bazel/sqlx-prepare.sh.
+/tools/bazel/sqlx-prepare/prepare.env

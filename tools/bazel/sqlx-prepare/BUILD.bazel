@@ -1,0 +1,2 @@
+# tools/bazel/sqlx-prepare.sh writes this env file before each prepare build.
+exports_files(["prepare.env"], visibility = ["//visibility:public"])
