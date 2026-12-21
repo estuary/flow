@@ -320,8 +320,7 @@ pub fn extract_metas(
 ///   * `offset`: the fast-forwarded start, at-or-after the request `offset`, and
 ///   * `write_head`: the journal's current write head.
 ///
-/// A probed `offset == write_head` means the read is caught up: all content up
-/// to the head precedes `begin_mod_time`.
+/// A probed `offset >= write_head` means the read is caught up.
 pub async fn probe_read(
     client: &gazette::journal::Client,
     request: &broker::ReadRequest,
@@ -353,12 +352,9 @@ pub async fn probe_read(
                 attempt,
                 inner: err,
             })) => {
-                // A non-blocking read whose `offset` is ahead of the write head
-                // returns OFFSET_NOT_YET_AVAILABLE (surfaced here as a non-transient
-                // BrokerStatus). This is expected transiently while a (re)assigned
-                // broker loads its fragment index and its tracked end offset
-                // (reported write head) lags our checkpoint `offset`. Retry until
-                // the broker catches up — exactly as a blocking read at `offset` would wait.
+                // We get OFFSET_NOT_YET_AVAILABLE if `offset` is missing but later
+                // content exists. A broker which just joined the journal may not
+                // have the missing content until a peer uploads it, so retry.
                 let retryable = err.is_transient()
                     || matches!(
                         err,
@@ -412,8 +408,14 @@ pub async fn start_read(
     let probed = probe_read(&client, &request, &binding_state_key).await?;
     let tailing = probed.offset >= probed.write_head;
 
+    // Warn if we're past the end: anything new written before our offset is missed.
+    let level = if probed.offset > probed.write_head {
+        tracing::Level::WARN
+    } else {
+        tracing::Level::DEBUG
+    };
     service_kit::event!(
-        tracing::Level::DEBUG,
+        level,
         "read",
         read_id,
         binding_state_key,
@@ -431,7 +433,7 @@ pub async fn start_read(
     Ok((
         resume_offset,
         probed.offset,
-        probed.write_head,
+        probed.write_head.max(probed.offset), // Bytes behind can't be negative.
         Box::pin(gazette::journal::read::ReadLines::new(
             client.read(request).boxed(),
             read_id,
