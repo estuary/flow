@@ -271,6 +271,12 @@ impl Cli {
             )
         };
 
+        // An expired restricted token is renewed by its issuer, not by
+        // `flowctl auth login`.
+        let restricted = initial_tokens
+            .access_ref()
+            .is_some_and(flow_client_next::user_auth::is_restricted);
+
         // Live, auto-refreshing user-token watch. If `may_create`, the watch
         // will establish a new refresh token. Otherwise, a bare access token is
         // surfaced as-is and allowed to expire, never minting a refresh token.
@@ -296,6 +302,12 @@ impl Cli {
                 tracing::warn!("You are not authenticated. Run `flowctl auth login` to login.");
             }
             Ok(_) => {} // Anonymous, or env-provided: nothing to persist.
+            Err(status) if restricted && status.code() == tonic::Code::Unauthenticated => {
+                anyhow::bail!(
+                    "{}: request access again from its issuer, such as Estuary's MCP server",
+                    status.message()
+                )
+            }
             Err(status) => anyhow::bail!(
                 "Failed to authenticate (run `flowctl auth login`): {}",
                 status.message()
