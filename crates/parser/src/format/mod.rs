@@ -312,8 +312,10 @@ fn format_for_content_type(content_type: &str) -> Option<Format> {
         Some((l, _)) => l,
         None => content_type,
     };
+    // Media types are case-insensitive.
+    let content_type = content_type.trim().to_ascii_lowercase();
 
-    match content_type {
+    match content_type.as_str() {
         "application/json" => Some(Format::Json),
         "text/json" => Some(Format::Json),
         "text/csv" => Some(Format::Csv(Default::default())),
@@ -518,6 +520,8 @@ mod test {
         };
         assert_format_eq(Some(Format::Json), &conf);
         conf.content_type = Some("text/json".to_string());
+        assert_format_eq(Some(Format::Json), &conf);
+        conf.content_type = Some("Application/JSON; charset=utf-8".to_string());
         assert_format_eq(Some(Format::Json), &conf);
         conf.content_type = Some("wat".to_string());
         assert_format_eq(None, &conf);
