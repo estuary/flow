@@ -67,9 +67,11 @@ const DEFAULT_CONFIG_SCHEMA: &str = r#"{"type":"object","additionalProperties":f
 /// Spec response (and the CDK's `OAuth2Spec`).
 ///
 /// Header and response-map values are strings, as the CDK's `OAuth2Spec`
-/// requires. Templates are mustache templates. Every template may use `client_id` and
-/// `redirect_uri`. The authorization URL may also use `state`, the access
-/// token request may use `code` and `client_secret`, and the refresh token
+/// requires. Templates are mustache templates. Every template may use
+/// `client_id` and `redirect_uri`. The authorization URL may also use `state`,
+/// the endpoint configuration as `config`, and the PKCE values `code_challenge`
+/// and `code_challenge_method`. The access token request may also use `code`,
+/// `client_secret`, `config`, and the PKCE `code_verifier`. The refresh token
 /// request may use `refresh_token` and `client_secret`.
 #[derive(Serialize, Deserialize, Clone, Debug, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -89,10 +91,11 @@ pub struct OAuth2 {
     /// # Headers of the access token request.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access_token_headers: BTreeMap<String, String>,
-    /// # Mapping of the access token response into standard names.
-    /// Keys are the standard RFC 6749 names (`access_token`, `refresh_token`,
-    /// and `access_token_expires_at`), and values locate them in the
-    /// provider's response. Without a mapping, response keys are used as-is.
+    /// # Mapping of the access token response into credential fields.
+    /// Keys name the credential fields that the response fills in, such as
+    /// `refresh_token`. Values are JSON pointers into the provider's response,
+    /// or mustache templates rendered with it. Without a mapping, the response
+    /// fills in no fields.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access_token_response_map: BTreeMap<String, String>,
     /// # Template of the URL from which an access token is refreshed.
