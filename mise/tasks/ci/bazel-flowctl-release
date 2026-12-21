@@ -1,36 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-#MISE description="Build and package flowctl's macOS release with Bazel into ~/flowctl-release, as ci:flowctl-release does with Cargo"
+#MISE description="Build and package this platform's flowctl release assets with Bazel into ~/flowctl-release, as ci:flowctl-release does with Cargo"
 
 source "$(dirname "$0")/../build/lib.sh"
 cd "$(git rev-parse --show-toplevel)"
-
-if [ "$(uname -s)" != Darwin ]; then
-    echo "Error: Bazel builds only flowctl's macOS release so far." >&2
-    exit 1
-fi
 
 OUT_DIR="${HOME}/flowctl-release"
 BINS="$(mktemp -d)"
 trap 'rm -rf "${BINS}"' EXIT
 rm -rf "${OUT_DIR}"
 
-bazel build --config=release //darwin:flowctl //darwin:sops
+case "$(uname -s)" in
+Linux)
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "Error: Linux releases are x86-64, and this machine is $(uname -m)." >&2
+        exit 1
+    fi
+    ASSET=flowctl-x86_64-linux
+    # flowctl is the platform release's own build, so it needs the glibc and
+    # libstdc++ of the Ubuntu it builds on. Connectors run as linux/amd64, so
+    # only Linux releases hold flow-connector-init.
+    TARGETS="flowctl=//release:flowctl flow-connector-init=//release:flow-connector-init sops=//:sops"
+    ;;
+Darwin)
+    ASSET=flowctl-multiarch-macos
+    TARGETS="flowctl=//darwin:flowctl sops=//darwin:sops"
+    ;;
+*)
+    echo "Error: no flowctl release for $(uname -s)." >&2
+    exit 1
+    ;;
+esac
+
+# Each entry is <file name in the asset>=<label>. macOS's /bin/bash 3.2 has no
+# associative arrays.
+# shellcheck disable=SC2046,SC2086 # Entries have no spaces.
+bazel build --config=release $(printf '%s\n' ${TARGETS} | cut -d= -f2)
 execroot="$(bazel info --config=release execution_root 2>/dev/null)"
-for target in flowctl sops; do
-    cp "${execroot}/$(bazel cquery --config=release --output=files "//darwin:${target}" 2>/dev/null)" "${BINS}/${target}"
-    chmod u+w,+x "${BINS}/${target}"
+for entry in ${TARGETS}; do
+    bin="${entry%%=*}"
+    cp "${execroot}/$(bazel cquery --config=release --output=files "${entry#*=}" 2>/dev/null)" "${BINS}/${bin}"
+    chmod u+w,+x "${BINS}/${bin}"
 done
 
 # The release workflow imports its signing certificate into a keychain,
 # and names the identity. A local build stays unsigned.
-if [ -n "${MAC_CERTIFICATE_IDENTITY:-}" ]; then
+if [ "$(uname -s)" = Darwin ] && [ -n "${MAC_CERTIFICATE_IDENTITY:-}" ]; then
     for bin in flowctl sops; do
         /usr/bin/codesign --force -s "${MAC_CERTIFICATE_IDENTITY}" "${BINS}/${bin}" -v
     done
 fi
 
-package_flowctl_release "${BINS}" "${OUT_DIR}" flowctl-multiarch-macos
+package_flowctl_release "${BINS}" "${OUT_DIR}" "${ASSET}"
 echo "Packaged in ${OUT_DIR}:"
 ls -l "${OUT_DIR}"
