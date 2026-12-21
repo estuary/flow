@@ -115,6 +115,9 @@ jobs:
           ~/flowctl-release/flowctl-multiarch-macos --version
           arch -x86_64 ~/flowctl-release/flowctl-multiarch-macos --version
           otool -L ~/flowctl-release/flowctl-multiarch-macos
+          # Each slice supports macOS as far back as Cargo's release does.
+          test "$(vtool -arch arm64 -show-build ~/flowctl-release/flowctl-multiarch-macos | awk '/minos/ {print $2}')" = 11.0
+          test "$(vtool -arch x86_64 -show-build ~/flowctl-release/flowctl-multiarch-macos | awk '/minos/ {print $2}')" = 10.12
           tar -tzvf ~/flowctl-release/flowctl-multiarch-macos.tar.gz
 
       - uses: actions/upload-artifact@v4.6.2

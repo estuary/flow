@@ -11,12 +11,15 @@ load("//tools/bazel:platform_binary.bzl", "platform_binary")
     ],
 ) for arch, cpu in [("arm64", "aarch64"), ("x86_64", "x86_64")]]
 
+# Without a minimum, Apple's toolchain targets the build host's macOS. These
+# are rustc's defaults for each architecture, which Cargo's release keeps.
 [platform_binary(
     name = "flowctl_" + arch,
     binary = "//crates/flowctl",
+    macos_minimum_os = minimum,
     platform = ":" + arch,
     target_compatible_with = ["@platforms//os:macos"],
-) for arch in ("arm64", "x86_64")]
+) for arch, minimum in [("arm64", "11.0"), ("x86_64", "10.12")]]
 
 genrule(
     name = "flowctl",
