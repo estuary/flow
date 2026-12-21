@@ -5384,6 +5384,7 @@ impl serde::Serialize for Status {
             Self::RegisterMismatch => "REGISTER_MISMATCH",
             Self::Suspended => "SUSPENDED",
             Self::FragmentStoreUnhealthy => "FRAGMENT_STORE_UNHEALTHY",
+            Self::IndexNotYetLoaded => "INDEX_NOT_YET_LOADED",
         };
         serializer.serialize_str(variant)
     }
@@ -5411,6 +5412,7 @@ impl<'de> serde::Deserialize<'de> for Status {
             "REGISTER_MISMATCH",
             "SUSPENDED",
             "FRAGMENT_STORE_UNHEALTHY",
+            "INDEX_NOT_YET_LOADED",
         ];
 
         struct GeneratedVisitor;
@@ -5467,6 +5469,7 @@ impl<'de> serde::Deserialize<'de> for Status {
                     "REGISTER_MISMATCH" => Ok(Status::RegisterMismatch),
                     "SUSPENDED" => Ok(Status::Suspended),
                     "FRAGMENT_STORE_UNHEALTHY" => Ok(Status::FragmentStoreUnhealthy),
+                    "INDEX_NOT_YET_LOADED" => Ok(Status::IndexNotYetLoaded),
                     _ => Err(serde::de::Error::unknown_variant(value, FIELDS)),
                 }
             }
