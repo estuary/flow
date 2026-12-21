@@ -7,6 +7,13 @@ package(default_visibility = ["//visibility:public"])
 
 exports_files(["Cargo.toml"])
 
+# Linux links the dev VM's RocksDB, which needs Snappy. On macOS,
+# librocksdb-sys compiles its bundled RocksDB and Snappy.
+_SNAPPY = select({
+    "@platforms//os:macos": [],
+    "//conditions:default": ["//native:libsnappy.a"],
+})
+
 cargo_target(
     rust_library,
     name = "flowctl_lib",
@@ -40,15 +47,18 @@ cargo_target(
         ["src/**"],
         allow_empty = True,
         exclude = ["src/**/*.rs"],
-    ) + ["//native:libsnappy.a"] + [
+    ) + [
         "//:ops-catalog/ops-task-template.bundle.json",
         "//crates/control-plane-api:control-plane-api.graphql",
-    ],
+    ] + _SNAPPY,
     crate_name = "flowctl",
     crate_root = "src/main.rs",
     edition = "2024",
     rustc_env = {"CARGO_PKG_VERSION": FLOW_VERSION},
-    rustc_flags = ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    rustc_flags = select({
+        "@platforms//os:macos": [],
+        "//conditions:default": ["-Clink-arg=$(execpath //native:libsnappy.a)"],
+    }),
     version = "0.0.0",
 )
 

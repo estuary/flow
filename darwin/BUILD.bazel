@@ -1,0 +1,37 @@
+load("//tools/bazel:platform_binary.bzl", "platform_binary")
+
+# flowctl's macOS release: one universal binary that runs on Intel and Apple
+# silicon, as ci:flowctl-release builds with Cargo. Build on a macOS host.
+
+[platform(
+    name = arch,
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:" + cpu,
+    ],
+) for arch, cpu in [("arm64", "aarch64"), ("x86_64", "x86_64")]]
+
+[platform_binary(
+    name = "flowctl_" + arch,
+    binary = "//crates/flowctl",
+    platform = ":" + arch,
+    target_compatible_with = ["@platforms//os:macos"],
+) for arch in ("arm64", "x86_64")]
+
+genrule(
+    name = "flowctl",
+    srcs = [
+        ":flowctl_arm64",
+        ":flowctl_x86_64",
+    ],
+    outs = ["universal/flowctl"],
+    cmd = "lipo -create -output $@ $(SRCS)",
+    target_compatible_with = ["@platforms//os:macos"],
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "sops",
+    actual = "@sops_darwin//file",
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+#MISE description="Build and package flowctl's macOS release with Bazel into ~/flowctl-release, as ci:flowctl-release does with Cargo"
+
+source "$(dirname "$0")/../build/lib.sh"
+cd "$(git rev-parse --show-toplevel)"
+
+if [ "$(uname -s)" != Darwin ]; then
+    echo "Error: Bazel builds only flowctl's macOS release so far." >&2
+    exit 1
+fi
+
+OUT_DIR="${HOME}/flowctl-release"
+BINS="$(mktemp -d)"
+trap 'rm -rf "${BINS}"' EXIT
+rm -rf "${OUT_DIR}"
+
+bazel build --config=release //darwin:flowctl //darwin:sops
+execroot="$(bazel info --config=release execution_root 2>/dev/null)"
+for target in flowctl sops; do
+    cp "${execroot}/$(bazel cquery --config=release --output=files "//darwin:${target}" 2>/dev/null)" "${BINS}/${target}"
+    chmod u+w,+x "${BINS}/${target}"
+done
+
+# The release workflow imports its signing certificate into a keychain,
+# and names the identity. A local build stays unsigned.
+if [ -n "${MAC_CERTIFICATE_IDENTITY:-}" ]; then
+    for bin in flowctl sops; do
+        /usr/bin/codesign --force -s "${MAC_CERTIFICATE_IDENTITY}" "${BINS}/${bin}" -v
+    done
+fi
+
+package_flowctl_release "${BINS}" "${OUT_DIR}" flowctl-multiarch-macos
+echo "Packaged in ${OUT_DIR}:"
+ls -l "${OUT_DIR}"

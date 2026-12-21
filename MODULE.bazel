@@ -1,6 +1,9 @@
 module(name = "flow")
 
 bazel_dep(name = "rules_go", version = "0.65.0")
+# Registers the macOS C/C++ toolchains ahead of rules_cc's, which can't cross
+# between Apple architectures. It registers nothing usable on Linux.
+bazel_dep(name = "apple_support", version = "2.14.0")
 bazel_dep(name = "rules_cc", version = "0.2.17")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
@@ -44,8 +47,20 @@ single_version_override(
     patches = ["//tools/bazel/patches:rules_rust-render-json-diagnostics.patch"],
 )
 
-# From the Rust 1.100.0 release manifest for the supported Linux toolchains.
+# From the Rust 1.100.0 release manifest for the supported Linux and macOS toolchains.
 RUST_SHA256 = {
+    "cargo-1.100.0-aarch64-apple-darwin.tar.xz": "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb",
+    "clippy-1.100.0-aarch64-apple-darwin.tar.xz": "fb57f639b5b9bcf1262df1ff81bcfc9e44338fbc729b0d5aad531b96493d6391",
+    "llvm-tools-1.100.0-aarch64-apple-darwin.tar.xz": "855138deaa04b955a7dadef55e7d583c5bbefd9fb7db6879aac126c4e4c2e526",
+    "rust-std-1.100.0-aarch64-apple-darwin.tar.xz": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+    "rustc-1.100.0-aarch64-apple-darwin.tar.xz": "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c",
+    "rustfmt-1.100.0-aarch64-apple-darwin.tar.xz": "dd5f60c6b87c9fae4bfa706d3b20ce648f9e5c595473aa9a4cfb31cec7a7a8fa",
+    "cargo-1.100.0-x86_64-apple-darwin.tar.xz": "b597b59d15b19469b8ee19d2800217d8946511e4a8d930ff839bf7688b15a7c6",
+    "clippy-1.100.0-x86_64-apple-darwin.tar.xz": "872a576dca1854cd01a84f9516cd095e12f8679a00b434ba27cf81ac0ef4bba9",
+    "llvm-tools-1.100.0-x86_64-apple-darwin.tar.xz": "81aa2edc97c319d24bd76974dbbe2e41a357bb8cd6e877459abd61bb8e35e3cd",
+    "rust-std-1.100.0-x86_64-apple-darwin.tar.xz": "1cc179e8e58af18b6fcfc095065a75fb6ed9afb9e33dc7fd596551cf755efe9f",
+    "rustc-1.100.0-x86_64-apple-darwin.tar.xz": "d788934c1fdca7f59217bc4de90641b80cc20e4764b449aaa2dda96392378c63",
+    "rustfmt-1.100.0-x86_64-apple-darwin.tar.xz": "9bec2335bf652abbba7de4be250a412cf8f3704edd84b6e8c90a709e33144d3f",
     "rust-std-1.100.0-wasm32-unknown-unknown.tar.xz": "19b7954d650fc0d22767eceb76b8e03d07ce0d6a9f4234f33c32a17ee8d6d7b9",
     "rustfmt-1.100.0-aarch64-unknown-linux-gnu.tar.xz": "f99f80bcd169e8d7de018498d61a544315ead2060fb1e7d515f8ac82c088ef83",
     "rustfmt-1.100.0-x86_64-unknown-linux-gnu.tar.xz": "4c9389e4722b16499e5d47d89837ec84a4ef755f105ed2a84c038156064e01ab",
@@ -97,6 +112,19 @@ rust.repository_set(
     target_triple = "x86_64-unknown-linux-musl",
     versions = ["1.100.0"],
 )
+# flowctl's macOS release is a universal binary, built on an Apple silicon host.
+rust.repository_set(
+    name = "flow_arm_macos_x86",
+    edition = "2024",
+    exec_triple = "aarch64-apple-darwin",
+    sha256s = RUST_SHA256,
+    target_compatible_with = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+    target_triple = "x86_64-apple-darwin",
+    versions = ["1.100.0"],
+)
 use_repo(rust, "rust_toolchains")
 
 tools = use_extension("@rules_rust//rust:extensions.bzl", "rust_host_tools")
@@ -116,6 +144,7 @@ native_deps(name = "flow_native")
 register_toolchains(
     "@rust_toolchains//:flow_arm_musl__aarch64-unknown-linux-musl__stable",
     "@rust_toolchains//:flow_x86_musl__x86_64-unknown-linux-musl__stable",
+    "@rust_toolchains//:flow_arm_macos_x86__x86_64-apple-darwin__stable",
 )
 
 register_toolchains("@rust_toolchains//:all")
@@ -130,11 +159,16 @@ crate.from_cargo(
     supported_platform_triples = [
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
+        # flowctl's macOS release.
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
     ],
 )
 use_repo(crate, "crate_index")
 
-crate.annotation(
+# Linux builds link the dev VM's RocksDB, Snappy and jemalloc. macOS builds
+# compile librocksdb-sys's bundled sources, as Cargo's flowctl release does.
+crate.annotation_select(
     build_script_data = ["@@//native:rocks_sdk"],
     build_script_env = {
         "ROCKSDB_INCLUDE_DIR": "$(execpath @@//native:rocks_sdk)/include",
@@ -144,12 +178,20 @@ crate.annotation(
     },
     crate = "librocksdb-sys",
     repositories = ["crate_index"],
+    triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
 )
-crate.annotation(
+crate.annotation_select(
     build_script_data = ["@@//native:jemalloc"],
     build_script_env = {"JEMALLOC_OVERRIDE": "$(execpath @@//native:jemalloc)"},
     crate = "jemalloc-sys",
     repositories = ["crate_index"],
+    triples = [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ],
 )
 crate.from_cargo(
     name = "musl_index",
@@ -229,6 +271,15 @@ http_file(
     executable = True,
     sha256 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
     urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"],
+)
+
+# The release's universal macOS binary, for flowctl's macOS release.
+http_file(
+    name = "sops_darwin",
+    downloaded_file_path = "sops",
+    executable = True,
+    sha256 = "ada49efb072e8d02434b15cdd4746561b7b37e82813ce11efe5cb311439f288b",
+    urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.darwin"],
 )
 
 http_file(

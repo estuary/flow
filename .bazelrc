@@ -1,5 +1,7 @@
 # rules_rust and cgo both take their native linker flags from the C++ toolchain.
-common --repo_env=BAZEL_LINKOPTS=-fuse-ld=mold
+# Linux links with mold. macOS keeps the Apple linker.
+common --enable_platform_specific_config
+common:linux --repo_env=BAZEL_LINKOPTS=-fuse-ld=mold
 build --@rules_go//go/config:tags=libsqlite3
 # Match Cargo's dev profile, which optimizes Flow and its dependencies at level 1.
 # Unoptimized frames are large enough to overflow test threads' stacks.

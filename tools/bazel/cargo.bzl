@@ -2,7 +2,7 @@
 
 load("@rules_rust//rust:defs.bzl", "rust_doc_test", "rust_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load(":cargo_targets.bzl", "CARGO_TARGETS")
+load(":cargo_targets.bzl", "CARGO_TARGETS", "MACOS_OVERRIDES")
 load(":sqlx_inputs.bzl", "SQLX_INPUTS")
 
 # Postgres and Bigtable fixtures start containers on the host Docker daemon.
@@ -57,6 +57,11 @@ def cargo_target(rule, name, build_scripts = [], sqlx_sources = "src", cargo_nam
     for suffix in ["", "_for_test"]:
         if key + suffix in CARGO_TARGETS:
             attrs = dict(CARGO_TARGETS[key + suffix])
+            for field, value in MACOS_OVERRIDES.get(key + suffix, {}).items():
+                attrs[field] = select({
+                    "@platforms//os:macos": value,
+                    "//conditions:default": attrs[field],
+                })
             attrs["deps"] = attrs["deps"] + build_scripts
             if suffix:
                 attrs["testonly"] = True
