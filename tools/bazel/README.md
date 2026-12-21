@@ -153,3 +153,12 @@ Discovery and check-on-save run in their own Bazel server. `.bazelrc` gives ever
 build the JSON error format they use, so both share cached actions and a crate
 saved in the editor is already built for the terminal, and the reverse. A
 rules_rust patch in `patches/` renders those diagnostics for the terminal.
+
+## SQLx prepared queries
+
+`mise run build:bazel-sqlx-prepare` regenerates `.sqlx/` without Cargo. It starts
+a private, migrated Postgres and runs `sqlx-prepare.sh`. The script builds the
+query crates with `--define=sqlx_prepare=1`, which hands their compiles an env file
+naming the database and an output directory, and macros write each query they
+check. Production code prepares into the workspace `.sqlx`. Tests of the agent,
+control-plane API and data-plane controller prepare into their own crate's.

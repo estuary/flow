@@ -6,6 +6,11 @@ exports_files(["check-generator.sh", "resolve.py", "sqlx_inputs.py", "cargo_targ
 
 exports_files(["run-libtest.sh", "run-integration.sh", "run-db-tests.sh", "catalog-bin/docker", "format-test.sh", "catalog-test.sh", "flow-schema-test.sh", "with-bigtable.sh", "with-postgres.sh"])
 
+config_setting(
+    name = "sqlx_prepare",
+    define_values = {"sqlx_prepare": "1"},
+)
+
 # Release builds pass --stamp, which embeds tools/bazel/workspace-status.sh's version.
 config_setting(
     name = "stamped",
