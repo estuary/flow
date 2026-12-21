@@ -168,6 +168,15 @@ use_repo(crate, "crate_index")
 
 # Linux builds link the dev VM's RocksDB, Snappy and jemalloc. macOS builds
 # compile librocksdb-sys's bundled sources, as Cargo's flowctl release does.
+#
+# Its bundled snappy/ has its own BUILD.bazel, a package boundary that keeps
+# Snappy's sources out of the build script's inputs. Delete it.
+crate.annotation(
+    crate = "librocksdb-sys",
+    patch_args = ["-p1"],
+    patches = ["@@//tools/bazel/patches:librocksdb-sys-snappy-package.patch"],
+    repositories = ["crate_index"],
+)
 crate.annotation_select(
     build_script_data = ["@@//native:rocks_sdk"],
     build_script_env = {
