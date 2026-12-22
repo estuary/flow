@@ -231,6 +231,17 @@ impl ServiceAccountsQuery {
 #[derive(Debug, Default)]
 pub struct ServiceAccountsMutation;
 
+// estuary.dev identifies Estuary staff, so service accounts stay out of it.
+const EMAIL_SUFFIX: &str = "@service_accounts.estuary-data.com";
+// auth.users.email is varchar(255) and the suffix is ASCII.
+const MAX_NAME_CHARS: usize = 255 - EMAIL_SUFFIX.len();
+
+fn validate_name_length(
+    name: &models::Name,
+) -> Result<(), async_graphql::InputValueError<models::Name>> {
+    async_graphql::validators::chars_max_length(name, MAX_NAME_CHARS)
+}
+
 #[async_graphql::Object]
 impl ServiceAccountsMutation {
     /// Create a service account homed at the specified catalog name, seeded
@@ -250,7 +261,7 @@ impl ServiceAccountsMutation {
     async fn create_service_account(
         &self,
         ctx: &Context<'_>,
-        catalog_name: models::Name,
+        #[graphql(validator(custom = "validate_name_length"))] catalog_name: models::Name,
         grants: Vec<UserGrantInput>,
     ) -> async_graphql::Result<ServiceAccount> {
         let env = ctx.data::<crate::Envelope>()?;
@@ -329,8 +340,7 @@ impl ServiceAccountsMutation {
             VALUES ($1, $2, $3)
             "#,
             sa_user_id,
-            // estuary.dev identifies Estuary staff, so service accounts stay out of it.
-            format!("{catalog_name}@service_accounts.estuary-data.com"),
+            format!("{catalog_name}{EMAIL_SUFFIX}"),
             serde_json::json!({
                 "full_name": catalog_name.as_str(),
             }),
@@ -1006,6 +1016,49 @@ async fn load_api_keys_by_user(
 #[cfg(test)]
 mod test {
     use crate::test_server;
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn service_account_name_length(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+        let server =
+            test_server::TestServer::start(pool.clone(), test_server::snapshot(pool, true).await)
+                .await;
+        let token = server.make_access_token(
+            uuid::Uuid::from_bytes([0x11; 16]),
+            Some("alice@example.test"),
+        );
+
+        // A multibyte letter takes one character in auth.users.email.
+        let prefix = "aliceCo/";
+        let name = format!(
+            "{prefix}{}",
+            "é".repeat(super::MAX_NAME_CHARS - prefix.len())
+        );
+        let create = |name: &str| {
+            serde_json::json!({
+                "query": "mutation($n: Name!) { createServiceAccount(catalogName: $n, grants: []) { catalogName } }",
+                "variables": { "n": name },
+            })
+        };
+        let ok: serde_json::Value = server.graphql(&create(&name), Some(&token)).await;
+        assert_eq!(
+            ok["data"]["createServiceAccount"]["catalogName"], name,
+            "{ok}"
+        );
+
+        let too_long: serde_json::Value = server
+            .graphql(&create(&format!("{name}x")), Some(&token))
+            .await;
+        assert!(
+            too_long["errors"][0]["message"]
+                .as_str()
+                .is_some_and(|msg| msg.contains(&super::MAX_NAME_CHARS.to_string())),
+            "{too_long}"
+        );
+    }
 
     #[sqlx::test(
         migrations = "../../supabase/migrations",
