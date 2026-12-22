@@ -95,10 +95,8 @@ const FLAG_VALID_IF_ELSE: u8 = 0x04;
 const FLAG_VALID_ANY_OF: u8 = 0x08;
 // FLAG_VALID_ONE_OF is set if a Keyword::OneOf in-place application validated.
 const FLAG_VALID_ONE_OF: u8 = 0x10;
-// The frame has annotation keywords.
-const FLAG_ANNOTATED: u8 = 0x20;
-// The frame contributed its annotations to its parent at the document root.
-const FLAG_APPLIED: u8 = 0x40;
+// An applicable annotation at the document root requests deletion.
+const FLAG_DELETE: u8 = 0x20;
 
 // Keyword classes of a Frame's schema. Validation visits each document node
 // with every active Frame, and most Frames (in-place applications especially)
@@ -188,36 +186,25 @@ where
         F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
         N: AsNode,
     {
-        self.validate_inner::<_, _, false>(schema, doc, filter, |_| {})
+        let (flags, outcomes) = self.validate_inner(schema, doc, filter);
+        (flags & FLAG_INVALID == 0, outcomes)
     }
 
-    /// Visit applicable root annotations of a valid document. The visitor is
-    /// independent of which outcomes the filter collects at any location.
+    /// Check validity and root deletion without collecting outcomes.
     #[inline]
-    pub fn validate_with_root_annotations<N, F>(
+    pub fn check_delete<N: AsNode>(&mut self, schema: &'s Schema<A>, doc: &N) -> Option<bool> {
+        let (flags, _) = self.validate_inner(schema, doc, |_| None);
+        (flags & FLAG_INVALID == 0).then_some(flags & FLAG_DELETE != 0)
+    }
+
+    #[inline]
+    fn validate_inner<N: AsNode, F>(
         &mut self,
         schema: &'s Schema<A>,
         doc: &N,
         filter: F,
-        visit: impl FnMut(&'s A),
-    ) -> (bool, Vec<ScopedOutcome<'s, A>>)
+    ) -> (u8, Vec<ScopedOutcome<'s, A>>)
     where
-        N: AsNode,
-        F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
-    {
-        self.validate_inner::<_, _, true>(schema, doc, filter, visit)
-    }
-
-    #[inline]
-    fn validate_inner<N, F, const TRACK_ROOT: bool>(
-        &mut self,
-        schema: &'s Schema<A>,
-        doc: &N,
-        filter: F,
-        visit: impl FnMut(&'s A),
-    ) -> (bool, Vec<ScopedOutcome<'s, A>>)
-    where
-        N: AsNode,
         F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
     {
         // Inert frame that receives the root result.
@@ -232,6 +219,7 @@ where
             speculative: None,
         });
         self.active.push(1);
+
         let mut val = Validation {
             active: &mut self.active,
             filter,
@@ -242,10 +230,9 @@ where
 
         val.wind_frame(0, None, schema, false, doc);
         val.walk(0, doc);
-        val.unwind_root::<TRACK_ROOT>(visit);
 
         let root = val.stack.pop().unwrap();
-        (root.flags & FLAG_INVALID == 0, root.outcomes)
+        (root.flags, root.outcomes)
     }
 }
 

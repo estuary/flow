@@ -40,6 +40,14 @@ pub enum Annotation {
 impl schema::Annotation for Annotation {
     type KeywordError = serde_json::Error;
 
+    fn deletes(&self) -> bool {
+        match self {
+            Self::Reduce(reduce::Strategy::LastWriteWins(lww)) => lww.delete,
+            Self::Reduce(reduce::Strategy::Merge(merge)) => merge.delete,
+            _ => false,
+        }
+    }
+
     fn keyword(&self) -> &str {
         match self {
             Annotation::Core(core) => core.keyword(),
