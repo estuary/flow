@@ -39,7 +39,7 @@ impl Client {
                     return;
                 }
                 // Have we read through the `write_head` and our request is non-blocking?
-                if !req.block && req.offset == write_head {
+                if !req.block && req.offset >= write_head {
                     return;
                 }
 
@@ -122,11 +122,11 @@ impl Client {
         // resolved to: our request (resolved from -1 to the write head), or a
         // *fast-forwarded* offset when fragments were skipped because they fall
         // before `begin_mod_time` or sit beyond a hole in the offset space. When
-        // that resolved offset equals the write head, the read is definitively
-        // caught up: there's no content between it and the head.
+        // that resolved offset is at or past the write head, the read is caught
+        // up. It's past the head if the journal's newest fragments were deleted.
         let status = metadata.status();
         let caught_up = status == broker::Status::OffsetNotYetAvailable
-            && metadata.offset == metadata.write_head;
+            && metadata.offset >= metadata.write_head;
 
         if status != broker::Status::Ok && !caught_up {
             return Err(Error::BrokerStatus(status));
@@ -150,7 +150,7 @@ impl Client {
 
         // Yield the metadata so the caller observes the resolved `offset` and
         // `write_head` (and the fragment of a direct read). For a complete
-        // non-blocking read, `req.offset == *write_head` or reaching
+        // non-blocking read, `req.offset >= *write_head` or reaching
         // `end_offset` causes the outer read() loop to exit.
         if complete || direct.is_some() {
             if req.offset != metadata.offset {
