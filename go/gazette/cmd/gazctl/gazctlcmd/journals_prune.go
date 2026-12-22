@@ -3,12 +3,14 @@ package gazctlcmd
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/estuary/flow/go/gazette/broker/client"
 	"github.com/estuary/flow/go/gazette/broker/fragment"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	log "github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 )
 
 type cmdJournalsPrune struct {
@@ -38,6 +40,11 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 
 	var m = journalsPruneMetrics{journalsTotal: len(resp.Journals)}
 	var now = time.Now()
+
+	var mu sync.Mutex // Guards the counts updated by `group`.
+	var group errgroup.Group
+	group.SetLimit(32) // Same as shards prune.
+
 	for _, j := range resp.Journals {
 		if !checkRecoveryLogStoresHealth(ctx, rjc, j.Spec.Name) {
 			m.journalsFailed++
@@ -67,25 +74,31 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 				"mod":     f.ModTime,
 			}).Info("pruning fragment")
 
-			var err error
-			if !cmd.DryRun {
-				err = removeFragment(ctx, f)
-			}
+			group.Go(func() error {
+				var err error
+				if !cmd.DryRun {
+					err = removeFragment(ctx, f)
+				}
 
-			if err == nil {
-				m.fragmentsPruned++
-				m.bytesPruned += int(f.End - f.Begin)
-			} else if fragment.IsAuthError(f, err) {
-				log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("no permission to remove fragment (skipping)")
-				m.permissionDenied++
-			} else {
-				log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("failed to remove fragment (skipping)")
-				m.failedToRemove++
-			}
+				mu.Lock()
+				defer mu.Unlock()
+
+				if err == nil {
+					m.fragmentsPruned++
+					m.bytesPruned += int(f.End - f.Begin)
+				} else if fragment.IsAuthError(f, err) {
+					log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("no permission to remove fragment (skipping)")
+					m.permissionDenied++
+				} else {
+					log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("failed to remove fragment (skipping)")
+					m.failedToRemove++
+				}
+				return nil
+			})
 		}
-		logJournalsPruneMetrics(m, j.Spec.Name, "pruned journal")
 	}
-	logJournalsPruneMetrics(m, "", "finished pruning all journals")
+	_ = group.Wait()
+	logJournalsPruneMetrics(m)
 
 	if m.journalsFailed+m.failedToRemove > 0 {
 		log.Fatal("failed to list or remove some fragments")
@@ -110,8 +123,8 @@ type journalsPruneMetrics struct {
 	bytesTotal, bytesPruned int
 }
 
-func logJournalsPruneMetrics(metrics journalsPruneMetrics, journal pb.Journal, message string) {
-	var f = log.Fields{
+func logJournalsPruneMetrics(metrics journalsPruneMetrics) {
+	log.WithFields(log.Fields{
 		"journalsTotal":  metrics.journalsTotal,
 		"journalsPruned": metrics.journalsPruned,
 		"journalsFailed": metrics.journalsFailed,
@@ -125,13 +138,7 @@ func logJournalsPruneMetrics(metrics journalsPruneMetrics, journal pb.Journal, m
 		"bytesTotal":  metrics.bytesTotal,
 		"bytesPruned": metrics.bytesPruned,
 		"bytesKept":   metrics.bytesTotal - metrics.bytesPruned,
-	}
-
-	if journal != "" {
-		f["journal"] = journal
-	}
-
-	log.WithFields(f).Info(message)
+	}).Info("finished pruning all journals")
 }
 
 // prunableFragments returns stored fragments of the journal that are older than the
