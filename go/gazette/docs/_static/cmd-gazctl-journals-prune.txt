@@ -1,7 +1,8 @@
 Usage:
   gazctl [OPTIONS] journals [journals-OPTIONS] prune [prune-OPTIONS]
 
-Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention.
+Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention. Journals without a
+retention are skipped.
 
 There is a caveat when pruning journals. For a given journal, there could be multiple fragments covering the same offset. These fragments contain
 identical data at a given offset, but the brokers are tracking only the largest fragment, i.e. the fragment that covers the largest span of

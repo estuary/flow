@@ -17,7 +17,7 @@ type cmdJournalsPrune struct {
 
 func init() {
 	CommandRegistry.AddCommand("journals", "prune", "Deletes fragments older than the configured retention", `
-Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention.
+Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention. Journals without a retention are skipped.
 
 There is a caveat when pruning journals. For a given journal, there could be multiple fragments covering the same offset. These fragments contain identical data at a given offset, but the brokers are tracking only the largest fragment, i.e. the fragment that covers the largest span of offsets. As a result, the prune command will delete only this tracked fragment, leaving the smaller fragments untouched. As a workaround, operators can wait for the fragment listing to refresh and prune the journals again.
 
@@ -115,7 +115,7 @@ func fetchAgedFragments(spec pb.JournalSpec, now time.Time, metrics *journalsPru
 			continue
 		}
 		var age = now.Sub(time.Unix(spec.ModTime, 0))
-		if age >= retention {
+		if retention > 0 && age >= retention {
 			aged = append(aged, spec)
 		}
 	}
