@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pr "github.com/estuary/flow/go/protocols/runtime"
@@ -198,23 +199,27 @@ func TestSyncNowBarrier(t *testing.T) {
 	})
 
 	t.Run("concurrent-callers-coalesce-onto-one-close", func(t *testing.T) {
-		var app = newApp(&pr.Synced{AcknowledgedCount: 5, PendingCount: 1})
-		var first, second = call(context.Background(), app), call(context.Background(), app)
+		synctest.Test(t, func(t *testing.T) {
+			var app = newApp(&pr.Synced{AcknowledgedCount: 5, PendingCount: 1})
+			var first, second = call(context.Background(), app), call(context.Background(), app)
 
-		// Both have claimed a sequence, but the session loop is woken once.
-		require.Eventually(t, func() bool { return app.closeSeq.Load() == 2 },
-			time.Second, time.Millisecond)
+			// Wait until both are parked on the echo. Each claims its sequence before
+			// it tries to wake the session loop, so a claimed sequence alone doesn't
+			// mean that the caller is done with closeNowCh.
+			synctest.Wait()
+			require.EqualValues(t, 2, app.closeSeq.Load())
 
-		// One CloseNow bearing the highest sequence satisfies both.
-		echo(app, &pr.Synced{AcknowledgedCount: 5, PendingCount: 1})
-		require.NotNil(t, (<-first.sent).GetAck())
-		require.NotNil(t, (<-second.sent).GetAck())
-		require.Empty(t, app.closeNowCh, "the leader is asked exactly once")
+			// One CloseNow bearing the highest sequence satisfies both.
+			echo(app, &pr.Synced{AcknowledgedCount: 5, PendingCount: 1})
+			require.NotNil(t, (<-first.sent).GetAck())
+			require.NotNil(t, (<-second.sent).GetAck())
+			require.Empty(t, app.closeNowCh, "the leader is asked exactly once")
 
-		app.synced.update(&pr.Synced{AcknowledgedCount: 6, CloseRequestSeq: 2})
-		require.NotNil(t, (<-first.sent).GetDone())
-		require.NotNil(t, (<-second.sent).GetDone())
-		require.NoError(t, <-first.done)
-		require.NoError(t, <-second.done)
+			app.synced.update(&pr.Synced{AcknowledgedCount: 6, CloseRequestSeq: 2})
+			require.NotNil(t, (<-first.sent).GetDone())
+			require.NotNil(t, (<-second.sent).GetDone())
+			require.NoError(t, <-first.done)
+			require.NoError(t, <-second.done)
+		})
 	})
 }
