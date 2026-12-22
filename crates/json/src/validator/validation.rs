@@ -83,9 +83,9 @@ where
         };
         self.visit_node(node, node_type, my_tape_index);
 
-        // Unwind all active frames for `node`.
+        // Leave the root frame on the stack for the caller to finish.
         let active = self.active.pop().unwrap() as usize;
-        while self.stack.len() != active {
+        while self.stack.len() > active.max(1) {
             self.unwind_frame(child_index, my_tape_index);
         }
     }
@@ -297,7 +297,8 @@ where
 
         // At depths beyond this we risk stack overflows in debug builds,
         // observed at ~834 frames, with release supporting ~8k.
-        if frame >= 512 {
+        // Allow 511 simultaneous schema applications, including the root.
+        if frame >= 511 {
             invalidate(
                 &self.filter,
                 &mut self.stack[parent_frame],
@@ -796,13 +797,7 @@ where
     }
 
     #[inline]
-    fn unwind_into(
-        filter: &F,
-        frame: &mut Frame<'s, A>,
-        parent: &mut Frame<'s, A>,
-        child_index: usize,
-        tape_index: i32,
-    ) {
+    pub(super) fn finish_frame(filter: &F, frame: &mut Frame<'s, A>, tape_index: i32) {
         if frame.kinds & KIND_ANY_OR_ONE_OF != 0 {
             for kw in frame.keywords {
                 let invalid = match kw {
@@ -826,13 +821,18 @@ where
         if frame.speculative.is_some() {
             unwind_speculative(frame);
         }
+    }
 
-        let Some(parent_keyword) = frame.parent_keyword else {
-            // We're unwinding our final result into the inert root frame.
-            parent.flags = frame.flags;
-            std::mem::swap(&mut parent.outcomes, &mut frame.outcomes);
-            return;
-        };
+    #[inline]
+    fn unwind_into(
+        filter: &F,
+        frame: &mut Frame<'s, A>,
+        parent: &mut Frame<'s, A>,
+        child_index: usize,
+        tape_index: i32,
+    ) {
+        Self::finish_frame(filter, frame, tape_index);
+        let parent_keyword = frame.parent_keyword.unwrap();
 
         enum Handling {
             InPlace,

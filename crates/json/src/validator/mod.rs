@@ -184,18 +184,7 @@ where
         F: for<'o> Fn(Outcome<'o, A>) -> Option<Outcome<'o, A>>,
         N: AsNode,
     {
-        // Inactive root frame which is unwind into.
-        self.stack.push(Frame {
-            parent_frame: 0,
-            parent_keyword: None,
-            keywords: &[],
-            flags: 0,
-            kinds: 0,
-            outcomes: Vec::new(),
-            counter: 0,
-            speculative: None,
-        });
-        self.active.push(1);
+        self.active.push(0);
 
         let mut val = Validation {
             active: &mut self.active,
@@ -208,6 +197,7 @@ where
         val.wind_frame(0, None, schema, false, doc);
         val.walk(0, doc);
 
+        Validation::finish_frame(&val.filter, &mut val.stack[0], 0);
         let root = val.stack.pop().unwrap();
         (root.flags & FLAG_INVALID == 0, root.outcomes)
     }
