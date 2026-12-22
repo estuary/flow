@@ -1,6 +1,5 @@
 ---
 source: crates/notifications/src/lib.rs
-assertion_line: 975
 expression: email.body
 ---
 <!DOCTYPE html>
@@ -42,15 +41,15 @@ expression: email.body
         <div class="divider"></div>
         <div class="email-content">
             <p class="body-text">
-                Your Estuary capture <span class="identifier">acmeCo/test/capture</span> has been failing since 2025-05-01. We have attempted to restart it 42 time(s) without success.
-            </p>
-            <p class="body-text">
-                If the task is still important to you, please check its configuration and logs for issues preventing it from running successfully. Otherwise, it will be disabled automatically on 2025-06-08.
-            </p>
-            <ul>
-                <li><a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">View the task status and logs</a></li>
-                <li>If you need help, reach out to our team via <a href="https://go.estuary.dev/slack">Slack</a> (#support) or reply to this email</li>
-            </ul>            <div class="signature">
+    Your Estuary capture <span class="identifier">acmeCo/test/capture</span> has been failing since 2025-05-01. We have attempted to restart it 42 time(s) without success.
+</p>
+<p class="body-text">
+    If the task is still important to you, please check its configuration and logs for issues preventing it from running successfully. Otherwise, it will be disabled automatically on 2025-06-08.
+</p>
+<ul>
+    <li><a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">View the task status and logs</a></li>
+    <li>If you need help, reach out to our team via <a href="https://go.estuary.dev/slack">Slack</a> (#support) or reply to this email</li>
+</ul>            <div class="signature">
                 Thanks,<br>
                 Estuary Team
             </div>

@@ -41,14 +41,14 @@ expression: email.body
         <div class="divider"></div>
         <div class="email-content">
             <p class="body-text">
-                Good news! The shard failure for your capture <span class="identifier">acmeCo/test/capture</span> has been resolved.
-            </p>
-            <p class="body-text">
-                You can <a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">view your task</a> to confirm everything is working as expected, or update your alerting settings.
-            </p>
-            <p class="body-text">
-                If you continue to experience issues, please don't hesitate to reach out to our support team.
-            </p>            <div class="signature">
+    Good news! The shard failure for your capture <span class="identifier">acmeCo/test/capture</span> has been resolved.
+</p>
+<p class="body-text">
+    You can <a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">view your task</a> to confirm everything is working as expected, or update your alerting settings.
+</p>
+<p class="body-text">
+    If you continue to experience issues, please don't hesitate to reach out to our support team.
+</p>            <div class="signature">
                 Thanks,<br>
                 Estuary Team
             </div>
