@@ -6,7 +6,7 @@ workflows:
     '.github/workflows/control-ci-cd.yaml':
         - 'actions/checkout@v3.7.0'
         - 'denoland/setup-deno@v2.0.5'
-        - 'supabase/setup-cli@v1.7.3'
+        - 'supabase/setup-cli@v3.2.0'
     '.github/workflows/dekaf-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
@@ -109,6 +109,11 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
+    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1':
+        ref: 'v7.1.0'
+        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
+        owner_id: 44036562
+        repo_id: 189476904
     'actions/upload-artifact@v4.6.2':
         ref: 'v4.6.2'
         commit: 'sha1-ea165f8d65b6e75b540449e92b4886f43607fa02'
@@ -144,16 +149,24 @@ dependencies:
         commit: 'sha1-fc920bf0ec8de6ee65d409111f7ec508035751ba'
         owner_id: 127126567
         repo_id: 586802280
+    'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6':
+        ref: 'v2.2.0'
+        commit: 'sha1-0c5077e51419868618aeaa5fe8019c62421857d6'
+        owner_id: 108928776
+        repo_id: 512644635
     'softprops/action-gh-release@v1':
         ref: 'v1'
         commit: 'sha1-de2c0eb89ae2a093876385947365aca7b0e5f844'
         owner_id: 2242
         repo_id: 204253808
-    'supabase/setup-cli@v1.7.3':
-        ref: 'v1.7.3'
-        commit: 'sha1-1dedf2c611547ede7232d26866dd3c56ab903bbb'
+    'supabase/setup-cli@v3.2.0':
+        ref: 'v3.2.0'
+        commit: 'sha1-689adcfb80d947100a1eab127289b97d1fb07b13'
         owner_id: 54469796
         repo_id: 520893105
+        uses:
+            - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
+            - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
     'swatinem/rust-cache@v2.9.3':
         ref: 'v2.9.3'
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
