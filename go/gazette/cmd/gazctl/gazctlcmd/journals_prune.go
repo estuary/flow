@@ -3,6 +3,7 @@ package gazctlcmd
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -15,11 +16,14 @@ import (
 
 type cmdJournalsPrune struct {
 	pruneConfig
+	FloorLabel string `long:"floor-label" description:"Prune fragments below the offset held by this journal label, rather than by age"`
 }
 
 func init() {
-	CommandRegistry.AddCommand("journals", "prune", "Deletes fragments older than the configured retention", `
+	CommandRegistry.AddCommand("journals", "prune", "Deletes fragments older than the configured retention, or below a labeled offset", `
 Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention. Journals without a retention are skipped.
+
+With --floor-label, age is ignored. That label of each journal holds an offset in hexadecimal, and fragments which end at or before it are deleted. A journal is skipped if it has no such label, or if the fragment at that offset is not in storage yet.
 
 There is a caveat when pruning journals. For a given journal, there could be multiple fragments covering the same offset. These fragments contain identical data at a given offset, but the brokers are tracking only the largest fragment, i.e. the fragment that covers the largest span of offsets. As a result, the prune command will delete only this tracked fragment, leaving the smaller fragments untouched. As a workaround, operators can wait for the fragment listing to refresh and prune the journals again.
 
@@ -62,7 +66,7 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 			continue
 		}
 
-		var prunable = prunableFragments(j.Spec, resp.Fragments, now, &m)
+		var prunable = cmd.prunableFragments(j.Spec, resp.Fragments, now, &m)
 		if len(prunable) > 0 {
 			m.journalsPruned++
 		}
@@ -141,10 +145,11 @@ func logJournalsPruneMetrics(metrics journalsPruneMetrics) {
 	}).Info("finished pruning all journals")
 }
 
-// prunableFragments returns stored fragments of the journal that are older than the
-// configured retention.
-func prunableFragments(spec pb.JournalSpec, fragments []pb.FragmentsResponse__Fragment, now time.Time, metrics *journalsPruneMetrics) []pb.Fragment {
+// prunableFragments returns stored fragments which are below the floor, or are too old if there's no --floor-label.
+func (cmd *cmdJournalsPrune) prunableFragments(spec pb.JournalSpec, fragments []pb.FragmentsResponse__Fragment, now time.Time, metrics *journalsPruneMetrics) []pb.Fragment {
 	var retention = spec.Fragment.Retention
+	var floor, err = strconv.ParseInt(spec.LabelSet.ValueOf(cmd.FloorLabel), 16, 64)
+	var floorCovered bool
 
 	var prunable = make([]pb.Fragment, 0)
 	for _, f := range fragments {
@@ -154,9 +159,21 @@ func prunableFragments(spec pb.JournalSpec, fragments []pb.FragmentsResponse__Fr
 		if spec.ModTime == 0 {
 			continue // Not in storage yet.
 		}
-		if retention > 0 && now.Sub(time.Unix(spec.ModTime, 0)) >= retention {
+		if cmd.FloorLabel == "" {
+			if retention > 0 && now.Sub(time.Unix(spec.ModTime, 0)) >= retention {
+				prunable = append(prunable, spec)
+			}
+		} else if spec.End <= floor {
 			prunable = append(prunable, spec)
+		} else if spec.Begin <= floor {
+			floorCovered = true
 		}
+	}
+
+	if cmd.FloorLabel != "" && (err != nil || !floorCovered) { // Else we might delete everything in storage.
+		log.WithFields(log.Fields{"journal": spec.Name, "floor": floor, "err": err}).
+			Info("skipping journal: no stored fragment covers its floor")
+		return nil
 	}
 
 	log.WithFields(log.Fields{

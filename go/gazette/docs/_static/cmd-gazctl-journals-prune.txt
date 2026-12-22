@@ -4,6 +4,9 @@ Usage:
 Deletes fragments across all configured fragment stores of matching journals that are older than the configured retention. Journals without a
 retention are skipped.
 
+With --floor-label, age is ignored. That label of each journal holds an offset in hexadecimal, and fragments which end at or before it are
+deleted. A journal is skipped if it has no such label, or if the fragment at that offset is not in storage yet.
+
 There is a caveat when pruning journals. For a given journal, there could be multiple fragments covering the same offset. These fragments contain
 identical data at a given offset, but the brokers are tracking only the largest fragment, i.e. the fragment that covers the largest span of
 offsets. As a result, the prune command will delete only this tracked fragment, leaving the smaller fragments untouched. As a workaround,
@@ -40,4 +43,5 @@ Help Options:
 [prune command options]
       -l, --selector=                                     Label Selector query to filter on
           --dry-run                                       Perform a dry-run of the apply
+          --floor-label=                                  Prune fragments below the offset held by this journal label, rather than by age
 
