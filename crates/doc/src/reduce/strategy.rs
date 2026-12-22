@@ -274,7 +274,9 @@ impl Strategy {
         alloc: &'alloc bumpalo::Bump,
         lww: &LastWriteWins,
     ) -> Result<(HeapNode<'alloc>, i32, bool)> {
-        if !lww.associative && !full && matches!(&lhs, Some(lhs) if compare_lazy(lhs, &rhs).is_ne())
+        if !lww.associative
+            && !full
+            && !matches!(&lhs, Some(lhs) if compare_lazy(lhs, &rhs).is_eq())
         {
             // When marked !associative, partial reductions may only reduce equal values.
             return Err(Error::NotAssociative);
@@ -655,6 +657,49 @@ mod test {
                 Partial {
                     rhs: json!("foo"),
                     expect: Ok(json!("foo")),
+                },
+            ],
+        )
+    }
+
+    #[test]
+    fn test_last_write_wins_non_associative_missing() {
+        // SQL captures mark `_meta/source` as non-associative in history mode, to keep
+        // each change. A `source` which the LHS lacks is unequal to any other, because
+        // it may differ from that of a preceding document which isn't known yet.
+        run_reduce_cases(
+            json!({
+                "properties": {
+                    "_meta": {
+                        "properties": {
+                            "source": { "reduce": { "strategy": "lastWriteWins", "associative": false } },
+                        },
+                        "reduce": { "strategy": "merge" },
+                    },
+                },
+                "reduce": { "strategy": "merge" },
+            }),
+            vec![
+                Partial {
+                    rhs: json!({"_meta": {"op": "c"}}),
+                    expect: Ok(json!({"_meta": {"op": "c"}})),
+                },
+                Partial {
+                    rhs: json!({"_meta": {"op": "u", "source": {"lsn": 1}}}),
+                    expect: Err("encountered non-associative reduction in an unexpected context"),
+                },
+                Full {
+                    rhs: json!({"_meta": {"op": "u", "source": {"lsn": 1}}}),
+                    expect: Ok(json!({"_meta": {"op": "u", "source": {"lsn": 1}}})),
+                },
+                // `source` is now present. Equal values reduce, and others don't.
+                Partial {
+                    rhs: json!({"_meta": {"op": "d", "source": {"lsn": 1}}}),
+                    expect: Ok(json!({"_meta": {"op": "d", "source": {"lsn": 1}}})),
+                },
+                Partial {
+                    rhs: json!({"_meta": {"op": "d", "source": {"lsn": 2}}}),
+                    expect: Err("encountered non-associative reduction in an unexpected context"),
                 },
             ],
         )
