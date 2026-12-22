@@ -39,7 +39,10 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 	var m = journalsPruneMetrics{journalsTotal: len(resp.Journals)}
 	var now = time.Now()
 	for _, j := range resp.Journals {
-		for _, f := range fetchAgedFragments(j.Spec, now, &m) {
+		var resp, err = client.ListAllFragments(ctx, rjc, pb.FragmentsRequest{Journal: j.Spec.Name})
+		mbp.Must(err, "failed to fetch fragments")
+
+		for _, f := range prunableFragments(j.Spec, resp.Fragments, now, &m) {
 			log.WithFields(log.Fields{
 				"journal": f.Journal,
 				"name":    f.ContentName(),
@@ -96,35 +99,29 @@ func logJournalsPruneMetrics(metrics journalsPruneMetrics, journal pb.Journal, m
 	log.WithFields(f).Info(message)
 }
 
-// fetchAgedFragments returns fragments of the journal that are older than the
+// prunableFragments returns stored fragments of the journal that are older than the
 // configured retention.
-func fetchAgedFragments(spec pb.JournalSpec, now time.Time, metrics *journalsPruneMetrics) []pb.Fragment {
-	var ctx = context.Background()
-	var jc = JournalsCfg.Broker.MustRoutedJournalClient(ctx)
-	resp, err := client.ListAllFragments(ctx, jc, pb.FragmentsRequest{Journal: spec.Name})
-	mbp.Must(err, "failed to fetch fragments")
-
+func prunableFragments(spec pb.JournalSpec, fragments []pb.FragmentsResponse__Fragment, now time.Time, metrics *journalsPruneMetrics) []pb.Fragment {
 	var retention = spec.Fragment.Retention
 
-	var aged = make([]pb.Fragment, 0)
-	for _, f := range resp.Fragments {
+	var prunable = make([]pb.Fragment, 0)
+	for _, f := range fragments {
 		var spec = f.Spec
 		metrics.fragmentsTotal++
 		metrics.bytesTotal += int(spec.End - spec.Begin)
-		if spec.BackingStore == "" {
-			continue
+		if spec.ModTime == 0 {
+			continue // Not in storage yet.
 		}
-		var age = now.Sub(time.Unix(spec.ModTime, 0))
-		if retention > 0 && age >= retention {
-			aged = append(aged, spec)
+		if retention > 0 && now.Sub(time.Unix(spec.ModTime, 0)) >= retention {
+			prunable = append(prunable, spec)
 		}
 	}
 
 	log.WithFields(log.Fields{
-		"journal": spec.Name,
-		"total":   len(resp.Fragments),
-		"aged":    len(aged),
-	}).Info("fetched aged fragments")
+		"journal":  spec.Name,
+		"total":    len(fragments),
+		"prunable": len(prunable),
+	}).Info("fetched prunable fragments")
 
-	return aged
+	return prunable
 }
