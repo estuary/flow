@@ -1,5 +1,5 @@
 use super::Client;
-use crate::{Error, router};
+use crate::Error;
 use futures::TryStreamExt;
 use proto_gazette::broker;
 
@@ -95,20 +95,16 @@ impl Client {
         write_head: &mut i64,
         metadata_only: bool,
     ) -> crate::Result<()> {
-        let mut client = self
-            .subclient(&mut req.header, router::Mode::Replica)
-            .await?;
-
         // Fetch metadata first before we start the actual read.
         req.metadata_only = true;
 
-        let mut stream = client.read(req.clone()).await?.into_inner();
+        let mut stream = self.start_read(req).await?;
         let metadata = stream.try_next().await?.ok_or(Error::UnexpectedEof)?;
         let _eof = stream.try_next().await?; // Broker sends EOF.
 
-        // The `client` Channel may be a different broker than the content read
-        // `client` below. Drop to avoid pinning it for the life of this RPC.
-        std::mem::drop((stream, client));
+        // `stream` may be of a different broker than the content read below.
+        // Drop to avoid holding it for the life of that RPC.
+        std::mem::drop(stream);
 
         tracing::trace!(req=?ops::DebugJson(&req), meta=?ops::DebugJson(&metadata), "fetched read metadata");
 
@@ -191,13 +187,10 @@ impl Client {
 
         tracing::trace!(req.offset, write_head, "started direct journal read");
 
-        // Restart as a regular (non-metadata) read, re-picking a routed subclient.
+        // Restart as a regular (non-metadata) read, re-picking a routed member.
         req.metadata_only = false;
 
-        let mut client = self
-            .subclient(&mut req.header, router::Mode::Replica)
-            .await?;
-        let mut stream = client.read(req.clone()).await?.into_inner();
+        let mut stream = self.start_read(req).await?;
 
         while let Some(resp) = stream.try_next().await? {
             if resp.header.is_some() {
