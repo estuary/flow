@@ -6,6 +6,8 @@
 
 use futures::{AsyncBufReadExt, StreamExt, TryStreamExt};
 use hyper_util::client::proxy::matcher;
+use serde::de::value::MapDeserializer;
+use std::collections::BTreeMap;
 
 /// Is `endpoint` reached through a proxy of the process environment?
 ///
@@ -66,10 +68,12 @@ where
 }
 
 /// Line is a newline-delimited message of a gateway response body.
+/// It borrows the fields of a result, as their content may be large.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Line {
-    Result(serde_json::Map<String, serde_json::Value>),
+enum Line<'a> {
+    #[serde(borrow)]
+    Result(BTreeMap<&'a str, &'a serde_json::value::RawValue>),
     Error(Status),
 }
 
@@ -95,8 +99,8 @@ fn parse_line<Response: serde::de::DeserializeOwned>(line: &str) -> tonic::Resul
     match serde_json::from_str(line).map_err(malformed)? {
         Line::Result(mut response) => {
             // The gateway encodes empty bytes as null, which pbjson refuses.
-            response.retain(|_, value| !value.is_null());
-            serde_json::from_value(response.into()).map_err(malformed)
+            response.retain(|_, value| value.get() != "null");
+            Response::deserialize(MapDeserializer::new(response.into_iter())).map_err(malformed)
         }
         Line::Error(status) => Err(status.into()),
     }
