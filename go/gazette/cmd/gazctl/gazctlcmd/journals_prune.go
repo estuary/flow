@@ -2,12 +2,12 @@ package gazctlcmd
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/estuary/flow/go/gazette/broker/client"
 	"github.com/estuary/flow/go/gazette/broker/fragment"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
-	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -33,16 +33,33 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 
 	var resp = listJournals(rjc, cmd.Selector)
 	if len(resp.Journals) == 0 {
-		log.WithField("selector", cmd.Selector).Panic("no journals match selector")
+		log.WithField("selector", cmd.Selector).Warn("no journals match selector")
 	}
 
 	var m = journalsPruneMetrics{journalsTotal: len(resp.Journals)}
 	var now = time.Now()
 	for _, j := range resp.Journals {
-		var resp, err = client.ListAllFragments(ctx, rjc, pb.FragmentsRequest{Journal: j.Spec.Name})
-		mbp.Must(err, "failed to fetch fragments")
+		if !checkRecoveryLogStoresHealth(ctx, rjc, j.Spec.Name) {
+			m.journalsFailed++
+			continue
+		}
+		var listCtx, cancel = context.WithTimeout(ctx, time.Minute)
+		var resp, err = client.ListAllFragments(listCtx, rjc, pb.FragmentsRequest{Journal: j.Spec.Name})
+		cancel()
 
-		for _, f := range prunableFragments(j.Spec, resp.Fragments, now, &m) {
+		if errors.Is(err, client.ErrSuspended) {
+			continue
+		} else if err != nil {
+			log.WithFields(log.Fields{"journal": j.Spec.Name, "err": err}).Warn("failed to list fragments (skipping journal)")
+			m.journalsFailed++
+			continue
+		}
+
+		var prunable = prunableFragments(j.Spec, resp.Fragments, now, &m)
+		if len(prunable) > 0 {
+			m.journalsPruned++
+		}
+		for _, f := range prunable {
 			log.WithFields(log.Fields{
 				"journal": f.Journal,
 				"name":    f.ContentName(),
@@ -50,26 +67,41 @@ func (cmd *cmdJournalsPrune) Execute([]string) error {
 				"mod":     f.ModTime,
 			}).Info("pruning fragment")
 
+			var err error
 			if !cmd.DryRun {
-				err := fragment.Remove(context.Background(), f)
-				mbp.Must(err, "error removing fragment", "path", f.ContentPath())
+				err = removeFragment(ctx, f)
 			}
-			m.fragmentsPruned++
-			m.bytesPruned += int(f.End - f.Begin)
+
+			if err == nil {
+				m.fragmentsPruned++
+				m.bytesPruned += int(f.End - f.Begin)
+			} else if fragment.IsAuthError(f, err) {
+				log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("no permission to remove fragment (skipping)")
+				m.permissionDenied++
+			} else {
+				log.WithFields(log.Fields{"fragment": f, "err": err}).Warn("failed to remove fragment (skipping)")
+				m.failedToRemove++
+			}
 		}
-		m.journalsPruned++
 		logJournalsPruneMetrics(m, j.Spec.Name, "pruned journal")
 	}
 	logJournalsPruneMetrics(m, "", "finished pruning all journals")
+
+	if m.journalsFailed+m.failedToRemove > 0 {
+		log.Fatal("failed to list or remove some fragments")
+	}
 	return nil
 }
 
 type journalsPruneMetrics struct {
 	journalsTotal  int
 	journalsPruned int
+	journalsFailed int
 
-	fragmentsTotal  int
-	fragmentsPruned int
+	fragmentsTotal   int
+	fragmentsPruned  int
+	failedToRemove   int
+	permissionDenied int
 
 	// For bytesTotal and bytesPruned, the bytes refer to the size of the
 	// content written into the journals. This is likely different from the
@@ -82,10 +114,13 @@ func logJournalsPruneMetrics(metrics journalsPruneMetrics, journal pb.Journal, m
 	var f = log.Fields{
 		"journalsTotal":  metrics.journalsTotal,
 		"journalsPruned": metrics.journalsPruned,
+		"journalsFailed": metrics.journalsFailed,
 
-		"fragmentsTotal":  metrics.fragmentsTotal,
-		"fragmentsPruned": metrics.fragmentsPruned,
-		"fragmentsKept":   metrics.fragmentsTotal - metrics.fragmentsPruned,
+		"fragmentsTotal":   metrics.fragmentsTotal,
+		"fragmentsPruned":  metrics.fragmentsPruned,
+		"failedToRemove":   metrics.failedToRemove,
+		"permissionDenied": metrics.permissionDenied,
+		"fragmentsKept":    metrics.fragmentsTotal - metrics.fragmentsPruned,
 
 		"bytesTotal":  metrics.bytesTotal,
 		"bytesPruned": metrics.bytesPruned,
