@@ -23,6 +23,11 @@ pub enum CoreAnnotation {
 pub trait Annotation: std::fmt::Debug + Sized + 'static {
     type KeywordError: std::error::Error;
 
+    /// Whether this annotation marks the document for deletion.
+    fn deletes(&self) -> bool {
+        false
+    }
+
     // Returns the keyword of this annotation.
     fn keyword(&self) -> &str;
     /// Returns true if the Annotation knows how to extract itself from the given keyword.

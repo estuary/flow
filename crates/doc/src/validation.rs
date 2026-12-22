@@ -101,8 +101,7 @@ impl Validator {
     /// Uses a no-op filter to avoid collecting outcomes or allocating.
     #[inline]
     pub fn is_valid<N: json::AsNode>(&mut self, doc: &N) -> bool {
-        let (valid, _) = self.inner.validate(self.schema_static, doc, ignore);
-        valid
+        self.check_delete(doc).is_some()
     }
 
     /// Validate the given document, collecting annotations as indicated by the filter.
@@ -131,34 +130,11 @@ impl Validator {
         }
     }
 
-    /// Return None for an invalid document, skipping diagnostics like `is_valid`.
-    /// For a valid document, report whether full reduction would delete the root.
+    /// Return None for an invalid document. A lone document is deleted if
+    /// any applicable root reduction requests deletion.
     #[inline]
     pub fn check_delete<N: json::AsNode>(&mut self, doc: &N) -> Option<bool> {
-        let mut first = None;
-        let mut conflict = false;
-        let (valid, _) = self.inner.validate_with_root_annotations(
-            self.schema_static,
-            doc,
-            ignore,
-            |annotation| {
-                if let Annotation::Reduce(strategy) = annotation {
-                    match first {
-                        None => first = Some(strategy),
-                        Some(prev) => conflict |= prev != strategy,
-                    }
-                }
-            },
-        );
-        // As in reduce_node, repeated applications of the same strategy agree.
-        valid.then_some(
-            !conflict
-                && match first {
-                    Some(crate::reduce::Strategy::LastWriteWins(lww)) => lww.delete,
-                    Some(crate::reduce::Strategy::Merge(merge)) => merge.delete,
-                    _ => false,
-                },
-        )
+        self.inner.check_delete(self.schema_static, doc)
     }
 
     #[cold]
@@ -199,11 +175,6 @@ impl std::fmt::Display for FailedValidation {
 impl std::error::Error for FailedValidation {}
 
 #[inline(always)]
-fn ignore(_: Outcome<'_>) -> Option<Outcome<'_>> {
-    None
-}
-
-#[inline(always)]
 pub fn redact_filter<'s>(outcome: Outcome<'s>) -> Option<Outcome<'s>> {
     match &outcome {
         Outcome::Annotation(crate::Annotation::Redact(_)) => Some(outcome),
@@ -233,6 +204,11 @@ mod tests {
     #[test]
     fn only_applicable_root_reductions_authorize_deletion() {
         let schema = br#"{
+            "not": {"type": "string", "reduce": {"strategy": "merge", "delete": true}},
+            "anyOf": [true, {
+                "required": ["removed"],
+                "reduce": {"strategy": "lastWriteWins", "delete": true}
+            }],
             "properties": {"child": {"reduce": {"strategy": "merge", "delete": true}}},
             "if": {"required": ["retired"]},
             "then": {"reduce": {"strategy": "merge", "delete": true}},
@@ -246,10 +222,13 @@ mod tests {
             (serde_json::json!({"_meta": {"op": "d"}}), false),
             (serde_json::json!({"child": {}}), false),
             (serde_json::json!({"retired": true}), true),
-            (serde_json::json!({"retired": true, "keep": true}), false),
+            (serde_json::json!({"removed": true}), true),
+            // A lone document is deleted if any applicable strategy deletes.
+            (serde_json::json!({"retired": true, "keep": true}), true),
         ] {
             assert_eq!(validator.check_delete(&doc), Some(deleted), "{doc}");
         }
+        assert_eq!(validator.check_delete(&serde_json::json!("invalid")), None);
     }
 
     #[test]
