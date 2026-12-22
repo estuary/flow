@@ -46,7 +46,7 @@ jobs:
       - run: mise run local:supabase --no-block
 
       - name: Cache Rust workspace
-        uses: Swatinem/rust-cache@v2.8.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: ". -> ../../../cargo-target/flow"
           # Restore on every run, save only from master. The key ends in a hash
@@ -68,7 +68,7 @@ jobs:
             ~/rocksdb-${{ env.ROCKSDB_VERSION }}/include/
             ~/rocksdb-${{ env.ROCKSDB_VERSION }}/lib/
 
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: ${{ env.SCCACHE_VERSION }}
       - run: echo 'SCCACHE_GHA_ENABLED=true' >> $GITHUB_ENV
@@ -103,7 +103,7 @@ jobs:
       - run: rustup upgrade
 
       - name: Cache Rust workspace
-        uses: Swatinem/rust-cache@v2.8.1
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: ". -> ../../../cargo-target/flow"
           # See the note on the job above.
@@ -124,7 +124,7 @@ jobs:
           path: ~/go/pkg/mod
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
 
-      - uses: mozilla-actions/sccache-action@v0.0.9
+      - uses: mozilla-actions/sccache-action@v0.0.11
         with:
           version: ${{ env.SCCACHE_VERSION }}
       - run: echo 'SCCACHE_GHA_ENABLED=true' >> $GITHUB_ENV
