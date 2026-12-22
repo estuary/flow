@@ -562,8 +562,9 @@ caller's spec updates must preserve that label, or replay falls back to offset
 zero. The spec must not set fragment retention, since Gazette deletes fragments
 by age and can't see the floor.
 
-An external pruner may delete fragments wholly below the floor, leaving an age
-margin for standbys to finish their backfill. The daemon deletes no fragments.
+An external pruner may delete fragments wholly below the floor at any time. An
+attachment still replaying from an older floor may then fail, and must reopen.
+The daemon deletes no fragments.
 
 A label that isn't a hex offset fails `Open`, but a wrong offset goes
 undetected. One at the head yields an empty device over committed data. One past
