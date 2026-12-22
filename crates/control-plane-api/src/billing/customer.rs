@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../../supabase/migrations")]
-    async fn billing_email_falls_back_to_the_earliest_admin(pool: sqlx::PgPool) {
+    async fn billing_email_falls_back_to_the_earliest_active_admin(pool: sqlx::PgPool) {
         insert_tenant(&pool, None).await;
         let billing_email = || billing_types::billing_email(&pool, TENANT);
         assert_eq!(billing_email().await.unwrap(), None);
@@ -207,9 +207,15 @@ mod tests {
                 ('22222222-2222-2222-2222-222222222222', 'reader@example.test', '2026-01-02'),
                 ('33333333-3333-3333-3333-333333333333', 'first@example.test', '2026-01-03'),
                 ('44444444-4444-4444-4444-444444444444', 'second@example.test', '2026-01-04');
+            insert into auth.users (id, email, created_at, banned_until, deleted_at) values
+                ('55555555-5555-5555-5555-555555555555', 'banned@example.test', '2025-12-01', now() + interval '1 day', null),
+                ('66666666-6666-6666-6666-666666666666', 'deleted@example.test', '2025-12-02', null, now());
+            update auth.users set banned_until = now() - interval '1 day' where email = 'first@example.test';
             insert into internal.service_accounts (user_id, catalog_name, created_by) values
                 ('11111111-1111-1111-1111-111111111111', 'acmeCo/bot', '33333333-3333-3333-3333-333333333333');
             insert into user_grants (user_id, object_role, capability) values
+                ('55555555-5555-5555-5555-555555555555', 'acmeCo/', 'admin'),
+                ('66666666-6666-6666-6666-666666666666', 'acmeCo/', 'admin'),
                 ('11111111-1111-1111-1111-111111111111', 'acmeCo/', 'admin'),
                 ('22222222-2222-2222-2222-222222222222', 'acmeCo/', 'read'),
                 ('44444444-4444-4444-4444-444444444444', 'acmeCo/', 'admin'),

@@ -46,7 +46,7 @@ pub async fn create_and_record_customer(
 }
 
 /// Where to send `tenant`'s invoices: its first billing email, or its earliest
-/// admin's email if it has none.
+/// active admin's email if it has none.
 pub async fn billing_email(pool: &sqlx::PgPool, tenant: &str) -> anyhow::Result<Option<String>> {
     Ok(sqlx::query_scalar!(
         r#"
@@ -59,6 +59,8 @@ pub async fn billing_email(pool: &sqlx::PgPool, tenant: &str) -> anyhow::Result<
                 where user_grants.object_role = $1
                     and user_grants.capability = 'admin'
                     and users.email is not null
+                    and users.deleted_at is null
+                    and (users.banned_until is null or users.banned_until <= now())
                     -- A service account's address is synthetic.
                     and not exists (
                         select from internal.service_accounts
