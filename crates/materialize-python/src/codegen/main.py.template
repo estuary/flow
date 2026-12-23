@@ -43,15 +43,18 @@ def discriminated(models: list[type[pydantic.BaseModel]], fallback: type[pydanti
         return fallback
     if len(models) == 1:
         return models[0]
-    return typing.Annotated[
-        typing.Union[tuple(typing.Annotated[model, pydantic.Tag(str(index))] for index, model in enumerate(models))],
+    # A type checker rejects runtime values within a type expression, but
+    # doesn't check the subscripts of an Any.
+    union: typing.Any = typing.Union
+    annotated: typing.Any = typing.Annotated
+    return annotated[
+        union[tuple(annotated[model, pydantic.Tag(str(index))] for index, model in enumerate(models))],
         pydantic.Discriminator(binding_of),
     ]
 
 
-# Unions are built at runtime and hidden from pyright, which fails to analyze
-# a written-out union of a few hundred members. Each binding's methods are
-# instead typed by its own messages in IMaterialization.
+# Unions are built at runtime and hidden from the type checker. Each binding's
+# methods are instead typed by its own messages in IMaterialization.
 if typing.TYPE_CHECKING:
     Load = typing.Any
     Store = typing.Any
@@ -215,7 +218,7 @@ async def serve(
     """Serve the requests of a session, which follow its Open."""
 
     # Each binding's methods, indexed by its `binding` as are LOADS and STORES.
-    # Pyright can't relate an index to a method's message, so they're typed loosely.
+    # A type checker can't relate an index to a method's message, so they're typed loosely.
     load_methods: list[collections.abc.Callable[[typing.Any], collections.abc.AsyncIterator[Response.Loaded[typing.Any]]]] = [
 LOAD_METHODS
     ]
@@ -279,10 +282,11 @@ def first_error(error: BaseException) -> BaseException:
     """The first error of a (nested) group, which is the cause of the others'
     cancellation."""
     exceptions: tuple[BaseException, ...] = getattr(error, "exceptions", ())
-    if isinstance(error, BaseExceptionGroup) and exceptions:
+    # `isinstance` would narrow `error` to a group of unknown exceptions, which
+    # pyright rejects. Testing its type leaves `error` as it's declared.
+    if issubclass(type(error), BaseExceptionGroup) and exceptions:
         return first_error(exceptions[0])
-    # Pyright narrows `error` to a group of unknown exceptions.
-    return typing.cast(BaseException, error)
+    return error
 
 
 if __name__ == "__main__":

@@ -1521,6 +1521,8 @@ fn test_custom_files_errors() {
     // `dependencies`, and its `config` isn't an object.
     // `testing/int-halve` lists neither its manifest nor its entry, which is
     // how a project bootstraps, and its `config` has reserved properties.
+    // None of their directories, the final components of their names, is a
+    // Python identifier.
     let errors = common::run_errors(
         &MODEL_YAML,
         r#"
@@ -1682,12 +1684,12 @@ fn test_python_capture_builds() {
         r#"
 test://example/int-string-captures:
   captures:
-    testing/source-acme:
+    testing/source_acme:
       endpoint:
         python:
           files:
             pyproject.toml: "[project]\n"
-            source-acme/__init__.py: "class Connector: pass\n"
+            source_acme/__init__.py: "class Connector: pass\n"
           config:
             greeting: Hello
           spec:
@@ -1704,7 +1706,7 @@ test://example/int-string-captures:
 
 driver:
   captures:
-    testing/source-acme:
+    testing/source_acme:
       connectorType: IMAGE
       config:
         image: ghcr.io/estuary/capture-python:stable
@@ -1713,10 +1715,10 @@ driver:
           _python:
             files:
               pyproject.toml: "[project]\n"
-              source-acme/__init__.py: "class Connector: pass\n"
+              source_acme/__init__.py: "class Connector: pass\n"
             spec:
               configSchema:
-                $id: test://example/int-string-captures?ptr=/captures/testing~1source-acme/endpoint/python/spec/configSchema
+                $id: test://example/int-string-captures?ptr=/captures/testing~1source_acme/endpoint/python/spec/configSchema
                 type: object
                 properties:
                   greeting: { type: string, default: Howdy }
@@ -1729,7 +1731,7 @@ driver:
         - { number: 9999, public: true }
       generatedFiles:
         test://example/flow_generated/python/testing/source_acme/__init__.py: "generated"
-        test://example/source-acme/__init__.py: "overwritten"
+        test://example/source_acme/__init__.py: "overwritten"
         test://example/.git/hooks/pre-commit: "planted"
 "#,
     );
@@ -1738,7 +1740,7 @@ driver:
     let built = outcome
         .built_captures
         .iter()
-        .find(|row| row.capture.as_str() == "testing/source-acme")
+        .find(|row| row.capture.as_str() == "testing/source_acme")
         .unwrap();
     let spec = built.spec.as_ref().unwrap();
     let config: serde_json::Value = serde_json::from_slice(&spec.config_json).unwrap();
@@ -1760,7 +1762,7 @@ fn test_python_capture_errors() {
         r#"
 test://example/int-string-captures:
   captures:
-    testing/source-acme:
+    testing/source_acme:
       endpoint:
         python:
           files:
@@ -1780,7 +1782,8 @@ test://example/int-string-captures:
             # Port 0 and the port of flow-connector-init are invalid.
             networkPorts: { "0": {}, "49092": {}, "8080": {} }
       bindings: []
-    # Python captures run only on the V2 runtime.
+    # Python captures run only on the V2 runtime. A Python task's directory,
+    # the final component of its name, must be a Python identifier.
     testing/source-other:
       endpoint:
         python:
@@ -1806,12 +1809,12 @@ fn test_python_materialization_builds() {
         r#"
 test://example/db-views:
   materializations:
-    testing/materialize-acme:
+    testing/materialize_acme:
       endpoint:
         python:
           files:
             pyproject.toml: "[project]\n"
-            materialize-acme/__init__.py: "class Materialization: pass\n"
+            materialize_acme/__init__.py: "class Materialization: pass\n"
           config:
             greeting: Hello
           spec:
@@ -1829,7 +1832,7 @@ test://example/db-views:
 
 driver:
   materializations:
-    testing/materialize-acme:
+    testing/materialize_acme:
       connectorType: IMAGE
       config:
         image: ghcr.io/estuary/materialize-python:stable
@@ -1838,10 +1841,10 @@ driver:
           _python:
             files:
               pyproject.toml: "[project]\n"
-              materialize-acme/__init__.py: "class Materialization: pass\n"
+              materialize_acme/__init__.py: "class Materialization: pass\n"
             spec:
               resourceConfigSchema:
-                $id: test://example/db-views?ptr=/materializations/testing~1materialize-acme/endpoint/python/spec/resourceConfigSchema
+                $id: test://example/db-views?ptr=/materializations/testing~1materialize_acme/endpoint/python/spec/resourceConfigSchema
                 type: object
                 properties:
                   table: { type: string, x-collection-name: true }
@@ -1856,7 +1859,7 @@ driver:
         - { number: 9999, public: true }
       generatedFiles:
         test://example/flow_generated/python/testing/materialize_acme/__init__.py: "generated"
-        test://example/materialize-acme/__init__.py: "overwritten"
+        test://example/materialize_acme/__init__.py: "overwritten"
         test://example/.git/hooks/pre-commit: "planted"
 "#,
     );
@@ -1865,7 +1868,7 @@ driver:
     let built = outcome
         .built_materializations
         .iter()
-        .find(|row| row.materialization.as_str() == "testing/materialize-acme")
+        .find(|row| row.materialization.as_str() == "testing/materialize_acme")
         .unwrap();
     let spec = built.spec.as_ref().unwrap();
     let config: serde_json::Value = serde_json::from_slice(&spec.config_json).unwrap();
@@ -1887,7 +1890,7 @@ fn test_python_materialization_errors() {
         r#"
 test://example/db-views:
   materializations:
-    testing/materialize-acme:
+    testing/materialize_acme:
       endpoint:
         python:
           files:

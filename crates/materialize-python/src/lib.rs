@@ -484,7 +484,7 @@ mod test {
     fn fixture_validate(files: serde_json::Value, spec: serde_json::Value) -> request::Validate {
         let projection = |ptr: &str, field: &str, types: serde_json::Value, exists: &str| serde_json::json!({"ptr": ptr, "field": field, "inference": {"types": types, "exists": exists}});
         serde_json::from_value(serde_json::json!({
-            "name": "acmeCo/materialize-acme",
+            "name": "acmeCo/materialize_acme",
             "connectorType": "IMAGE",
             "config": {"apiKey": "k", "_python": {"files": files, "spec": spec}},
             "bindings": [
@@ -681,8 +681,8 @@ mod test {
         let validate = fixture_validate(
             serde_json::json!({
                 "pyproject.toml": null,
-                "materialize-acme/__init__.py": null,
-                "materialize-acme/models.py": null,
+                "materialize_acme/__init__.py": null,
+                "materialize_acme/models.py": null,
                 // A lock has no starter.
                 "uv.lock": null,
             }),
@@ -696,7 +696,7 @@ mod test {
         );
         insta::assert_snapshot!(
             "starter_py",
-            validated.generated_files["file:///project/acmeCo/materialize-acme/__init__.py"]
+            validated.generated_files["file:///project/acmeCo/materialize_acme/__init__.py"]
         );
     }
 

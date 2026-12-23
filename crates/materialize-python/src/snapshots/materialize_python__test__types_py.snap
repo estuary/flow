@@ -2,7 +2,7 @@
 source: crates/materialize-python/src/lib.rs
 expression: "codegen::types_py(&validate.name, &project.spec, &bindings).unwrap()"
 ---
-"""Generated types of materialization acmeCo/materialize-acme, from its declared `spec` and bindings."""
+"""Generated types of materialization acmeCo/materialize_acme, from its declared `spec` and bindings."""
 from abc import ABC, abstractmethod
 import collections.abc
 import typing

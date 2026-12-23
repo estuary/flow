@@ -7,8 +7,8 @@ use models::{CaptureEndpoint, CatalogType, MaterializationEndpoint, status::Shar
 use proto_flow::capture::response::{Discovered, discovered::Binding};
 use serde_json::json;
 
-const CAPTURE: &str = "pythons/source-acme";
-const MATERIALIZATION: &str = "pythons/materialize-acme";
+const CAPTURE: &str = "pythons/source_acme";
+const MATERIALIZATION: &str = "pythons/materialize_acme";
 
 /// Files of a python task: its manifest and entry point.
 fn python_files(name: &str) -> serde_json::Value {
@@ -23,7 +23,7 @@ fn python_files(name: &str) -> serde_json::Value {
 
 fn python_capture(config: serde_json::Value) -> serde_json::Value {
     json!({
-        "endpoint": {"python": {"files": python_files("source-acme"), "config": config}},
+        "endpoint": {"python": {"files": python_files("source_acme"), "config": config}},
         "bindings": [],
         // A `secrets` stanza requires the V2 runtime.
         "shards": {"flags": {"enable-runtime-v2": "true"}},
@@ -32,7 +32,7 @@ fn python_capture(config: serde_json::Value) -> serde_json::Value {
 
 fn python_materialization(config: serde_json::Value) -> serde_json::Value {
     json!({
-        "endpoint": {"python": {"files": python_files("materialize-acme"), "config": config}},
+        "endpoint": {"python": {"files": python_files("materialize_acme"), "config": config}},
         "bindings": [],
         // A python materialization requires the V2 runtime.
         "shards": {"flags": {"enable-runtime-v2": "true"}},
@@ -160,7 +160,7 @@ async fn test_python_tasks_activation_and_auto_discover() {
     let config = connector.config.to_value();
     assert_eq!(json!("north"), config["region"]);
     assert_eq!(
-        python_files("source-acme"),
+        python_files("source_acme"),
         config[python_connector::SENTINEL]["files"]
     );
 
