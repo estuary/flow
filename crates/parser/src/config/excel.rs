@@ -27,19 +27,19 @@ pub struct ExcelConfig {
     /// Whether the first row holds column names. If false, every row is data and properties
     /// are named by column letter (`A`, `B`, ...). Defaults to true.
     #[serde(
-        default = "default_headers",
-        skip_serializing_if = "is_default_headers"
+        default = "default_header_row",
+        skip_serializing_if = "is_default_header_row"
     )]
     #[schemars(title = "Header Row", extend("default" = true))]
-    pub headers: bool,
+    pub header_row: bool,
 }
 
-fn default_headers() -> bool {
+fn default_header_row() -> bool {
     true
 }
 
-fn is_default_headers(headers: &bool) -> bool {
-    *headers
+fn is_default_header_row(header_row: &bool) -> bool {
+    *header_row
 }
 
 impl Default for ExcelConfig {
@@ -47,7 +47,7 @@ impl Default for ExcelConfig {
         ExcelConfig {
             sheets: Vec::new(),
             start_cell: None,
-            headers: default_headers(),
+            header_row: default_header_row(),
         }
     }
 }
@@ -65,15 +65,15 @@ impl<'de> Deserialize<'de> for ExcelConfig {
             sheets: Vec<String>,
             #[serde(default)]
             start_cell: Option<String>,
-            #[serde(default = "default_headers")]
-            headers: bool,
+            #[serde(default = "default_header_row")]
+            header_row: bool,
         }
 
         Ok(Option::<Fields>::deserialize(deserializer)?
             .map(|fields| ExcelConfig {
                 sheets: fields.sheets,
                 start_cell: fields.start_cell,
-                headers: fields.headers,
+                header_row: fields.header_row,
             })
             .unwrap_or_default())
     }

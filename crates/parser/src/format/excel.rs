@@ -12,11 +12,17 @@
 //!
 //! - A number with a whole value becomes an integer, and any other number stays a number.
 //! - Text and booleans map to JSON strings and booleans.
-//! - A number with a date format becomes `"YYYY-MM-DD"` if it has no time part, or
-//!   `"YYYY-MM-DDTHH:MM:SS"` if it has one. A value below 1 has only a time part and becomes
-//!   `"HH:MM:SS"`. Excel stores no timezone, so the datetime sanitizer applies the configured
-//!   default offset to date-times, as it does for CSV. A number with a duration format, such as
-//!   `[h]:mm`, or a date format but a value outside Excel's date range, stays a number.
+//! - A number with a date format becomes `"YYYY-MM-DD"`, `"HH:MM:SS"` or
+//!   `"YYYY-MM-DDTHH:MM:SS"`, depending on whether the format shows a date, a time or both.
+//!   Every value of a consistently formatted column then has the same shape, including a
+//!   date-time at midnight. As in Excel, a part that the format doesn't show is left out.
+//!   calamine exposes number formats only for .xlsx and .xlsm. In .xls and .xlsb workbooks the
+//!   value decides instead: a whole number is a date, a value below 1 is a time, and any other
+//!   value is a date-time.
+//! - Excel stores no timezone, so the datetime sanitizer applies the configured default offset
+//!   to date-times, as it does for CSV.
+//! - A number with a duration format, such as `[h]:mm`, or a date format but a value outside
+//!   Excel's date range, stays a number.
 //! - An error such as `#N/A` becomes `null`, and the number of error cells is logged per sheet.
 //! - A formula cell holds the value Excel last saved. Formulas are never evaluated.
 //! - An empty cell is omitted, and a row with no non-empty cells is skipped.
@@ -174,7 +180,7 @@ impl Parser for ExcelParser {
         let (prefix, content) = content.peek(CFB_MAGIC.len())?;
         let workbook = open_workbook(content.into_file()?, &prefix)?;
         let sheets = select_sheets(&workbook.worksheet_names(), &self.config.sheets)?;
-        let headers = self.config.headers;
+        let header_row = self.config.header_row;
 
         let (tx, rx) = mpsc::sync_channel(ROW_CHANNEL_CAPACITY);
         let span = tracing::Span::current();
@@ -182,7 +188,7 @@ impl Parser for ExcelParser {
             .name("excel-reader".to_string())
             .spawn(move || {
                 let _guard = span.enter();
-                if let Err(err) = read_sheets(workbook, sheets, start, headers, &tx) {
+                if let Err(err) = read_sheets(workbook, sheets, start, header_row, &tx) {
                     // The consumer may have stopped reading, in which case there's no one
                     // left to report to.
                     let _ = tx.send(Err(err));
@@ -499,7 +505,7 @@ fn read_sheets(
     mut workbook: Workbook,
     sheets: Vec<String>,
     start: (u32, u32),
-    headers: bool,
+    header_row: bool,
     tx: &mpsc::SyncSender<Result<Value, ExcelError>>,
 ) -> Result<(), ExcelError> {
     for sheet in sheets {
@@ -507,20 +513,26 @@ fn read_sheets(
             sheet: sheet.clone(),
             message,
         };
-        let mut rows = RowBuilder::new(sheet.clone(), start, headers);
+        let mut rows = RowBuilder::new(sheet.clone(), start, header_row);
 
         let sent = match &mut workbook {
             Workbook::Xlsx(wb) => {
                 let mut reader = wb
                     .worksheet_cells_reader(&sheet)
                     .map_err(|err| read_err(err.to_string()))?;
+                let date_parts: Vec<Option<DateParts>> = reader
+                    .styles()
+                    .iter()
+                    .map(|style| date_parts(&style.number_format.as_ref()?.format_code))
+                    .collect();
                 send_rows(&mut rows, tx, || {
                     Ok(reader
-                        .next_cell()
+                        .next_cell_with_style_id()
                         .map_err(|err| read_err(err.to_string()))?
-                        .map(|cell| {
+                        .map(|(cell, style_id)| {
                             let data = calamine::Data::from(cell.get_value().clone());
-                            (cell.get_position(), cell_from_data(data))
+                            let parts = date_parts.get(style_id).copied().flatten();
+                            (cell.get_position(), cell_from_data(data, parts))
                         }))
                 })?
             }
@@ -534,7 +546,7 @@ fn read_sheets(
                         .map_err(|err| read_err(err.to_string()))?
                         .map(|cell| {
                             let data = calamine::Data::from(cell.get_value().clone());
-                            (cell.get_position(), cell_from_data(data))
+                            (cell.get_position(), cell_from_data(data, None))
                         }))
                 })?
             }
@@ -548,7 +560,7 @@ fn read_sheets(
                     Ok(cells.next().map(|(row, col, data)| {
                         (
                             (first_row + row as u32, first_col + col as u32),
-                            cell_from_data(data.clone()),
+                            cell_from_data(data.clone(), None),
                         )
                     }))
                 })?
@@ -614,7 +626,8 @@ impl Cell {
 
 /// Maps a cell to JSON. Cells from the streaming .xlsx and .xlsb readers arrive as `DataRef`
 /// and are converted with `calamine::Data::from`, so every format goes through this one mapping.
-fn cell_from_data(data: calamine::Data) -> Cell {
+/// `parts` is what the cell's number format shows, if known.
+fn cell_from_data(data: calamine::Data, parts: Option<DateParts>) -> Cell {
     match data {
         calamine::Data::Int(i) => Cell::Value(Value::from(i)),
         calamine::Data::Float(f) => Cell::Value(float_to_json(f)),
@@ -622,7 +635,7 @@ fn cell_from_data(data: calamine::Data) -> Cell {
         | calamine::Data::DateTimeIso(s)
         | calamine::Data::DurationIso(s) => Cell::Value(Value::String(s)),
         calamine::Data::Bool(b) => Cell::Value(Value::Bool(b)),
-        calamine::Data::DateTime(dt) => Cell::Value(datetime_to_json(&dt)),
+        calamine::Data::DateTime(dt) => Cell::Value(datetime_to_json(&dt, parts)),
         calamine::Data::Error(err) => Cell::Error(err),
         calamine::Data::Empty => Cell::Empty,
     }
@@ -640,7 +653,67 @@ fn float_to_json(f: f64) -> Value {
     }
 }
 
-fn datetime_to_json(dt: &calamine::ExcelDateTime) -> Value {
+/// Which parts of a date-time a number format shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DateParts {
+    Date,
+    Time,
+    DateTime,
+}
+
+/// Returns the parts shown by a number format code such as `m/d/yy h:mm`, or None if it shows
+/// neither a date nor a time. calamine has already decided whether a cell is a date, so this
+/// only needs to tell the kinds of date format apart.
+fn date_parts(format_code: &str) -> Option<DateParts> {
+    // calamine reports `General` for built-in formats whose code it doesn't know, which include
+    // the East Asian date formats.
+    if format_code.eq_ignore_ascii_case("general") {
+        return None;
+    }
+
+    let mut date = false;
+    let mut time = false;
+    // Lengths of the current and longest runs of `m`.
+    let mut m_run = 0;
+    let mut longest_m_run = 0;
+
+    let mut chars = format_code.chars();
+    while let Some(c) = chars.next() {
+        let c = c.to_ascii_lowercase();
+        m_run = if c == 'm' { m_run + 1 } else { 0 };
+        longest_m_run = longest_m_run.max(m_run);
+
+        match c {
+            // Quoted text, and locales, colors or conditions in brackets.
+            '"' => _ = chars.find(|c| *c == '"'),
+            '[' => _ = chars.find(|c| *c == ']'),
+            // The next character is a literal, a width to skip, or a fill.
+            '\\' | '_' | '*' => _ = chars.next(),
+            // Later sections are for negative numbers, zero and text.
+            ';' => break,
+            // `e`, `g` and `b` are the era year, era name and Buddhist year.
+            'y' | 'd' | 'e' | 'g' | 'b' => date = true,
+            'h' | 's' => time = true,
+            _ => (),
+        }
+    }
+
+    // `m` and `mm` are minutes in a format with hours or seconds, and otherwise a month. Longer
+    // runs are always a month name. The `m` of `AM/PM` is always accompanied by an hour.
+    if longest_m_run > 2 || (longest_m_run > 0 && !time) {
+        date = true;
+    }
+
+    match (date, time) {
+        (true, true) => Some(DateParts::DateTime),
+        (true, false) => Some(DateParts::Date),
+        (false, true) => Some(DateParts::Time),
+        (false, false) => None,
+    }
+}
+
+/// Maps a date to a string holding `parts`. If they're unknown, they're guessed from the value.
+fn datetime_to_json(dt: &calamine::ExcelDateTime, parts: Option<DateParts>) -> Value {
     let serial = dt.as_f64();
     if dt.is_duration() || !(0.0..MAX_DATE_SERIAL).contains(&serial) {
         return float_to_json(serial);
@@ -649,12 +722,17 @@ fn datetime_to_json(dt: &calamine::ExcelDateTime) -> Value {
         return float_to_json(serial);
     };
 
-    let format = if serial < 1.0 {
-        "%H:%M:%S%.f"
+    let parts = parts.unwrap_or(if serial < 1.0 {
+        DateParts::Time
     } else if serial.fract() == 0.0 {
-        "%Y-%m-%d"
+        DateParts::Date
     } else {
-        "%Y-%m-%dT%H:%M:%S%.f"
+        DateParts::DateTime
+    });
+    let format = match parts {
+        DateParts::Date => "%Y-%m-%d",
+        DateParts::Time => "%H:%M:%S%.f",
+        DateParts::DateTime => "%Y-%m-%dT%H:%M:%S%.f",
     };
     Value::String(datetime.format(format).to_string())
 }
@@ -715,11 +793,11 @@ struct RowBuilder {
 }
 
 impl RowBuilder {
-    fn new(sheet: String, start: (u32, u32), headers: bool) -> Self {
+    fn new(sheet: String, start: (u32, u32), header_row: bool) -> Self {
         RowBuilder {
             sheet,
             start,
-            awaiting_headers: headers,
+            awaiting_headers: header_row,
             columns: ColumnNames::new(start.1),
             row: None,
             cells: Vec::new(),
@@ -934,11 +1012,14 @@ mod test {
     #[test]
     fn datetimes_are_mapped() {
         let date = |serial, is_1904| {
-            datetime_to_json(&calamine::ExcelDateTime::new(
-                serial,
-                calamine::ExcelDateTimeType::DateTime,
-                is_1904,
-            ))
+            datetime_to_json(
+                &calamine::ExcelDateTime::new(
+                    serial,
+                    calamine::ExcelDateTimeType::DateTime,
+                    is_1904,
+                ),
+                None,
+            )
         };
         assert_eq!(json!("2024-06-21"), date(45464.0, false));
         assert_eq!(json!("2024-06-21T14:30:00"), date(45464.6041666667, false));
@@ -954,7 +1035,44 @@ mod test {
 
         let duration =
             calamine::ExcelDateTime::new(1.5, calamine::ExcelDateTimeType::TimeDelta, false);
-        assert_eq!(json!(1.5), datetime_to_json(&duration));
+        assert_eq!(json!(1.5), datetime_to_json(&duration, None));
+        assert_eq!(
+            json!(1.5),
+            datetime_to_json(&duration, Some(DateParts::Time))
+        );
+    }
+
+    #[test]
+    fn date_parts_are_found_in_number_formats() {
+        use DateParts::{Date, DateTime, Time};
+
+        for (format_code, expect) in [
+            ("mm-dd-yy", Some(Date)),
+            ("mmm-yy", Some(Date)),
+            ("mmmm", Some(Date)),
+            ("mm", Some(Date)),
+            (r"yyyy\-mm\-dd;@", Some(Date)),
+            (r"[$-409]mmmm\ d\,\ yyyy", Some(Date)),
+            ("h:mm", Some(Time)),
+            ("mm:ss", Some(Time)),
+            ("mmss.0", Some(Time)),
+            ("h:mm AM/PM", Some(Time)),
+            (r"[$-F400]h:mm:ss\ AM/PM", Some(Time)),
+            ("m/d/yy h:mm", Some(DateTime)),
+            ("YYYY-MM-DD HH:MM:SS", Some(DateTime)),
+            (r"[$-409]m/d/yy\ h:mm\ AM/PM;@", Some(DateTime)),
+            ("mmm h:mm", Some(DateTime)),
+            // Letters which are quoted, escaped, bracketed or in a later section don't count.
+            (r#"d" hs""#, Some(Date)),
+            (r"d\h_s*h", Some(Date)),
+            ("[$-hs]d", Some(Date)),
+            ("d;h", Some(Date)),
+            // The code reported for built-in formats that calamine doesn't know.
+            ("General", None),
+            ("0.00", None),
+        ] {
+            assert_eq!(expect, date_parts(format_code), "{format_code}");
+        }
     }
 
     #[test]

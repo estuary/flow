@@ -83,11 +83,55 @@ fn start_cell_skips_title_rows_and_dates_use_1904_system() {
 }
 
 #[test]
+fn dates_follow_the_number_format_of_their_cell() {
+    let path = "tests/examples/excel/valid-date-formats.xlsx";
+    let config = ParseConfig {
+        filename: Some(path.to_string()),
+        ..Default::default()
+    };
+
+    let result = run_test(&config, input_for_file(path));
+    result.assert_success(3);
+    // calamine doesn't expose the format of the "Unknown" column, so its values decide.
+    assert_eq!(
+        json!([
+            {
+                "_meta": {"sheet": "Dates", "row": 2},
+                "DateTime": "2024-06-21T14:30:00Z",
+                "Custom DateTime": "2024-06-21T14:30:00Z",
+                "Date": "2024-06-21",
+                "Time": "12:00:00",
+                "Custom Time": "12:00:00",
+                "Unknown": "2024-06-21",
+            },
+            {
+                "_meta": {"sheet": "Dates", "row": 3},
+                "DateTime": "2024-06-22T00:00:00Z",
+                "Custom DateTime": "2024-06-22T00:00:00Z",
+                "Date": "2024-06-22",
+                "Time": "06:00:00",
+                "Custom Time": "06:00:00",
+                "Unknown": "2024-06-22T06:00:00Z",
+            },
+            {
+                "_meta": {"sheet": "Dates", "row": 4},
+                "DateTime": "1899-12-31T12:00:00Z",
+                "Custom DateTime": "1899-12-31T12:00:00Z",
+                "Date": "1899-12-31",
+                "Time": "00:00:00",
+                "Custom Time": "00:00:00",
+            },
+        ]),
+        json!(result.parsed)
+    );
+}
+
+#[test]
 fn columns_are_named_by_letter_without_headers() {
     let config = ParseConfig {
         format: Format::Excel(ExcelConfig {
             sheets: vec!["Weekly_Backup".to_string()],
-            headers: false,
+            header_row: false,
             ..Default::default()
         }),
         ..Default::default()
@@ -108,7 +152,7 @@ fn columns_are_named_by_letter_without_headers() {
 fn xls_and_xlsb_workbooks_are_parsed() {
     let config = ParseConfig {
         format: Format::Excel(ExcelConfig {
-            headers: false,
+            header_row: false,
             ..Default::default()
         }),
         ..Default::default()

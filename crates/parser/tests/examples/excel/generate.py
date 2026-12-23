@@ -291,6 +291,64 @@ REPORT_1904 = {
     5: {"B": s("East"), "C": n(44003.25, 2), "D": n(20.5)},
 }
 
+# The built-in formats of STYLES, plus custom formats that need parsing:
+#   6: custom 165, a date and time (yyyy-mm-dd hh:mm:ss)
+#   7: custom 166, a time with a locale (h:mm:ss AM/PM)
+#   8: built-in 30, an East Asian date whose format code isn't in the workbook
+DATE_STYLES = (
+    STYLES.replace('<numFmts count="1">', '<numFmts count="3">')
+    .replace(
+        "</numFmts>",
+        '<numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd\\ hh:mm:ss"/>'
+        '<numFmt numFmtId="166" formatCode="[$-F400]h:mm:ss\\ AM/PM"/></numFmts>',
+    )
+    .replace('<cellXfs count="6">', '<cellXfs count="9">')
+    .replace(
+        "</cellXfs>",
+        "".join(
+            f'<xf numFmtId="{id}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>\n'
+            for id in (165, 166, 30)
+        )
+        + "</cellXfs>",
+    )
+)
+
+# Each column has one date format, over values that look like another kind of date: a
+# date-time at midnight, a date with a time of day, and a time of more than a day.
+DATE_FORMATS = {
+    1: {
+        "A": s("DateTime"),
+        "B": s("Custom DateTime"),
+        "C": s("Date"),
+        "D": s("Time"),
+        "E": s("Custom Time"),
+        "F": s("Unknown"),
+    },
+    2: {
+        "A": n(45464.6041666667, 2),
+        "B": n(45464.6041666667, 6),
+        "C": n(45464, 1),
+        "D": n(0.5, 3),
+        "E": n(0.5, 7),
+        "F": n(45464, 8),
+    },
+    3: {
+        "A": n(45465, 2),
+        "B": n(45465, 6),
+        "C": n(45465.25, 1),
+        "D": n(1.25, 3),
+        "E": n(1.25, 7),
+        "F": n(45465.25, 8),
+    },
+    4: {
+        "A": n(0.5, 2),
+        "B": n(0.5, 6),
+        "C": n(0, 1),
+        "D": n(0, 3),
+        "E": n(0, 7),
+    },
+}
+
 # styles.xml with a 2,048-character font name, which Excel caps at 31. calamine copies the
 # font into every cell format, so long names times many formats exhaust memory. The parser
 # must reject it before calamine opens the workbook.
@@ -315,6 +373,11 @@ if __name__ == "__main__":
         ],
     )
     write_workbook("valid-1904-report.xlsx", [("Report", "visible", REPORT_1904)], date1904=True)
+    write_workbook(
+        "valid-date-formats.xlsx",
+        [("Dates", "visible", DATE_FORMATS)],
+        styles=DATE_STYLES,
+    )
     write_workbook(
         "invalid-long-font-name.xlsx",
         [("Sheet1", "visible", BACKUP)],

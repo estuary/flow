@@ -796,7 +796,7 @@ mod test {
                 "config": {
                     "sheets": ["Weekly", "Monthly"],
                     "startCell": "B3",
-                    "headers": false,
+                    "headerRow": false,
                 }
             }
         }))
@@ -804,14 +804,14 @@ mod test {
         let expected = Format::Excel(excel::ExcelConfig {
             sheets: vec!["Weekly".to_string(), "Monthly".to_string()],
             start_cell: Some("B3".to_string()),
-            headers: false,
+            header_row: false,
         });
         assert_eq!(expected, parsed.format);
 
         // Round-trips through serialization, which omits default values.
         let serialized = serde_json::to_value(&parsed.format).unwrap();
         assert_eq!(
-            json!({"type": "excel", "config": {"sheets": ["Weekly", "Monthly"], "startCell": "B3", "headers": false}}),
+            json!({"type": "excel", "config": {"sheets": ["Weekly", "Monthly"], "startCell": "B3", "headerRow": false}}),
             serialized
         );
         assert_eq!(

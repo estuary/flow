@@ -599,7 +599,7 @@ expression: schema
               "description": "Configuration for parsing Excel workbooks (.xlsx, .xlsm, .xlsb, .xls) into JSON.\n\nEach row of each selected sheet becomes a document. Properties are named after the header\nrow, and `_meta/sheet` and `_meta/row` record where the row came from. Cells are typed from\nthe type Excel stored for them: numbers, strings, booleans and dates. Formula cells hold the\nvalue Excel last saved.",
               "type": "object",
               "properties": {
-                "headers": {
+                "headerRow": {
                   "title": "Header Row",
                   "description": "Whether the first row holds column names. If false, every row is data and properties\nare named by column letter (`A`, `B`, ...). Defaults to true.",
                   "type": "boolean",
