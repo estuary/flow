@@ -1,5 +1,6 @@
 pub mod avro;
 pub mod character_separated;
+pub mod excel;
 pub mod json;
 pub mod parquet;
 pub mod protobuf;
@@ -14,7 +15,7 @@ use crate::{Compression, Format, JsonPointer, ParseConfig};
 use ::parquet::errors::ParquetError;
 use bytes::Bytes;
 use serde_json::Value;
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::path::Path;
 use zip::ZipArchive;
 use zip::read::ZipFile;
@@ -126,53 +127,57 @@ pub fn parse(
 
     let parser = parser_for(resolved_format);
 
-    if !parser.decompress() {
-        // Parser handles compressed files directly.
-        parse_file(&parser, config, content, dest, 0)?;
-    } else {
-        match resolved_compression {
-            Compression::ZipArchive => {
-                // Process individual files out of the zip archive separately. Output records are indexed
-                // relative to all records from all files in the archive so that filesource connectors can
-                // base their checkpoints off of the archive name itself, which they have available from a
-                // directory listing.
-                let mut archive = ZipArchive::new(content.into_file()?).map_err(zip_into_io_err)?;
+    match resolved_compression {
+        Compression::ZipArchive => {
+            let mut archive = ZipArchive::new(content.into_file()?).map_err(zip_into_io_err)?;
 
-                let mut row_count = 0;
+            // Formats such as .xlsx are themselves zip archives. When the parser recognizes the
+            // archive as one of its own files, the archive is parsed whole.
+            if parser.is_own_archive(&archive) {
+                let mut file = archive.into_inner();
+                file.rewind()?;
+                parse_file(&parser, config, Input::File(file), dest, 0)?;
+                return Ok(());
+            }
 
-                for idx in 0..archive.len() {
-                    let entry = archive.by_index(idx).map_err(zip_into_io_err)?;
+            // Process individual files out of the zip archive separately. Output records are indexed
+            // relative to all records from all files in the archive so that filesource connectors can
+            // base their checkpoints off of the archive name itself, which they have available from a
+            // directory listing.
+            let mut row_count = 0;
 
-                    if should_include_archive_member(&entry) {
-                        tracing::trace!(file_num = idx + 1, "reading zip file: {:?}", entry.name());
+            for idx in 0..archive.len() {
+                let entry = archive.by_index(idx).map_err(zip_into_io_err)?;
 
-                        // Safety: We are not returning any references to the transmuted entry and it,
-                        // along with all other entries created by this loop, are dropped before archive
-                        // is dropped. The parse function that uses the transmuted entry is entirely
-                        // synchronous so we don't need to pin anything.
-                        let entry = unsafe {
-                            std::mem::transmute::<
-                                ZipFile<'_, std::fs::File>,
-                                ZipFile<'static, std::fs::File>,
-                            >(entry)
-                        };
+                if should_include_archive_member(&entry) {
+                    tracing::trace!(file_num = idx + 1, "reading zip file: {:?}", entry.name());
 
-                        let input = Input::Stream(Box::new(entry));
-                        row_count += parse_file(&parser, config, input, dest, row_count)?;
-                    }
+                    // Safety: We are not returning any references to the transmuted entry and it,
+                    // along with all other entries created by this loop, are dropped before archive
+                    // is dropped. The parse function that uses the transmuted entry is entirely
+                    // synchronous so we don't need to pin anything.
+                    let entry = unsafe {
+                        std::mem::transmute::<
+                            ZipFile<'_, std::fs::File>,
+                            ZipFile<'static, std::fs::File>,
+                        >(entry)
+                    };
+
+                    let input = Input::Stream(Box::new(entry));
+                    row_count += parse_file(&parser, config, input, dest, row_count)?;
                 }
             }
-            _ => {
-                // All other compressed files are first decompressed and then parsed as a single
-                // file.
-                parse_file(
-                    &parser,
-                    config,
-                    content.decompressed(resolved_compression)?,
-                    dest,
-                    0,
-                )?;
-            }
+        }
+        _ => {
+            // All other compressed files are first decompressed and then parsed as a single
+            // file.
+            parse_file(
+                &parser,
+                config,
+                content.decompressed(resolved_compression)?,
+                dest,
+                0,
+            )?;
         }
     }
 
@@ -202,6 +207,7 @@ fn parser_for(format: Format) -> Box<dyn Parser> {
         Format::Avro => avro::new_parser(),
         Format::Parquet => parquet::new_parser(),
         Format::Xml(xml_config) => xml::new_parser(xml_config),
+        Format::Excel(excel_config) => excel::new_parser(excel_config),
         unsupported => Box::new(UnsupportedParser(unsupported)),
     }
 }
@@ -227,12 +233,11 @@ pub type Output = Box<dyn Iterator<Item = ParseResult>>;
 pub trait Parser {
     //fn resolve_config<I>(config: &ParseConfig, content: Input) -> Result<ParseConfig, ParseError>;
 
-    /// Returns true if the contents should be decompressed before being passed to the parser.
-    /// Parsers that work directly with compressed file formats should implement this function to
-    /// return `false`, so that files like .xlsx don't get automatically decompressed prior to
-    /// being given to the parser.
-    fn decompress(&self) -> bool {
-        true
+    /// Returns true if `archive` is itself a file of this format, such as an .xlsx workbook,
+    /// rather than an archive of files to parse one by one. Gzip and zstd are always removed
+    /// first, since no format's files are themselves gzip or zstd.
+    fn is_own_archive(&self, _archive: &ZipArchive<std::fs::File>) -> bool {
+        false
     }
 
     /// Parse the given `content`
@@ -312,8 +317,11 @@ fn format_for_content_type(content_type: &str) -> Option<Format> {
         Some((l, _)) => l,
         None => content_type,
     };
+    // Media types are case-insensitive, and the macro-enabled Excel types are usually
+    // written in mixed case, such as `application/vnd.ms-excel.sheet.macroEnabled.12`.
+    let content_type = content_type.trim().to_ascii_lowercase();
 
-    match content_type {
+    match content_type.as_str() {
         "application/json" => Some(Format::Json),
         "text/json" => Some(Format::Json),
         "text/csv" => Some(Format::Csv(Default::default())),
@@ -321,6 +329,12 @@ fn format_for_content_type(content_type: &str) -> Option<Format> {
         "application/vnd.apache.parquet" => Some(Format::Parquet),
         "application/xml" => Some(Format::Xml(Default::default())),
         "text/xml" => Some(Format::Xml(Default::default())),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        | "application/vnd.ms-excel"
+        | "application/vnd.ms-excel.sheet.macroenabled.12"
+        | "application/vnd.ms-excel.sheet.binary.macroenabled.12" => {
+            Some(Format::Excel(Default::default()))
+        }
         _ => None,
     }
 }
@@ -331,7 +345,7 @@ fn format_for_file_extension(extension: &str) -> Option<Format> {
         "csv" => Some(Format::Csv(Default::default())),
         "tsv" => Some(Format::Csv(Default::default())),
         "avro" => Some(Format::Avro),
-        "xls" | "xlsx" | "xlsm" => Some(Format::Excel),
+        "xls" | "xlsx" | "xlsm" | "xlsb" => Some(Format::Excel(Default::default())),
         "parquet" => Some(Format::Parquet),
         "xml" => Some(Format::Xml(Default::default())),
         "ods" => Some(Format::Ods),
@@ -519,6 +533,8 @@ mod test {
         assert_format_eq(Some(Format::Json), &conf);
         conf.content_type = Some("text/json".to_string());
         assert_format_eq(Some(Format::Json), &conf);
+        conf.content_type = Some("Application/JSON; charset=utf-8".to_string());
+        assert_format_eq(Some(Format::Json), &conf);
         conf.content_type = Some("wat".to_string());
         assert_format_eq(None, &conf);
     }
@@ -537,6 +553,24 @@ mod test {
         for content_type in ["application/xml", "text/xml", "text/xml; charset=utf-8"] {
             conf.content_type = Some(content_type.to_string());
             assert_format_eq(Some(Format::Xml(Default::default())), &conf);
+        }
+    }
+
+    #[test]
+    fn excel_format_is_determined_from_content_type() {
+        let mut conf = ParseConfig {
+            filename: Some("download?id=42".to_string()),
+            ..Default::default()
+        };
+        for content_type in [
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel",
+            "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+            "Application/Vnd.MS-Excel; charset=binary",
+        ] {
+            conf.content_type = Some(content_type.to_string());
+            assert_format_eq(Some(Format::Excel(Default::default())), &conf);
         }
     }
 
