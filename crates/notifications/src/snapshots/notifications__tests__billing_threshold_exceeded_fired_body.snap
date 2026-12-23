@@ -41,8 +41,8 @@ expression: email.body
         <div class="divider"></div>
         <div class="email-content">
             <p class="body-text">Month-to-date charges for <span class="identifier">acmeCo/</span> in January 2024 are <strong>$1,234,567.09</strong>, which is at or above its billing alert threshold of <strong>$1,000.00</strong>.</p>
-            <p class="body-text">This amount covers charges so far, and the final invoice for January 2024 may differ.</p>
-            <a href="http://dashboard.estuary.test/admin/billing" class="button">📈 See your bill</a>            <div class="signature">
+<p class="body-text">This amount covers charges so far, and the final invoice for January 2024 may differ.</p>
+<a href="http://dashboard.estuary.test/admin/billing" class="button">📈 See your bill</a>            <div class="signature">
                 Thanks,<br>
                 Estuary Team
             </div>
