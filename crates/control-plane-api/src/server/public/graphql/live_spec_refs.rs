@@ -80,7 +80,7 @@ impl LiveSpecRef {
     /// Returns the history of resolved alerts for this live spec. Alerts are
     /// returned in reverse chronological order based on the `firedAt`
     /// timestamp, and are paginated.
-    #[tracing::instrument(name = "LiveSpecRef.alertHistory", skip_all)]
+    #[tracing::instrument(name = "LiveSpecRef.alertHistory", skip_all, fields(catalog_name = %self.catalog_name, limit = last))]
     async fn alert_history(
         &self,
         ctx: &Context<'_>,
@@ -260,6 +260,11 @@ impl LiveSpecsQuery {
     /// Returns a paginated list of live specs under the given prefix and
     /// matching the given type.
     ///
+    #[tracing::instrument(skip_all, fields(
+        prefix = by.prefix.as_deref(),
+        names = by.names.as_ref().map(Vec::len),
+        limit = first.or(last),
+    ))]
     pub async fn live_specs(
         &self,
         ctx: &Context<'_>,

@@ -241,6 +241,8 @@ async fn async_main(args: Args) -> Result<(), anyhow::Error> {
 
     let pg_pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_secs(5))
+        // Trace export reports each wait for a connection.
+        .acquire_time_level(tracing::log::LevelFilter::Debug)
         .after_release(|conn, meta| {
             let fut = async move {
                 let r = tokio::time::timeout(std::time::Duration::from_secs(5), async {
