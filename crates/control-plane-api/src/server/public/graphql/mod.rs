@@ -189,6 +189,10 @@ pub(crate) async fn graphql_handler(
     env: crate::Envelope,
     axum::extract::Json(GraphQLRequest(req)): axum::extract::Json<GraphQLRequest>,
 ) -> axum::response::Response {
+    // Check before executing, as a retry replays the whole request.
+    if let Err(err) = env.require_fresh_snapshot().await {
+        return err.into_response();
+    }
     let pg_pool = env.pg_pool.clone();
 
     let mut request = req

@@ -203,6 +203,79 @@ mod tests {
         migrations = "../../supabase/migrations",
         fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
     )]
+    async fn test_await_snapshot_awaits_a_newer_snapshot(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+        // The first Snapshot is empty, as if taken before Alice's grants.
+        let snapshot = test_server::snapshot(pool.clone(), true).await;
+        let server = test_server::TestServer::start(pool, snapshot).await;
+        let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
+        let now = tokens::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+        let mut outcomes = Vec::new();
+        for path in [
+            "/api/graphql".to_string(),
+            format!("/api/graphql?started={now}"),
+            format!("/api/graphql?started={now}&awaitSnapshot=true"),
+            // A fast client clock must not outrun every Snapshot.
+            "/api/graphql?started=2100-01-01T00:00:00Z&awaitSnapshot=true".to_string(),
+        ] {
+            let response: serde_json::Value = reqwest::Client::new()
+                .post(server.base_url().join(&path).unwrap())
+                .bearer_auth(&token)
+                .json(&serde_json::json!({
+                    "query": r#"{ prefixes(filter: { prefix: { in: ["aliceCo/"] } }) { edges { node { prefix } } } }"#,
+                }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            outcomes.push(response["data"]["prefixes"]["edges"].to_string());
+        }
+
+        insta::assert_debug_snapshot!(outcomes, @r#"
+        [
+            "[]",
+            "[]",
+            "[{\"node\":{\"prefix\":\"aliceCo/\"}}]",
+            "[{\"node\":{\"prefix\":\"aliceCo/\"}}]",
+        ]
+        "#);
+    }
+
+    #[sqlx::test(migrations = "../../supabase/migrations")]
+    async fn test_await_snapshot_accepts_a_snapshot_taken_at_started(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+        let taken = tokens::now();
+        let snapshot = crate::Snapshot::build_fixture(Some(taken));
+        let server =
+            test_server::TestServer::start(pool, tokens::fixed(Ok(snapshot)).ready_owned().await)
+                .await;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+
+        let mut outcomes = Vec::new();
+        for started in [taken, taken + chrono::TimeDelta::milliseconds(1)] {
+            let started = started.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+            let path = format!("/api/graphql?started={started}&awaitSnapshot=true");
+            let response = client
+                .post(server.base_url().join(&path).unwrap())
+                .json(&serde_json::json!({"query": "{ __typename }"}))
+                .send()
+                .await
+                .unwrap();
+            outcomes.push(response.status().as_u16());
+        }
+        insta::assert_compact_debug_snapshot!(outcomes, @"[200, 307]");
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
+    )]
     async fn test_graphql_prefixes(pool: sqlx::PgPool) {
         let _guard = test_server::init();
         let server = test_server::TestServer::start(

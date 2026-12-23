@@ -82,6 +82,10 @@ pub struct Envelope {
     pub started: tokens::DateTime,
     /// Was `started` provided on the request?
     pub started_set: bool,
+    /// The `awaitSnapshot` query parameter attached to the request: the client
+    /// needs a Snapshot taken at or after `started`, even if nothing is denied.
+    /// Enforced only where `require_fresh_snapshot` is called.
+    pub await_snapshot: bool,
     /// Database pool to use during request processing.
     pub pg_pool: sqlx::PgPool,
     /// The desired locale for any internationalized text values. This is
@@ -157,6 +161,33 @@ impl Envelope {
         };
 
         // We must await a future Snapshot to determine the definitive outcome.
+        Err(self.retry_with_next_snapshot(status).await)
+    }
+
+    /// If the client set `awaitSnapshot`, requires a Snapshot taken at or after
+    /// `started`, and otherwise retries the request with the next one.
+    ///
+    /// A query which filters by the user's grants can't tell a missing grant
+    /// from one its Snapshot predates, so it never reaches the retries of
+    /// `authorization_outcome`.
+    pub async fn require_fresh_snapshot(&self) -> Result<(), crate::ApiError> {
+        // `Snapshot::taken_after` would reject the Snapshot that this request
+        // itself prompts, as it's taken within TEMPORAL_SKEW of `started`.
+        // The client would then wait out another MIN_REFRESH_INTERVAL.
+        if !self.await_snapshot || self.snapshot().taken >= self.started {
+            return Ok(());
+        }
+        let status = tonic::Status::unavailable(format!(
+            "awaiting a snapshot taken at or after {}",
+            self.started
+        ));
+        Err(self.retry_with_next_snapshot(status).await)
+    }
+
+    /// Requests an early Snapshot refresh, and returns a retry of this request
+    /// which is evaluated against the refreshed Snapshot.
+    async fn retry_with_next_snapshot(&self, status: tonic::Status) -> crate::ApiError {
+        let snapshot = self.snapshot();
         snapshot.revoke.cancel(); // Request early refresh.
 
         let failed = tokens::now();
@@ -187,18 +218,16 @@ impl Envelope {
 
             // We don't know how long a Snapshot fetch will take. Currently it's ~1-5 seconds,
             // but our real objective here is to smooth the herd of retries awaiting a refresh.
-            failed
-                + cool_off
-                + tokens::TimeDelta::milliseconds(rand::rng().random_range(500..10_000))
+            failed + cool_off + tokens::TimeDelta::milliseconds(rand::random_range(500..10_000))
         };
 
-        Err(crate::ApiError::AuthZRetry(crate::AuthZRetry {
+        crate::ApiError::AuthZRetry(crate::AuthZRetry {
             original_uri: self.original_uri.clone(),
             started: self.started,
             failed,
             retry_after,
             status,
-        }))
+        })
     }
 }
 
@@ -271,11 +300,15 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                 started: Option<tokens::DateTime>,
                 /// The retry-after timestamp from a previous 307 response.
                 retry_after: Option<tokens::DateTime>,
+                /// Whether to await a Snapshot taken at or after `started`.
+                #[serde(default)]
+                await_snapshot: bool,
             }
 
             let axum::extract::Query(Params {
                 started,
                 retry_after,
+                await_snapshot,
             }) = axum::extract::Query::<Params>::from_request_parts(parts, state).await?;
 
             // Extract optional bearer token and parse into verified claims, if present.
@@ -348,6 +381,7 @@ impl axum::extract::FromRequestParts<Arc<crate::App>> for Envelope {
                 received,
                 started_set: started.is_some(),
                 started: bound_started(started.unwrap_or(received), received),
+                await_snapshot,
                 pg_pool: state.pg_pool.clone(),
                 original_uri,
                 locale,
