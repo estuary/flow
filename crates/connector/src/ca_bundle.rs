@@ -1,13 +1,5 @@
-//! CA bundle of an image connector in a local plane.
-//!
-//! Agent sandboxes and corporate networks intercept TLS with a CA which they
-//! publish through `SSL_CERT_FILE`. A connector has its image's CAs and not
-//! that one, so it's given a bundle through its connector mount.
-//!
-//! The variables which name a bundle generally replace the CAs a client would
-//! otherwise trust, and the host's file may hold only a private CA: that of an
-//! intercepting proxy, or of a local stack. The bundle adds public roots, so
-//! that connections which aren't intercepted still verify.
+//! CA bundle of an image connector in a local plane: the host's
+//! `SSL_CERT_FILE` and public roots. See "CA bundle" in this crate's README.
 
 use anyhow::Context;
 use base64::Engine;

@@ -295,10 +295,10 @@ publish through `SSL_CERT_FILE`. When a local plane has that variable, it
 writes `ca-bundle.crt` into the connector mount of an image connector, under
 Docker or bubblewrap (`ca_bundle`). `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
 `NODE_EXTRA_CA_CERTS` and `PIP_CERT` name it. The bundle is the host's file
-and Mozilla's public roots, because these variables generally replace the CAs
-of the image, and the host's file may hold only a private CA. A client which
+and Mozilla's public roots, because most of these variables replace the CAs
+a client would otherwise trust, and the host's file may hold only a private CA. A client which
 reads none of these variables doesn't trust the host's CA. Other planes, and
-VMMs, pass nothing.
+VMMs, pass nothing. Nor does the V1 runtime, which has its own container launch.
 
 ## Bubblewrap execution
 

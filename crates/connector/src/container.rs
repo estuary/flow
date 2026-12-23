@@ -722,8 +722,7 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
         ),
     ]);
 
-    // Production connectors reach public endpoints directly, and trust only
-    // the CAs of their image.
+    // Only a local plane shares its host's trust with its connectors.
     if matches!(ctx.plane, crate::Plane::Local) && crate::ca_bundle::write(mount)? {
         let path = mount.join(crate::ca_bundle::FILE_NAME);
         let path = path
