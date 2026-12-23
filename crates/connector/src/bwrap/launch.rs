@@ -34,14 +34,6 @@ const PROXY_VARS: &[&str] = &[
     "no_proxy",
 ];
 
-/// Variables through which TLS libraries locate a CA bundle.
-const CA_VARS: &[&str] = &[
-    "SSL_CERT_FILE",
-    "REQUESTS_CA_BUNDLE",
-    "NODE_EXTRA_CA_CERTS",
-    "PIP_CERT",
-];
-
 /// `PATH` of an image which sets none, as Docker defaults it.
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -124,9 +116,7 @@ pub(crate) fn environment(
         }
     }
     if let Some(bundle) = ca_bundle {
-        for var in CA_VARS {
-            env.insert(var.to_string(), bundle.to_string());
-        }
+        env.extend(crate::ca_bundle::env(bundle));
     }
     env
 }

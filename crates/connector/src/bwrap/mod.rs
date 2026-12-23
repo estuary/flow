@@ -96,17 +96,8 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
         .filter(|path| Path::new(path).exists())
         .collect();
 
-    // Agent sandboxes intercept TLS with a CA they publish through
-    // `SSL_CERT_FILE`. The connector trusts that file in place of its image's
-    // CA bundle.
-    let ca_bundle = match std::env::var_os("SSL_CERT_FILE") {
-        None => None,
-        Some(host_cert_file) => {
-            std::fs::copy(&host_cert_file, mount.join("ca-bundle.crt"))
-                .with_context(|| format!("copying SSL_CERT_FILE {host_cert_file:?}"))?;
-            Some(format!("{}/ca-bundle.crt", launch::MOUNT))
-        }
-    };
+    let ca_bundle = crate::ca_bundle::write(mount)?
+        .then(|| format!("{}/{}", launch::MOUNT, crate::ca_bundle::FILE_NAME));
     // `std::env::vars` panics on a variable which isn't UTF-8.
     let host_env: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))

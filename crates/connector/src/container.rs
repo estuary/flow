@@ -695,7 +695,7 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
     ctx: &crate::protocol::StartContext,
     image: String,
     policy: &crate::policy::Image,
-    env: BTreeMap<String, String>,
+    mut env: BTreeMap<String, String>,
     mount: &std::path::Path,
     secrets: &BTreeMap<String, String>,
     network_ports: Vec<u32>,
@@ -721,6 +721,15 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
             P::TASK_TYPE.as_str_name().to_string(),
         ),
     ]);
+
+    // Only a local plane shares its host's trust with its connectors.
+    if matches!(ctx.plane, crate::Plane::Local) && crate::ca_bundle::write(mount)? {
+        let path = mount.join(crate::ca_bundle::FILE_NAME);
+        let path = path
+            .to_str()
+            .context("connector mount path is not valid UTF-8")?;
+        env.extend(crate::ca_bundle::env(path));
+    }
 
     let running = run(
         inspected,
