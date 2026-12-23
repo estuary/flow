@@ -1,8 +1,10 @@
 use crate::router;
+use futures::StreamExt;
 use proto_gazette::broker;
 use tonic::transport::Channel;
 
 mod append;
+mod gateway;
 pub mod list;
 pub mod read;
 
@@ -30,7 +32,15 @@ type SubClient = proto_grpc::broker::journal_client::JournalClient<
     tonic::service::interceptor::InterceptedService<Channel, proto_grpc::Metadata>,
 >;
 
+// RpcStream is a stream of server-streaming RPC responses, of either transport.
+type RpcStream<Response> = futures::stream::BoxStream<'static, tonic::Result<Response>>;
+
 /// Client for interacting with Gazette journals.
+///
+/// RPCs use gRPC, which dials brokers directly. If the environment has a proxy
+/// for the default endpoint (`HTTPS_PROXY`, `ALL_PROXY`, and `NO_PROXY`), then
+/// List and Read RPCs instead use the JSON gateway of brokers. The gateway
+/// doesn't offer other RPCs.
 #[derive(Clone)]
 pub struct Client {
     fragment_client: reqwest::Client,
@@ -39,7 +49,8 @@ pub struct Client {
 }
 
 impl Client {
-    /// Build a reqwest Client suited for fetching journal fragments.
+    /// Build a reqwest Client suited for fetching journal fragments,
+    /// and for RPCs of the JSON gateway.
     /// This client should be built once and cloned across many Clients.
     pub fn new_fragment_client() -> reqwest::Client {
         reqwest::Client::builder()
@@ -48,7 +59,10 @@ impl Client {
             // with high throughput / stuffed flow control windows that we expect
             // to read in specific orders (leading to live-lock).
             .http1_only()
-            // `read::FRAGMENT_IDLE_TIMEOUT` bounds connection and read timeout.
+            // Bound connections of gateway RPCs. There's no read timeout, as a
+            // blocking RPC may wait indefinitely. `read::FRAGMENT_IDLE_TIMEOUT`
+            // further bounds fragment connections and reads.
+            .connect_timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap()
     }
@@ -172,6 +186,70 @@ impl Client {
             ));
         }
         check_ok(resp.status(), resp)
+    }
+
+    /// Start a List RPC.
+    async fn start_list(
+        &self,
+        req: broker::ListRequest,
+    ) -> crate::Result<RpcStream<broker::ListResponse>> {
+        let mode = router::Mode::Default; // Any member can answer.
+
+        if let Some(stream) = self
+            .start_gateway("/v1/journals/list", None, mode, &req)
+            .await?
+        {
+            return Ok(stream);
+        }
+        let mut client = self.subclient(&mut None, mode).await?;
+        Ok(client.list(req).await?.into_inner().boxed())
+    }
+
+    /// Start a Read RPC, which is routed using its header. The header is then
+    /// cleared, as with Router::route().
+    async fn start_read(
+        &self,
+        req: &mut broker::ReadRequest,
+    ) -> crate::Result<RpcStream<broker::ReadResponse>> {
+        let mut route_header = req.header.take();
+        let mode = router::Mode::Replica;
+
+        if let Some(stream) = self
+            .start_gateway("/v1/journals/read", route_header.as_ref(), mode, req)
+            .await?
+        {
+            return Ok(stream);
+        }
+        let mut client = self.subclient(&mut route_header, mode).await?;
+        Ok(client.read(req.clone()).await?.into_inner().boxed())
+    }
+
+    /// Start a server-streaming RPC of the JSON gateway,
+    /// or return None if the RPC should use gRPC.
+    async fn start_gateway<Request, Response>(
+        &self,
+        path: &str,
+        route_header: Option<&broker::Header>,
+        route_mode: router::Mode,
+        req: &Request,
+    ) -> crate::Result<Option<RpcStream<Response>>>
+    where
+        Request: serde::Serialize,
+        Response: serde::de::DeserializeOwned + Send + 'static,
+    {
+        let token = self.tokens.ready().await.token();
+        let (metadata, default_id) = token.result()?;
+
+        if !gateway::is_proxied(&default_id.suffix) {
+            return Ok(None);
+        }
+        let (_id, endpoint) = self.router.select(route_header, route_mode, default_id);
+
+        let stream =
+            gateway::server_streaming(&self.fragment_client, endpoint, path, metadata.clone(), req)
+                .await?;
+
+        Ok(Some(stream))
     }
 
     async fn subclient(

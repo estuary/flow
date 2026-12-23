@@ -1,0 +1,34 @@
+---
+source: crates/gazette/src/journal/gateway.rs
+expression: cases
+---
+[
+    (
+        "https://broker.example.com",
+        true,
+    ),
+    (
+        "https://broker.example.com:8080",
+        true,
+    ),
+    (
+        "https://broker.cluster.internal",
+        false,
+    ),
+    (
+        "https://localhost:8080",
+        false,
+    ),
+    (
+        "http://broker.example.com",
+        false,
+    ),
+    (
+        "http://127.0.0.1:8080",
+        false,
+    ),
+    (
+        "unix:///broker.sock",
+        false,
+    ),
+]

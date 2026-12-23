@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tonic::transport::Channel;
 
 /// Mode controls how Router maps a current request to an member Channel.
+#[derive(Clone, Copy)]
 pub enum Mode {
     /// Prefer the primary of the current topology.
     Primary,
@@ -67,20 +68,7 @@ impl Router {
         mode: Mode,
         default: &MemberId,
     ) -> Result<(Channel, bool), Error> {
-        let (route, primary) = match header.as_ref() {
-            Some(header) => match mode {
-                Mode::Primary => (header.route.as_ref(), true),
-                Mode::Replica => (header.route.as_ref(), false),
-                Mode::Default => (None, false),
-            },
-            None => (None, false),
-        };
-        let index = pick(route, primary, &self.inner.zone);
-
-        let id = match index {
-            Some(index) => &route.unwrap().members[index],
-            None => default,
-        };
+        let (id, endpoint) = self.select(header.as_ref(), mode, default);
         let local = id.zone == self.inner.zone;
         tracing::debug!(?id, %local, "picked member");
 
@@ -96,11 +84,7 @@ impl Router {
         let channel = match channels.get(id) {
             Some(ch) => ch.clone(),
             None => {
-                let ch = proto_grpc::dial_channel(match index {
-                    Some(index) => &route.unwrap().endpoints[index],
-                    None => &default.suffix,
-                })
-                .map_err(super::Error::Transport)?;
+                let ch = proto_grpc::dial_channel(endpoint).map_err(super::Error::Transport)?;
                 channels.insert(id.clone(), ch.clone());
                 ch
             }
@@ -110,6 +94,29 @@ impl Router {
         *header = None;
 
         Ok((channel, local))
+    }
+
+    /// Select the member to which a request should be dispatched,
+    /// returning its ID and dial-able endpoint.
+    pub(crate) fn select<'r>(
+        &self,
+        header: Option<&'r broker::Header>,
+        mode: Mode,
+        default: &'r MemberId,
+    ) -> (&'r MemberId, &'r str) {
+        let (route, primary) = match header {
+            Some(header) => match mode {
+                Mode::Primary => (header.route.as_ref(), true),
+                Mode::Replica => (header.route.as_ref(), false),
+                Mode::Default => (None, false),
+            },
+            None => (None, false),
+        };
+
+        match (route, pick(route, primary, &self.inner.zone)) {
+            (Some(route), Some(index)) => (&route.members[index], &route.endpoints[index]),
+            _ => (default, &default.suffix),
+        }
     }
 }
 

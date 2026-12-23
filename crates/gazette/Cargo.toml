@@ -24,6 +24,7 @@ crc-fast = { workspace = true }
 flate2 = { workspace = true }            # Not directly used, but forces features declared in root Cargo.toml
 futures = { workspace = true }
 futures-core = { workspace = true }
+hyper-util = { workspace = true, features = ["client-proxy"] }
 jsonwebtoken = { workspace = true }
 memchr = { workspace = true }
 metrics = { workspace = true }
@@ -41,10 +42,12 @@ uuid = { workspace = true }
 doc = { path = "../doc" }
 simd-doc = { path = "../simd-doc" }
 pin-project-lite = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-
+axum = { workspace = true }
 hexdump = { workspace = true }
+insta = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }

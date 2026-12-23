@@ -1,0 +1,117 @@
+---
+source: crates/gazette/src/journal/gateway.rs
+expression: outcomes
+---
+[
+    (
+        "ok",
+        [
+            Ok(
+                ReadResponse {
+                    status: Ok,
+                    header: None,
+                    offset: 5,
+                    write_head: 10,
+                    fragment: Some(
+                        Fragment {
+                            journal: "ok",
+                            begin: 5,
+                            end: 10,
+                            sum: Some(
+                                Sha1Sum {
+                                    part1: 0,
+                                    part2: 0,
+                                    part3: 0,
+                                },
+                            ),
+                            compression_codec: Gzip,
+                            backing_store: "",
+                            mod_time: 0,
+                            path_postfix: "",
+                        },
+                    ),
+                    fragment_url: "",
+                    content: b"",
+                },
+            ),
+            Ok(
+                ReadResponse {
+                    status: Ok,
+                    header: None,
+                    offset: 5,
+                    write_head: 0,
+                    fragment: None,
+                    fragment_url: "",
+                    content: b"hello",
+                },
+            ),
+        ],
+    ),
+    (
+        "fails-later",
+        [
+            Ok(
+                ReadResponse {
+                    status: Ok,
+                    header: None,
+                    offset: 5,
+                    write_head: 0,
+                    fragment: None,
+                    fragment_url: "",
+                    content: b"hello",
+                },
+            ),
+            Err(
+                "Unavailable: broker is stopping",
+            ),
+        ],
+    ),
+    (
+        "malformed",
+        [
+            Err(
+                "Internal: malformed gateway response: expected value at line 1 column 1",
+            ),
+        ],
+    ),
+    (
+        "fails-to-stream",
+        [
+            Err(
+                "Unauthenticated: missing token",
+            ),
+        ],
+    ),
+    (
+        "fails-to-start",
+        [
+            Err(
+                "InvalidArgument: bad journal",
+            ),
+        ],
+    ),
+    (
+        "proxy-refuses",
+        [
+            Err(
+                "Unknown: HTTP status 403 Forbidden: host not allowed",
+            ),
+        ],
+    ),
+    (
+        "proxy-throttles",
+        [
+            Err(
+                "Unavailable: HTTP status 429 Too Many Requests: slow down",
+            ),
+        ],
+    ),
+    (
+        "proxy-unavailable",
+        [
+            Err(
+                "Unavailable: HTTP status 502 Bad Gateway: bad gateway",
+            ),
+        ],
+    ),
+]

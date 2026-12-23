@@ -1,5 +1,5 @@
 use super::{Client, check_ok};
-use crate::{Error, router};
+use crate::Error;
 use futures::TryStreamExt;
 use proto_gazette::broker;
 use std::future::Future;
@@ -52,7 +52,7 @@ impl Client {
             !req.watch,
             "list_with() requires ListRequest.watch is not set"
         );
-        let mut stream = self.start_list(&req).await?;
+        let mut stream = self.start_list(req.clone()).await?;
         recv_snapshot_with_fold(&mut req, &mut stream, &mut fold).await
     }
 
@@ -94,7 +94,7 @@ impl Client {
                             Err(err) => err,
                         }
                     }
-                    None => match self.start_list(&req).await {
+                    None => match self.start_list(req.clone()).await {
                         Ok(stream) => {
                             maybe_stream = Some(stream);
                             continue;
@@ -115,25 +115,11 @@ impl Client {
             }
         })
     }
-
-    async fn start_list(
-        &self,
-        req: &broker::ListRequest,
-    ) -> crate::Result<tonic::Streaming<broker::ListResponse>> {
-        let mut client = self
-            .subclient(
-                &mut None, // No route header (any member can answer).
-                router::Mode::Default,
-            )
-            .await?;
-
-        Ok(client.list(req.clone()).await?.into_inner())
-    }
 }
 
 async fn recv_snapshot_with_fold<F: Fold>(
     req: &mut broker::ListRequest,
-    stream: &mut tonic::Streaming<broker::ListResponse>,
+    stream: &mut super::RpcStream<broker::ListResponse>,
     fold: &mut F,
 ) -> crate::Result<F::Output> {
     let mut started = false;
