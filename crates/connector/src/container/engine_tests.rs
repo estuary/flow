@@ -85,6 +85,9 @@ esac
     std::fs::write(&init, "#!/bin/sh\nexit 1\n").unwrap();
     std::fs::set_permissions(&init, std::fs::Permissions::from_mode(0o555)).unwrap();
 
+    let ca_file = dir.path().join("ca.crt");
+    std::fs::write(&ca_file, "synthetic CA").unwrap();
+
     let path = format!("{}:/usr/bin:/bin", dir.path().display());
     let mut child = std::process::Command::new(std::env::current_exe().unwrap());
     child
@@ -98,6 +101,8 @@ esac
         .env("TMPDIR", dir.path())
         .env("DOCKER_CLI", &engine)
         .env("PATH", &path)
+        // Only a local plane passes this to its connectors.
+        .env("SSL_CERT_FILE", &ca_file)
         // Ordinary runs' snapshotted argv takes these limits' defaults.
         .env_remove("CONNECTOR_MEMORY_LIMIT")
         .env_remove("CONNECTOR_CPU_LIMIT")
@@ -124,6 +129,7 @@ esac
     insta::assert_snapshot!(ordinary, @r"
     run --rm --name=$NAME --network=bridge --entrypoint=$MOUNT/flow-connector-init --log-driver=none --mount=type=bind,source=$MOUNT,target=$MOUNT,readonly --memory 1g --cpus 2 --platform=linux/amd64 --env=CONNECTOR_MOUNT=$MOUNT --label=image=ghcr.io/estuary/derive-python:synthetic --label=task-name=acmeCo/engine-environment --label=task-type=derivation ghcr.io/estuary/derive-python:synthetic --image-inspect-json-path=$MOUNT/image-inspect.json --port=49092 | holds flow-connector-init image-inspect.json task-update.json
     run --rm --name=$NAME --network=bridge --entrypoint=$MOUNT/flow-connector-init --log-driver=none --mount=type=bind,source=$MOUNT,target=$MOUNT,readonly --memory 1g --cpus 2 --platform=linux/amd64 --env=CONNECTOR_MOUNT=$MOUNT --label=image=ghcr.io/estuary/derive-typescript:synthetic --label=task-name=acmeCo/engine-environment --label=task-type=derivation ghcr.io/estuary/derive-typescript:synthetic --image-inspect-json-path=$MOUNT/image-inspect.json --port=49092 | holds flow-connector-init image-inspect.json task-update.json
+    run --rm --name=$NAME --network=bridge --entrypoint=$MOUNT/flow-connector-init --log-driver=none --mount=type=bind,source=$MOUNT,target=$MOUNT,readonly --memory 1g --cpus 2 --platform=linux/amd64 --env=CONNECTOR_MOUNT=$MOUNT --env=NODE_EXTRA_CA_CERTS=$MOUNT/ca-bundle.crt --env=PIP_CERT=$MOUNT/ca-bundle.crt --env=REQUESTS_CA_BUNDLE=$MOUNT/ca-bundle.crt --env=SSL_CERT_FILE=$MOUNT/ca-bundle.crt --label=image=ghcr.io/estuary/derive-python:synthetic --label=task-name=acmeCo/engine-environment --label=task-type=derivation --publish=0.0.0.0::49092 ghcr.io/estuary/derive-python:synthetic --image-inspect-json-path=$MOUNT/image-inspect.json --port=49092 | holds ca-bundle.crt flow-connector-init image-inspect.json task-update.json
     ");
 }
 
@@ -242,6 +248,7 @@ fn engine_environment_child() {
                 crate::Plane::Public,
                 "ghcr.io/estuary/derive-typescript:synthetic",
             ),
+            (crate::Plane::Local, image),
         ] {
             let Err(error) = ordinary(plane, image).await else {
                 panic!("the inert ordinary engine must exit before readiness");

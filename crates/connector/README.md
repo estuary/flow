@@ -288,6 +288,18 @@ handler.
 - **A response-stream error is terminal.** Panics in the spawned handler are
 converted into a terminal gRPC status rather than appearing as clean EOF.
 
+## CA bundle
+
+Agent sandboxes and corporate networks intercept TLS with a CA which they
+publish through `SSL_CERT_FILE`. When a local plane has that variable, it
+writes `ca-bundle.crt` into the connector mount of an image connector, under
+Docker or bubblewrap (`ca_bundle`). `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+`NODE_EXTRA_CA_CERTS` and `PIP_CERT` name it. The bundle is the host's file
+and Mozilla's public roots, because these variables generally replace the CAs
+of the image, and the host's file may hold only a private CA. A client which
+reads none of these variables doesn't trust the host's CA. Other planes, and
+VMMs, pass nothing.
+
 ## Bubblewrap execution
 
 A local plane (`Service::new_local`, as flowctl uses) may run image connectors
@@ -338,10 +350,7 @@ Within the sandbox (`bwrap/launch.rs`):
   and the host's `/etc/resolv.conf` and `/etc/hosts` are bound in.
 - Its environment is the image's `Env`, then the runtime's. `HOME` defaults
   to `/tmp`, so `uv` can write its cache. The host's proxy variables pass in.
-- A host `SSL_CERT_FILE` is copied into the connector mount, and named by
-  `SSL_CERT_FILE` and its kin. The connector trusts it in place of its
-  image's CA bundle. Agent sandboxes intercept TLS with a CA they publish
-  this way.
+- A host `SSL_CERT_FILE` is passed as described in [CA bundle](#ca-bundle).
 - `CONNECTOR_MEMORY_LIMIT` and `CONNECTOR_CPU_LIMIT` are ignored.
 
 Ending a session kills bwrap, and `--die-with-parent` then kills the
