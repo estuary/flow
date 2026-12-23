@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        select\n            billing_name,\n            billing_address as \"billing_address: sqlx::types::Json<stripe::Address>\"\n        from public.tenants\n        where tenant = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "billing_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "billing_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "billing_address: sqlx::types::Json<stripe::Address>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tenants",
+            "name": "billing_address"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "2b64a3caee573714b27c776963ed0ec70ae9661f2e4555581ce743ed7233d17a"
+}

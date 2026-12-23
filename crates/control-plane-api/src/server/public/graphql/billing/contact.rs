@@ -18,19 +18,6 @@ pub struct BillingAddress {
     pub country: Option<String>,
 }
 
-impl From<BillingAddress> for stripe::Address {
-    fn from(a: BillingAddress) -> Self {
-        Self {
-            line1: a.line1,
-            line2: a.line2,
-            city: a.city,
-            state: a.state,
-            postal_code: a.postal_code,
-            country: a.country,
-        }
-    }
-}
-
 #[derive(Debug, Clone, InputObject)]
 pub struct BillingAddressInput {
     pub line1: Option<String>,
