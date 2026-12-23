@@ -10,6 +10,9 @@ prepare_dirs
 
 NAME="${FLOW_STACK_NAME}"
 
+AGENT_ENV_BEFORE="$(sha256sum < "${FLOW_ENV_DIR}/agent-${NAME}.env" 2>/dev/null || true)"
+AGENT_WAS_ACTIVE="$(systemctl --user is-active --quiet "flow-control-agent@${NAME}.service" && echo yes || true)"
+
 # Agent env: this stack's API port, per-stack builds root and DB/bigtable ports,
 # plus the common build/runtime vars (CARGO_TARGET_DIR for the binary path,
 # FLOW_ROOT for the build step) and the two CORS origins the unit passes as
@@ -26,7 +29,7 @@ API_PORT=${FLOW_PORT_AGENT}
 FLOW_DASHBOARD_ORIGIN=${FLOW_DASHBOARD_ORIGIN}
 FLOW_PORT_DASHBOARD=${FLOW_PORT_DASHBOARD}
 BUILDS_ROOT=file://${FLOW_STACK_DIR}/builds/
-CONTROL_PLANE_JWT_SECRET=super-secret-jwt-token-with-at-least-32-characters-long
+CONTROL_PLANE_JWT_SECRET=${FLOW_JWT_SECRET}
 DATABASE_URL=postgresql://postgres:postgres@db.flow.localhost:${FLOW_PORT_SUPABASE_DB}/postgres
 LOG_FORMAT=text
 CONTROLLER_MAX_JOBS=10
@@ -59,6 +62,27 @@ EOF
 # GraphQL operations return an error indicating billing is not configured.
 if [ -n "${STRIPE_API_KEY:-}" ]; then
     echo "STRIPE_API_KEY=${STRIPE_API_KEY}" >> "${FLOW_ENV_DIR}/agent-${NAME}.env"
+fi
+
+# Serve OAuth when the agent has a public HTTPS origin: that of a running
+# local:funnel, or else OAUTH_ISSUER of the invoking shell.
+# OAUTH_CONSENT_URL is the dashboard's consent page. See crates/oauth-server.
+FUNNEL_ENV="${FLOW_STACK_DIR}/funnel.env"
+if [ -f "${FUNNEL_ENV}" ] \
+    && kill -0 "$(sed -n 's/^FUNNEL_PID=//p' "${FUNNEL_ENV}")" 2>/dev/null; then
+    OAUTH_ISSUER="$(sed -n 's/^OAUTH_ISSUER=//p' "${FUNNEL_ENV}")"
+fi
+if [ -n "${OAUTH_ISSUER:-}" ]; then
+    # The key outlives the issuer, so pending approvals survive an agent restart.
+    OAUTH_KEY_FILE="${FLOW_STACK_DIR}/oauth-encryption-key"
+    if [ -z "${OAUTH_ENCRYPTION_KEY:-}" ] && [ ! -f "${OAUTH_KEY_FILE}" ]; then
+        (umask 077 && head -c 64 /dev/urandom | basenc --base64url | tr -d '=\n' > "${OAUTH_KEY_FILE}")
+    fi
+    cat >> "${FLOW_ENV_DIR}/agent-${NAME}.env" <<EOF
+OAUTH_ISSUER=${OAUTH_ISSUER}
+OAUTH_CONSENT_URL=${OAUTH_CONSENT_URL:-${FLOW_DASHBOARD_ORIGIN}/oauth/consent}
+OAUTH_ENCRYPTION_KEY=${OAUTH_ENCRYPTION_KEY:-$(cat "${OAUTH_KEY_FILE}")}
+EOF
 fi
 
 {
@@ -95,6 +119,14 @@ link_unit flow-control-plane@.target
 systemctl --user daemon-reload
 systemctl --user start "flow-control-plane@${NAME}.target"
 
+# A running agent read its env file when it started. Restart it when this run
+# changed the file, as when local:funnel starts or stops.
+if [ "${AGENT_ENV_BEFORE}" != "$(sha256sum < "${FLOW_ENV_DIR}/agent-${NAME}.env")" ] \
+    && [ -n "${AGENT_WAS_ACTIVE}" ]; then
+    echo "Agent environment changed: restarting flow-control-agent@${NAME}"
+    systemctl --user restart "flow-control-agent@${NAME}.service"
+fi
+
 # Generate this stack's flowctl profile. Every stack's profile needs explicit
 # URLs: flowctl no longer compiles in any local defaults (ports are per-stack and
 # dynamic). URLs are refreshed on every start because a checkout's index (and
@@ -103,7 +135,7 @@ systemctl --user start "flow-control-plane@${NAME}.target"
 # when a profile already exists we merge new URLs into it rather than overwrite.
 PROFILE_DIR="${HOME}/.config/flowctl"
 PROFILE_FILE="${PROFILE_DIR}/${NAME}.json"
-PG_PUBLIC_TOKEN="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+PG_PUBLIC_TOKEN="$(anon_key)"
 mkdir -p "${PROFILE_DIR}"
 if [ -f "${PROFILE_FILE}" ]; then
     # Refresh URLs and the public token in place, preserving login tokens
@@ -133,6 +165,13 @@ else
 }
 EOF
     echo "Wrote flowctl profile ${PROFILE_FILE} (use: flowctl --profile ${NAME})"
+fi
+
+# The Supabase CLI derives its anon key from the signing secret, as the same
+# claims as its well-known key. A stack with its own secret has its own key.
+if [ -s "${FLOW_STACK_DIR}/jwt-secret" ]; then
+    echo "This stack has its own signing secret. The dashboard needs its anon key:"
+    echo "  VITE_SUPABASE_ANON_KEY=${PG_PUBLIC_TOKEN}"
 fi
 
 echo "Control-plane started. Check status with: systemctl --user status flow-control-plane@${NAME}.target"
