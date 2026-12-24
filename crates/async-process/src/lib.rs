@@ -216,7 +216,7 @@ fn map_output<F: Into<std::os::fd::OwnedFd>>(f: Option<F>) -> Option<ChildOutput
 
 #[cfg(test)]
 mod test {
-    use super::{Child, Command, Status, input_output, output};
+    use super::{Child, Command, Output, Status, input_output, output};
 
     #[tokio::test]
     async fn test_wait() {
@@ -356,21 +356,33 @@ mod test {
         );
     }
 
+    // Snapshot the exit code and not the `ExitStatus`, because its Debug format
+    // differs between Rust versions.
+    fn summarize(result: std::io::Result<Output>) -> (Option<i32>, String, String) {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = result.unwrap();
+
+        (
+            status.code(),
+            String::from_utf8(stdout).unwrap(),
+            String::from_utf8(stderr).unwrap(),
+        )
+    }
+
     #[tokio::test]
     async fn test_output() {
         let result = output(Command::new("cat").arg("/this/path/does/not/exist")).await;
 
-        insta::assert_debug_snapshot!(result, @r###"
-        Ok(
-            Output {
-                status: ExitStatus(
-                    unix_wait_status(
-                        256,
-                    ),
-                ),
-                stdout: "",
-                stderr: "cat: /this/path/does/not/exist: No such file or directory\n",
-            },
+        insta::assert_debug_snapshot!(summarize(result), @r###"
+        (
+            Some(
+                1,
+            ),
+            "",
+            "cat: /this/path/does/not/exist: No such file or directory\n",
         )
         "###);
     }
@@ -383,17 +395,13 @@ mod test {
         )
         .await;
 
-        insta::assert_debug_snapshot!(result, @r###"
-        Ok(
-            Output {
-                status: ExitStatus(
-                    unix_wait_status(
-                        0,
-                    ),
-                ),
-                stdout: "Hello, world!",
-                stderr: "",
-            },
+        insta::assert_debug_snapshot!(summarize(result), @r###"
+        (
+            Some(
+                0,
+            ),
+            "Hello, world!",
+            "",
         )
         "###);
     }
