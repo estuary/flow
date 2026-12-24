@@ -1066,6 +1066,38 @@ model:
         "###);
     }
 
+    // source-mongodb emits a root "_meta_mongo_patch" property, and relies on it
+    // not being selected unless the user asks for it.
+    #[test]
+    fn test_meta_prefixed_root_property_is_not_desired() {
+        const FIXTURE: &str = r##"
+collection:
+  key: [/id]
+  schema:
+    type: object
+    properties:
+      id: {type: string}
+      value: {type: string}
+      _meta_mongo_patch: {type: string}
+    required: [id]
+model:
+  recommended: true
+case_insensitive: false
+validated:
+  id: { type: FIELD_OPTIONAL }
+  value: { type: FIELD_OPTIONAL }
+  _meta_mongo_patch: { type: FIELD_OPTIONAL }
+live: null
+"##;
+        for depth in ["true", "1", "2"] {
+            let snap = run_test(FIXTURE, &format!("model: {{recommended: {depth}}}"));
+            assert_eq!(snap.selection.values, ["id", "value"], "depth {depth}");
+            assert!(snap.conflicts.is_empty());
+        }
+        let snap = run_test(FIXTURE, "model: {require: {_meta_mongo_patch: {}}}");
+        assert_eq!(snap.selection.values, ["_meta_mongo_patch", "id", "value"]);
+    }
+
     #[test]
     fn test_case_collisions() {
         let snap = run_test(
