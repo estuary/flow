@@ -55,6 +55,7 @@ pub mod status;
 mod storage_mappings;
 mod telemetry;
 pub(crate) mod tenant;
+mod user_grants;
 
 pub(crate) use scalars::{Sensitive, UInt64};
 
@@ -114,6 +115,7 @@ pub struct QueryRoot(
     catalog_stats::CatalogStatsQuery,
     discovers::DiscoversQuery,
     publications::PublicationsQuery,
+    user_grants::UserGrantsQuery,
 );
 
 // Represents the portion of the GraphQL schema that deals with mutations.
