@@ -9,7 +9,7 @@ all communicating over Unix domain sockets in a temporary directory.
 
 - `DataPlane` — top-level handle that owns an etcd instance,
   a Gazette broker cluster, and an authenticated journal client.
-  Start one per test suite and run sub-tests against it.
+  Use `create_json_lines` and `append` to seed a journal at known offsets.
 - `DataPlaneArgs` — configuration (e.g. broker count).
 - `EtcdInstance` (`etcd.rs`) — manages a child etcd process with UDS transport.
 - `GazetteCluster` (`gazette.rs`) — manages N broker processes

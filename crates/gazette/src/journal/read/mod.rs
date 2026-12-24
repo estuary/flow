@@ -106,7 +106,11 @@ impl Client {
         // Drop to avoid holding it for the life of that RPC.
         std::mem::drop(stream);
 
-        tracing::trace!(req=?ops::DebugJson(&req), meta=?ops::DebugJson(&metadata), "fetched read metadata");
+        // The metadata can contain a signed fragment URL.
+        tracing::trace!(
+            req.journal, req.offset, metadata.offset, metadata.write_head,
+            status = ?metadata.status(), "fetched read metadata"
+        );
 
         // Use routing topology from the metadata response for subsequent
         // requests, dispatching to a broker that serves this journal rather
