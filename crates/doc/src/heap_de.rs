@@ -2,6 +2,9 @@ use super::{BumpStr, BumpVec, HeapField, HeapNode};
 use serde::de;
 use std::borrow::Cow;
 
+// Same limit as simdjson, which simd-doc uses to parse most documents.
+pub(crate) const MAX_DEPTH: usize = 1023;
+
 impl<'alloc> HeapNode<'alloc> {
     /// from_serde deserializes a HeapNode from a serde Deserializer
     /// using the provided bump allocator.
@@ -22,13 +25,15 @@ impl<'alloc> HeapNode<'alloc> {
         D: de::Deserializer<'de>,
     {
         deser
-            .deserialize_any(HeapDocVisitor { alloc })
+            .deserialize_any(HeapDocVisitor { alloc, depth: 0 })
             .map(|(node, _)| node)
     }
 }
 
+#[derive(Clone, Copy)]
 struct HeapDocVisitor<'alloc> {
     alloc: &'alloc bumpalo::Bump,
+    depth: usize,
 }
 
 impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
@@ -77,7 +82,7 @@ impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
     where
         E: de::Error,
     {
-        let Self { alloc } = self;
+        let Self { alloc, .. } = self;
         Ok((HeapNode::String(BumpStr::from_str(v, alloc)), 1))
     }
 
@@ -92,11 +97,11 @@ impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
     where
         V: de::SeqAccess<'de>,
     {
-        let Self { alloc } = self;
+        let Self { alloc, .. } = self;
         let mut arr = BumpVec::with_capacity_in(v.size_hint().unwrap_or_default(), alloc);
         let mut built_length = 1;
 
-        while let Some((value, child_delta)) = v.next_element_seed(HeapDocVisitor { alloc })? {
+        while let Some((value, child_delta)) = v.next_element_seed(self)? {
             built_length += child_delta;
             arr.push(value, alloc);
         }
@@ -107,7 +112,7 @@ impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
     where
         V: de::MapAccess<'de>,
     {
-        let Self { alloc } = self;
+        let Self { alloc, .. } = self;
 
         let mut fields = BumpVec::with_capacity_in(v.size_hint().unwrap_or_default(), alloc);
         let mut not_sorted = false;
@@ -118,7 +123,7 @@ impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
         // because it needs to allocate in order to process the escapes.
         while let Some(property) = v.next_key::<Cow<'_, str>>()? {
             let property = BumpStr::from_str(property.as_ref(), alloc);
-            let (value, child_delta) = v.next_value_seed(HeapDocVisitor { alloc })?;
+            let (value, child_delta) = v.next_value_seed(self)?;
             built_length += child_delta;
 
             not_sorted = not_sorted
@@ -145,10 +150,16 @@ impl<'alloc, 'de> de::Visitor<'de> for HeapDocVisitor<'alloc> {
 impl<'alloc, 'de> de::DeserializeSeed<'de> for HeapDocVisitor<'alloc> {
     type Value = (HeapNode<'alloc>, i32);
 
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    fn deserialize<D>(mut self, deserializer: D) -> Result<Self::Value, D::Error>
     where
         D: ::serde::Deserializer<'de>,
     {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(de::Error::custom(format_args!(
+                "document is nested more than {MAX_DEPTH} levels deep"
+            )));
+        }
         deserializer.deserialize_any(self)
     }
 }

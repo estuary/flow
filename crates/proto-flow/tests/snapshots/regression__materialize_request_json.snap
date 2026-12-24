@@ -273,7 +273,8 @@ expression: json_catalogue(ex_materialize_requests())
           "serPolicy": {
             "strTruncateAfter": 65536,
             "nestedObjTruncateAfter": 1000,
-            "arrayTruncateAfter": 1000
+            "arrayTruncateAfter": 1000,
+            "maxDepth": 500
           }
         }
       ],
@@ -533,7 +534,8 @@ expression: json_catalogue(ex_materialize_requests())
           "serPolicy": {
             "strTruncateAfter": 65536,
             "nestedObjTruncateAfter": 1000,
-            "arrayTruncateAfter": 1000
+            "arrayTruncateAfter": 1000,
+            "maxDepth": 500
           }
         }
       ],

@@ -359,6 +359,7 @@ fn ex_materialization_spec() -> flow::MaterializationSpec {
                 str_truncate_after: 1 << 16,
                 nested_obj_truncate_after: 1000,
                 array_truncate_after: 1000,
+                max_depth: 500,
             }),
             collection_index: 0,
         }],
@@ -1027,6 +1028,7 @@ fn ex_materialize_responses() -> Vec<(&'static str, materialize::Response)> {
                     str_truncate_after: 1 << 16,
                     nested_obj_truncate_after: 1000,
                     array_truncate_after: 1000,
+                    max_depth: 500,
                 }),
             }],
             generated_files: [(

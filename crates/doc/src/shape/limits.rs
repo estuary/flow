@@ -120,11 +120,43 @@ fn squash_location(shape: &mut Shape, location: &[Token]) {
     }
 }
 
+/// Allow anything inside of locations which are `depth` levels below `shape`.
+fn clear_below(shape: &mut Shape, depth: usize) {
+    let (obj, arr) = (&mut shape.object, &mut shape.array);
+
+    if depth == 0 {
+        // Something which is always empty stays that way.
+        obj.additional_properties = squash_addl(obj.additional_properties.take())
+            .filter(|_| obj.properties.is_empty() && obj.pattern_properties.is_empty());
+        obj.properties.clear();
+        obj.pattern_properties.clear();
+
+        arr.additional_items =
+            squash_addl(arr.additional_items.take()).filter(|_| arr.tuple.is_empty());
+        arr.tuple.clear();
+        return;
+    }
+
+    let children = (obj.properties.iter_mut().map(|p| &mut p.shape))
+        .chain(obj.pattern_properties.iter_mut().map(|p| &mut p.shape))
+        .chain(obj.additional_properties.as_deref_mut())
+        .chain(arr.tuple.iter_mut())
+        .chain(arr.additional_items.as_deref_mut());
+
+    for child in children {
+        clear_below(child, depth - 1);
+    }
+}
+
 /// Reduce the size/complexity of a shape while making sure that all
 /// objects that used to pass validation still do.
 /// The `limit` limits the total number of properties, and the `depth_limit` removes any
 /// properties after more than `depth_limit` levels of nesting.
 pub fn enforce_shape_complexity_limit(shape: &mut Shape, limit: usize, depth_limit: usize) {
+    // Arrays of arrays and `additional*` have no property to squash, so the loop below
+    // can't bound them. This also keeps it from visiting very deep locations, which is slow.
+    clear_below(shape, depth_limit.saturating_add(2));
+
     let locations = shape.locations();
     let mut pointers = Vec::with_capacity(locations.len());
     let mut over_depth_limit = false;
@@ -555,6 +587,40 @@ mod test {
             array_docs,
             Some((99, 1)),
         );
+    }
+
+    #[test]
+    fn test_depth_is_bounded_without_properties() {
+        fn depth(shape: &Shape) -> usize {
+            let locations = shape.locations();
+            locations.iter().map(|(ptr, ..)| ptr.0.len()).max().unwrap()
+        }
+        let arrays = |n| (0..n).fold(json!(1), |doc, _| json!([doc]));
+        let objects = |n| (0..n).fold(json!(1), |doc, _| json!({"x": doc}));
+
+        // Arrays of arrays.
+        let mut shape = Shape::nothing();
+        shape.widen(&arrays(1000));
+        enforce_shape_complexity_limit(&mut shape, 99, 12);
+        assert_eq!(depth(&shape), 14);
+        assert!(!shape.widen(&arrays(1000)));
+
+        // Each document is one level deeper, and adds to `additionalProperties`.
+        let mut shape = Shape::nothing();
+        for n in 1..100 {
+            shape.widen(&objects(n));
+            enforce_shape_complexity_limit(&mut shape, 99, 12);
+        }
+        assert_eq!(depth(&shape), 14);
+
+        // Arrays of arrays under a pattern.
+        let items = (0..20).fold(
+            json!({}),
+            |items, _| json!({"type": "array", "items": items}),
+        );
+        let mut shape = shape_from(&json!({"patternProperties": {"^x": items}}).to_string());
+        enforce_shape_complexity_limit(&mut shape, 99, 12);
+        assert_eq!(depth(&shape), 14);
     }
 
     #[test]

@@ -6152,6 +6152,9 @@ impl serde::Serialize for SerPolicy {
         if self.array_truncate_after != 0 {
             len += 1;
         }
+        if self.max_depth != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("flow.SerPolicy", len)?;
         if self.str_truncate_after != 0 {
             struct_ser.serialize_field("strTruncateAfter", &self.str_truncate_after)?;
@@ -6162,6 +6165,9 @@ impl serde::Serialize for SerPolicy {
         }
         if self.array_truncate_after != 0 {
             struct_ser.serialize_field("arrayTruncateAfter", &self.array_truncate_after)?;
+        }
+        if self.max_depth != 0 {
+            struct_ser.serialize_field("maxDepth", &self.max_depth)?;
         }
         struct_ser.end()
     }
@@ -6179,6 +6185,8 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
             "nestedObjTruncateAfter",
             "array_truncate_after",
             "arrayTruncateAfter",
+            "max_depth",
+            "maxDepth",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -6186,6 +6194,7 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
             StrTruncateAfter,
             NestedObjTruncateAfter,
             ArrayTruncateAfter,
+            MaxDepth,
             __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
@@ -6220,6 +6229,7 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
                             "arrayTruncateAfter" | "array_truncate_after" => {
                                 Ok(GeneratedField::ArrayTruncateAfter)
                             }
+                            "maxDepth" | "max_depth" => Ok(GeneratedField::MaxDepth),
                             _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
@@ -6242,6 +6252,7 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
                 let mut str_truncate_after__ = None;
                 let mut nested_obj_truncate_after__ = None;
                 let mut array_truncate_after__ = None;
+                let mut max_depth__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::StrTruncateAfter => {
@@ -6275,6 +6286,15 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
                                     .0,
                             );
                         }
+                        GeneratedField::MaxDepth => {
+                            if max_depth__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxDepth"));
+                            }
+                            max_depth__ = Some(
+                                map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?
+                                    .0,
+                            );
+                        }
                         GeneratedField::__SkipField__ => {
                             let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
@@ -6284,6 +6304,7 @@ impl<'de> serde::Deserialize<'de> for SerPolicy {
                     str_truncate_after: str_truncate_after__.unwrap_or_default(),
                     nested_obj_truncate_after: nested_obj_truncate_after__.unwrap_or_default(),
                     array_truncate_after: array_truncate_after__.unwrap_or_default(),
+                    max_depth: max_depth__.unwrap_or_default(),
                 })
             }
         }
