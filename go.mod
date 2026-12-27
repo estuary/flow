@@ -22,6 +22,8 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/sirupsen/logrus v1.10.2
 	github.com/stretchr/testify v1.12.1
+	// etcd is held at 3.6 until gazette drops gogo protobuf. 3.7 generates its types
+	// with Google protobuf, which breaks gazette's `keyspace` and `allocator`.
 	go.etcd.io/etcd/api/v3 v3.6.16
 	go.etcd.io/etcd/client/v3 v3.6.16
 	golang.org/x/net v0.64.0
@@ -110,6 +112,8 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 // indirect
+	// azblob is held at 1.8.0 until a later release no longer links apache/arrow-go
+	// into gazette.
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.0
 	github.com/Azure/azure-storage-blob-go v0.15.0
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
