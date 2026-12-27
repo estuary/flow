@@ -29,7 +29,7 @@ jobs:
 
             - name: Install build tools
               uses: jdx/mise-action@v3.4.1
-            - run: rustup upgrade
+            - run: rustup toolchain install
 
             - name: Cache Rust workspace
               uses: Swatinem/rust-cache@v2.9.3

@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v2.8.0
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
       # mise sources mise/tasks/local/stack-env for every command, and it locks
       # with flock, which macOS lacks.
       - name: Install flock

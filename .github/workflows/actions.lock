@@ -44,7 +44,6 @@ workflows:
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/flowctl-release.yaml':
         - 'actions/checkout@v2.8.0'
-        - 'dtolnay/rust-toolchain@stable'
         - 'jdx/mise-action@v3.4.1'
     '.github/workflows/label-deploy-scope.yaml':
         - 'actions/checkout@v5.1.0'
@@ -124,11 +123,6 @@ dependencies:
         commit: 'sha1-22d081ff2d3a40755e97629de92e3bcbfa7cf2ed'
         owner_id: 42048915
         repo_id: 356423100
-    'dtolnay/rust-toolchain@stable':
-        ref: 'stable'
-        commit: 'sha1-e3de266d830a87de7ef0d2a8fd0427848d6e58f1'
-        owner_id: 1940490
-        repo_id: 260749683
     'google-github-actions/auth@v2.1.13':
         ref: 'v2.1.13'
         commit: 'sha1-c200f3691d83b41bf9bbd8638997a462592937ed'
