@@ -201,7 +201,7 @@ documented inline in the proto.
   open alike — always after the RocksDB is torn down
   (`shard::rocksdb::OwnedDir`). An absent descriptor gets a tempdir the shard
   makes and owns identically.
-- **Only the `spawn_*` adapters send `Err` on a response stream, and only after
+- **Only `Service::spawn_stream` sends `Err` on a response stream, and only after
   `serve` returned.** Errors are ALWAYS passed up the stack rather than sent
   into channels. So a response stream's `Err` is the whole loop's outcome, and a
   controller which drops its request stream and reads through to `Err` or EOF

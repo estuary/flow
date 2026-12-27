@@ -10,9 +10,9 @@
 //! `Service` is monomorphized over its [`PublisherFactory`](crate::PublisherFactory)
 //! `P`, so the publish path is statically dispatched.
 //!
-//! **Only the `spawn_*` adapters below may put an `Err` on a response stream,
+//! **Only `Service::spawn_stream` may put an `Err` on a response stream,
 //! and only after `serve` has returned.** Failing a session means returning the
-//! error up the stack and letting the loop unwind; these adapters then report
+//! error up the stack and letting the loop unwind; `spawn_stream` then reports
 //! it. The rule buys two things: a response stream's `Err` is unambiguously the
 //! whole loop's outcome (never a recoverable per-session hiccup), and a
 //! controller reading to termination sees the shard's *last* word rather than
@@ -82,6 +82,28 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
         }
     }
 
+    /// Spawn the handler returned by `serve`, which responds through the sender
+    /// it's given, and return its response stream.
+    fn spawn_stream<M, F>(
+        &self,
+        serve: impl FnOnce(Self, mpsc::UnboundedSender<tonic::Result<M>>) -> F,
+    ) -> mpsc::UnboundedReceiver<tonic::Result<M>>
+    where
+        M: Send + 'static,
+        F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let (controller_tx, response_rx) = mpsc::unbounded_channel();
+        let error_tx = controller_tx.clone();
+        let handler = serve(self.clone(), controller_tx);
+
+        tokio::spawn(async move {
+            if let Err(status) = proto_grpc::catch_panic(handler).await {
+                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
+            }
+        });
+        response_rx
+    }
+
     pub fn spawn_materialize<R>(
         &self,
         controller_rx: R,
@@ -89,18 +111,9 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Materialize>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Materialize>>();
-        let error_tx = controller_tx.clone();
-
-        tokio::spawn(async move {
-            let handler = super::materialize::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+        self.spawn_stream(|service, controller_tx| {
+            super::materialize::serve(service, controller_rx, controller_tx)
+        })
     }
 
     pub fn spawn_capture<R>(
@@ -110,18 +123,9 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Capture>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Capture>>();
-        let error_tx = controller_tx.clone();
-
-        tokio::spawn(async move {
-            let handler = super::capture::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+        self.spawn_stream(|service, controller_tx| {
+            super::capture::serve(service, controller_rx, controller_tx)
+        })
     }
 
     pub fn spawn_derive<R>(
@@ -131,18 +135,9 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Derive>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Derive>>();
-        let error_tx = controller_tx.clone();
-
-        tokio::spawn(async move {
-            let handler = super::derive::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+        self.spawn_stream(|service, controller_tx| {
+            super::derive::serve(service, controller_rx, controller_tx)
+        })
     }
 }
 
