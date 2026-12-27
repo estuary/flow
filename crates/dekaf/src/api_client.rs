@@ -178,7 +178,9 @@ async fn async_connect(broker_url: &str) -> anyhow::Result<BoxedKafkaConnection>
                 })
                 .await?;
 
-            let tls_config = rustls::ClientConfig::builder()
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let tls_config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()?
                 .with_root_certificates(root_certs.to_owned())
                 .with_no_client_auth();
 

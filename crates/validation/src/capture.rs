@@ -40,7 +40,7 @@ pub async fn walk_all_captures(
         );
 
     let futures: Vec<_> = it
-        .map(|eob| async {
+        .map(|eob| async move {
             let mut local_errors = tables::Errors::new();
 
             let built_capture = walk_capture(

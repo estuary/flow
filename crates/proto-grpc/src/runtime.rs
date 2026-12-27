@@ -7,7 +7,8 @@ pub mod shuffler_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -117,7 +118,8 @@ pub mod shuffler_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ShufflerServer.
@@ -291,7 +293,8 @@ pub mod combiner_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -401,7 +404,8 @@ pub mod combiner_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with CombinerServer.
@@ -577,7 +581,8 @@ pub mod leader_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -758,7 +763,8 @@ pub mod leader_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with LeaderServer.
@@ -1038,7 +1044,8 @@ pub mod shard_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -1191,7 +1198,8 @@ pub mod shard_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ShardServer.
@@ -1476,7 +1484,8 @@ pub mod task_control_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -1606,7 +1615,8 @@ pub mod task_control_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with TaskControlServer.

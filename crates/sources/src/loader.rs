@@ -165,6 +165,9 @@ impl<F: Fetcher> Loader<F> {
             // We don't allow YAML aliases in schema documents as they're redundant
             // with JSON Schema's $ref mechanism.
             if let flow::ContentType::Catalog = content_type {
+                // Deprecated because serde_yaml is unmaintained, but catalogs are
+                // parsed with serde_yaml.
+                #[expect(deprecated)]
                 let Some(merged_dom) =
                     self.fallible(scope, yaml_merge_keys::merge_keys_serde(content_dom))
                 else {

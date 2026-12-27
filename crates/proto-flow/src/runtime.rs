@@ -110,7 +110,7 @@ pub struct ShuffleResponse {
     /// The journal offsets of each document within the requested journal.
     /// For a document at index i, its offsets are \[ offsets\[2*i\], offsets\[2*i+1\]
     /// ).
-    #[prost(int64, repeated, packed = "false", tag = "8")]
+    #[prost(int64, repeated, tag = "8")]
     pub offsets: ::prost::alloc::vec::Vec<i64>,
     /// UUIDParts of each document.
     #[prost(message, repeated, tag = "9")]
