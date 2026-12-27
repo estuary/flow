@@ -1,7 +1,6 @@
 package bindings
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"math"
@@ -61,7 +60,6 @@ func TestExtractorBasic(t *testing.T) {
 
 func TestExtractorValidation(t *testing.T) {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "8888888888888888",

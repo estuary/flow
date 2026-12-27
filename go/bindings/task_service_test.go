@@ -25,7 +25,6 @@ func TestSimpleDerive(t *testing.T) {
 	pb.RegisterGRPCDispatcher("local") // Required (only) by sqlite.InProcessServer.
 
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "../protocols/catalog/testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "9999999999999999",

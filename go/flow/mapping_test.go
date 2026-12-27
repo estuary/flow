@@ -186,7 +186,6 @@ func TestPublisherMappingIntegration(t *testing.T) {
 
 func buildCombineFixtures(t *testing.T) []Mappable {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "4444444444444444",

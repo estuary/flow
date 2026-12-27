@@ -396,3 +396,5 @@ func applyAllChanges(
 const maxEtcdTxnSize = 127
 
 var errNoChangesToApply = fmt.Errorf("there are no changes to apply")
+
+const executeTimeout = time.Minute * 5

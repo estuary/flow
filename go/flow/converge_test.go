@@ -21,7 +21,6 @@ import (
 
 func TestConvergence(t *testing.T) {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "5555555555555555",

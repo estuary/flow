@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"context"
 	"database/sql"
 	"path"
 	"testing"
@@ -16,7 +15,6 @@ func TestBuild(t *testing.T) {
 	pb.RegisterGRPCDispatcher("local") // Required (only) by sqlite.InProcessServer.
 
 	var args = BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "7777777777777777",

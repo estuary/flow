@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,8 +13,6 @@ import (
 // BuildArgs are arguments of the Build function.
 type BuildArgs struct {
 	pf.BuildAPI_Config
-	// Context of asynchronous tasks undertaken during the build.
-	Context context.Context
 	// Directory which roots fetched file:// resolutions.
 	// Or empty, if file:// resolutions are disallowed.
 	FileRoot string

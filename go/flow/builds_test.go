@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"context"
 	"database/sql"
 	"net/url"
 	"path"
@@ -56,7 +55,6 @@ func TestBuildReferenceCounting(t *testing.T) {
 func TestBuildLazyInitAndReuse(t *testing.T) {
 	var dir = t.TempDir()
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "6666666666666666",

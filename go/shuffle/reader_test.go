@@ -64,7 +64,6 @@ func TestStuffedMessageChannel(t *testing.T) {
 
 func TestConsumerIntegration(t *testing.T) {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "1111111111111111",

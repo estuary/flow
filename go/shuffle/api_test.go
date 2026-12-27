@@ -33,7 +33,6 @@ import (
 
 func TestAPIIntegrationWithFixtures(t *testing.T) {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "2222222222222222",

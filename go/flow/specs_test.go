@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"context"
 	"database/sql"
 	"path"
 	"testing"
@@ -17,7 +16,6 @@ import (
 
 func TestBuildingSpecs(t *testing.T) {
 	var args = catalog.BuildArgs{
-		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "3333333333333333",
