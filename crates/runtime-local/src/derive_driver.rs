@@ -114,7 +114,6 @@ async fn drive_one_shard<P: PublisherFactory, L: LoggerFactory>(
 
     let shard_svc = runtime_next::shard::Service::new(
         run.connector_router,
-        None,
         task_name,
         controls.publisher_factory.clone(),
         controls.logger_factory.clone(),

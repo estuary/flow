@@ -12,6 +12,7 @@ use tracing::Instrument;
 
 pub(crate) async fn serve<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: crate::shard::Service<P, L>,
+    logger: L::Logger,
     mut controller_rx: R,
     controller_tx: mpsc::UnboundedSender<tonic::Result<proto::Capture>>,
 ) -> anyhow::Result<()>
@@ -27,6 +28,7 @@ where
             } => {
                 return serve_session_loop(
                     &service,
+                    &logger,
                     &mut controller_rx,
                     &controller_tx,
                     session_loop,
@@ -42,6 +44,7 @@ where
 
 async fn serve_session_loop<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Capture>>,
     session_loop: proto::SessionLoop,
@@ -94,6 +97,7 @@ where
 
         db = serve_session(
             service,
+            logger,
             controller_rx,
             controller_tx,
             db,
@@ -114,6 +118,7 @@ where
 
 async fn serve_session<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Capture>>,
     db: crate::shard::RocksDB,
@@ -133,6 +138,7 @@ where
     let span = handler.span();
     serve_session_inner(
         service,
+        logger,
         controller_rx,
         controller_tx,
         db,
@@ -149,6 +155,7 @@ where
 
 async fn serve_session_inner<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Capture>>,
     db: crate::shard::RocksDB,
@@ -182,12 +189,11 @@ where
     let log_level = labeling.log_level();
     let shard_id = shard_id.clone();
 
-    service.set_log_level(log_level);
+    logger.set_level(log_level);
     handler.set_label(&shard_id);
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joined");
 
-    let logger = service.logger_factory.open(&service.task_name);
     let metrics = super::Metrics::new(&shard_id);
 
     _ = controller_tx.send(Ok(proto::Capture {
@@ -252,7 +258,7 @@ where
     let next_applied = bytes::Bytes::from(spec.encode_to_vec());
     db = apply_loop(
         service,
-        &logger,
+        logger,
         db,
         &labeling.task_name,
         &binding_state_keys,
@@ -298,14 +304,14 @@ where
         },
     ) = connector::start(
         &*service.connector_router,
-        &logger,
+        logger,
         &labeling.task_name,
         start,
         connector::proto::request::Kind::Capture(open.clone()),
     )
     .await?;
     let verify = crate::verify_connector("Capture", "Opened");
-    let next = connector::next(&mut connector_rx, &logger, connector::unwrap_capture);
+    let next = connector::next(&mut connector_rx, logger, connector::unwrap_capture);
     let opened = match verify.not_eof(next.await)? {
         capture::Response {
             kind: Some(capture::response::Kind::Opened(opened)),
@@ -384,7 +390,7 @@ where
         disk.take(),
         is_shard_zero,
         metrics,
-        logger,
+        logger.clone(),
         publisher,
         shapes,
         task.clone(),

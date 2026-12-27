@@ -19,7 +19,6 @@ use anyhow::Context;
 use futures::StreamExt;
 use proto_flow::flow::{CollectionSpec, TestSpec};
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicI32;
 use std::sync::{Arc, Mutex};
 
 /// A clonable ops-log sink. The user-visible logs of a run — connector stderr
@@ -454,16 +453,13 @@ fn logger_factory(
     let level = ops::LogLevel::from_str_name(level)
         .with_context(|| format!("invalid {} label {level:?}", labels::LOG_LEVEL))?;
 
-    // `Arc<dyn Fn>` isn't itself an `Fn`, so wrap it in a closure which is (and
-    // is Clone + Send + Sync, as the factory requires).
     let log_handler = log_handler.clone();
 
-    Ok(runtime_next::FnLoggerFactory::new(
-        move |log: &ops::Log| (log_handler)(log),
-        // Nothing moves this level once set: `start_sessions` passes no
-        // `set_log_level` to `runtime_next::shard::Service`.
-        Arc::new(AtomicI32::new(level as i32)),
-    ))
+    Ok(runtime_next::FnLogger(move |log: &ops::Log| {
+        if log.level <= level as i32 {
+            (log_handler)(log)
+        }
+    }))
 }
 
 /// The first step's scope of a test (empty for a test with no steps).

@@ -246,6 +246,7 @@ tower = { version = "0", features = ["util"] }
 tower-http = { version = "0", features = ["cors", "trace"] }
 tracing = "0"
 tracing-opentelemetry = { version = "0.34", default-features = false }
+tracing-core = "0"
 tracing-subscriber = { version = "0", features = [
     "time",
     "json",

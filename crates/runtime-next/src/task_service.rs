@@ -1,6 +1,6 @@
 //! CGO entry point: binds a UDS, registers the `Shard` and `Connector` gRPC
 //! services, and serves until cancellation.
-use crate::{proto, shard};
+use crate::{Logger, proto, shard};
 use anyhow::Context;
 use futures::FutureExt;
 use futures::channel::oneshot;
@@ -47,12 +47,18 @@ impl TaskService {
             tokens::jwt::parse_base64_hmac_keys_str(&consumer_auth_keys)
                 .context("parsing CONSUMER_AUTH_KEYS")?;
 
-        let log_handler = ::ops::new_encoded_json_write_handler(std::sync::Arc::new(
-            std::sync::Mutex::new(log_file),
-        ));
-        let tokio_context = crate::TokioContext::new(
+        // Every log of this task goes to the task-log file, which the Go runtime
+        // forwards to the task's ops-log journal.
+        let logger_factory = crate::TaskLoggerFactory::new(
+            ::ops::new_encoded_json_write_handler(std::sync::Arc::new(std::sync::Mutex::new(
+                log_file,
+            ))),
             ops::LogLevel::Warn,
-            log_handler.clone(),
+        );
+        // Events outside of any Shard stream log through this Logger's
+        // subscriber, which stays at the initial level.
+        let tokio_context = crate::TokioContext::new(
+            crate::LoggerFactory::open(&logger_factory, &task_name).subscriber(),
             task_name.clone(),
             worker_threads(),
         );
@@ -113,14 +119,9 @@ impl TaskService {
                 connector_svc.clone(),
                 data_plane_signer.clone(),
             )),
-            Some(tokio_context.set_log_level_fn()),
             task_name,
             crate::JournalPublisherFactory::new(publisher_factory),
-            // Each session's Logger sinks the task's log stream — connector
-            // logs and flattened runtime Events alike — to the task-log file
-            // (the same encoded-JSON handler the runtime's own tracing uses),
-            // which the Go runtime forwards to the task's ops-log journal.
-            crate::FnLoggerFactory::new(log_handler, tokio_context.log_level_handle()),
+            logger_factory,
             registry,
             Some(data_plane_signer),
             shard::Disks::Persistent {

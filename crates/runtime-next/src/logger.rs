@@ -18,9 +18,9 @@
 //!
 //! - From `service_kit` (the [`Registry`](service_kit::Registry) + `event!`
 //!   macro), which is the *operator/admin* surface — in-flight handler phases,
-//!   breadcrumb rings, an admin dashboard. That never reaches user task logs;
-//!   this seam is the one that does. Likewise ad-hoc `tracing::*` diagnostics:
-//!   anything that need *not* reach the user's task logs stays plain tracing.
+//!   breadcrumb rings, an admin dashboard. Records meant for the user belong
+//!   here. Ad-hoc `tracing::*` diagnostics reach a task's logs only where its
+//!   [`Logger::subscriber`] sends them there, as a production shard's does.
 //! - From [`Publisher`], which emits the task's *data* (captured / derived
 //!   collection documents). A [`Logger`] reports *about* the runtime, not
 //!   the data it moves.
@@ -29,10 +29,10 @@
 //! monomorphized over its concrete [`LoggerFactory`]. Every real installation
 //! is an `ops::Log` sink, differing only in where logs go:
 //!
-//! - Production shards install an [`FnLoggerFactory`] wrapping the task's
-//!   encoded-JSON log writer: connector logs and flattened events both land in
-//!   the task-log file, which the Go runtime forwards to the task's ops-log
-//!   journal.
+//! - Production shards install a [`TaskLoggerFactory`] wrapping the task's
+//!   encoded-JSON log writer: connector logs, flattened events, and the
+//!   `tracing` events of the shard's stream all land in the task-log file,
+//!   which the Go runtime forwards to the task's ops-log journal.
 //! - Leaders and unit tests install [`TracingLoggerFactory`], which renders
 //!   logs as tracing events (sidecar stderr / journald). The leader sidecar's
 //!   tracing is *not* yet forwarded to task ops-logs; bridging that gap is an
@@ -49,9 +49,9 @@ use crate::proto;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-/// Per-session logger: the sink for the task's log and event stream. The
-/// leader and shards obtain one from a [`LoggerFactory`] at the start of
-/// each session. Cheap to clone (the connector log pump holds its own handle).
+/// The sink for a task's log and event stream, obtained from a
+/// [`LoggerFactory`]. A leader opens one per session, and a shard opens one per
+/// controller stream. Cheap to clone (the connector log pump holds its own handle).
 ///
 /// Every method is synchronous and off the hot path; any async publication is
 /// the implementation's internal concern (a background drain), never an `await`
@@ -70,6 +70,19 @@ pub trait Logger: Clone + Send + Sync + 'static {
         if let Some(log) = event.to_log() {
             self.log(&log);
         }
+    }
+
+    /// Set the most verbose level which this Logger, its clones, and its
+    /// [`subscriber`](Logger::subscriber) pass. A shard calls this as each
+    /// session Joins, with the level of the task's labels. An undefined level
+    /// changes nothing. The default ignores every level, for Loggers which don't
+    /// filter by the task's.
+    fn set_level(&self, _level: ops::LogLevel) {}
+
+    /// The subscriber of `tracing` events raised while serving this Logger's
+    /// stream. The default is the caller's current subscriber.
+    fn subscriber(&self) -> tracing::Dispatch {
+        tracing::dispatcher::get_default(tracing::Dispatch::clone)
     }
 }
 
@@ -215,11 +228,11 @@ fn json_field(value: &impl serde::Serialize) -> bytes::Bytes {
         .into()
 }
 
-/// Opens a [`Logger`] for each leader / shard session. Held by the leader
+/// Opens a [`Logger`] for each leader session or shard stream. Held by the leader
 /// [`Service`](crate::leader::Service) and shard [`Service`](crate::shard::Service),
 /// which are monomorphized over it.
 pub trait LoggerFactory: Clone + Send + Sync + 'static {
-    /// Concrete per-session logger this factory produces.
+    /// Concrete logger this factory produces.
     type Logger: Logger;
 
     /// Open a [`Logger`] bound to the given task. `task_name` identifies the
@@ -228,54 +241,82 @@ pub trait LoggerFactory: Clone + Send + Sync + 'static {
     fn open(&self, task_name: &str) -> Self::Logger;
 }
 
-/// [`Logger`] whose [`log`](Logger::log) forwards to a `Fn(&ops::Log)`.
-/// Events flatten through the default [`event`](Logger::event) into the same
-/// `Fn`. The production shard install: the `Fn` is the task's encoded-JSON
-/// log writer, so connector logs and runtime events both reach the task-log
-/// file.
-///
-/// Records more verbose than the shared `log_level` are dropped: this seam
-/// bypasses `tracing`, so it re-applies the same threshold (from the same
-/// atomic) as [`TokioContext`](crate::TokioContext)'s tracing filter.
+/// [`Logger`] which forwards every record, connector logs and flattened events
+/// alike, to a `Fn(&ops::Log)`. It's also the [`LoggerFactory`] of its clones.
 #[derive(Clone)]
-pub struct FnLogger<F> {
-    log_handler: F,
-    log_level: Arc<AtomicI32>,
-}
+pub struct FnLogger<F>(pub F);
 
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for FnLogger<F> {
+    fn log(&self, log: &ops::Log) {
+        (self.0)(log)
+    }
+}
+
+impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLogger<F> {
+    type Logger = Self;
+
+    fn open(&self, _task_name: &str) -> Self {
+        self.clone()
+    }
+}
+
+/// [`Logger`] of a production shard's stream. Connector logs, runtime events,
+/// and the stream's `tracing` events all forward to one `Fn(&ops::Log)`, and
+/// are filtered by one level. That level belongs to the stream, so streams
+/// which share a tokio runtime don't change one another's.
+#[derive(Clone)]
+pub struct TaskLogger<F> {
+    log_handler: F,
+    log_level: Arc<AtomicI32>,
+    subscriber: tracing::Dispatch,
+}
+
+impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for TaskLogger<F> {
+    // This path bypasses `tracing`, so it applies the subscriber's threshold itself.
     fn log(&self, log: &ops::Log) {
         if log.level <= self.log_level.load(Ordering::Relaxed) {
             (self.log_handler)(log)
         }
     }
+
+    fn set_level(&self, level: ops::LogLevel) {
+        if level != ops::LogLevel::UndefinedLevel {
+            self.log_level.store(level as i32, Ordering::Relaxed);
+        }
+    }
+
+    fn subscriber(&self) -> tracing::Dispatch {
+        self.subscriber.clone()
+    }
 }
 
-/// [`LoggerFactory`] producing [`FnLogger`]s. Each session's logger is a
-/// clone of the wrapped log handler; the handler is shared, the per-session
-/// logger is a cheap clone.
+/// [`LoggerFactory`] producing [`TaskLogger`]s, which share its log handler.
+/// Each begins at `initial_level`, which holds until its first session Joins.
 #[derive(Clone)]
-pub struct FnLoggerFactory<F> {
+pub struct TaskLoggerFactory<F> {
     log_handler: F,
-    log_level: Arc<AtomicI32>,
+    initial_level: ops::LogLevel,
 }
 
-impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> FnLoggerFactory<F> {
-    pub fn new(log_handler: F, log_level: Arc<AtomicI32>) -> Self {
+impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> TaskLoggerFactory<F> {
+    pub fn new(log_handler: F, initial_level: ops::LogLevel) -> Self {
         Self {
             log_handler,
-            log_level,
+            initial_level,
         }
     }
 }
 
-impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLoggerFactory<F> {
-    type Logger = FnLogger<F>;
+impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for TaskLoggerFactory<F> {
+    type Logger = TaskLogger<F>;
 
-    fn open(&self, _task_name: &str) -> FnLogger<F> {
-        FnLogger {
+    fn open(&self, _task_name: &str) -> TaskLogger<F> {
+        let log_level = Arc::new(AtomicI32::new(self.initial_level as i32));
+
+        TaskLogger {
+            subscriber: crate::subscriber::new(self.log_handler.clone(), log_level.clone()),
             log_handler: self.log_handler.clone(),
-            log_level: self.log_level.clone(),
+            log_level,
         }
     }
 }
@@ -458,15 +499,14 @@ mod test {
     }
 
     #[test]
-    fn fn_logger_filters_by_level() {
+    fn task_logger_filters_by_level() {
         let sink = Arc::new(std::sync::Mutex::new(Vec::<(i32, String)>::new()));
-        let level = Arc::new(AtomicI32::new(ops::LogLevel::Info as i32));
 
         let factory = {
             let sink = sink.clone();
-            FnLoggerFactory::new(
+            TaskLoggerFactory::new(
                 move |log: &ops::Log| sink.lock().unwrap().push((log.level, log.message.clone())),
-                level.clone(),
+                ops::LogLevel::Info,
             )
         };
         let logger = factory.open("acmeCo/task");
@@ -495,7 +535,7 @@ mod test {
         logger.event(LogEvent::Persist { persist: &persist });
 
         // Lowering the level to Debug surfaces the same Persist event.
-        level.store(ops::LogLevel::Debug as i32, Ordering::Relaxed);
+        logger.set_level(ops::LogLevel::Debug);
         logger.event(LogEvent::Persist { persist: &persist });
 
         let got = sink.lock().unwrap().clone();
@@ -510,5 +550,20 @@ mod test {
                 ),
             ]
         );
+    }
+
+    /// Spans outlive a poll of the stream which made them. A runtime drops an
+    /// aborted stream outside of its subscriber, and a transport shared between
+    /// streams holds the span of its caller.
+    #[test]
+    fn span_of_one_logger_closes_under_another() {
+        let factory = TaskLoggerFactory::new(|_: &ops::Log| (), ops::LogLevel::Debug);
+        let (a, b) = (factory.open("acmeCo/a"), factory.open("acmeCo/b"));
+
+        let child = tracing::dispatcher::with_default(&a.subscriber(), || {
+            tracing::info_span!("parent").in_scope(|| tracing::debug_span!("child"))
+        });
+        assert!(!child.is_none());
+        tracing::dispatcher::with_default(&b.subscriber(), || std::mem::drop(child));
     }
 }

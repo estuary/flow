@@ -56,7 +56,7 @@ impl runtime_next::LoggerFactory for PreviewLoggerFactory {
     }
 }
 
-/// Per-session preview logger. Cheap to clone (the connector log pump holds
+/// Preview logger of one Shard stream or leader session. Cheap to clone (the connector log pump holds
 /// its own handle); all fields are `Copy`.
 #[derive(Clone)]
 pub struct PreviewLogger {

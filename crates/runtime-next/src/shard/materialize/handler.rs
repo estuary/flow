@@ -10,6 +10,7 @@ use tracing::Instrument;
 
 pub(crate) async fn serve<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: crate::shard::Service<P, L>,
+    logger: L::Logger,
     controller_rx: R,
     controller_tx: mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
 ) -> anyhow::Result<()>
@@ -29,6 +30,7 @@ where
             } => {
                 return serve_session_loop(
                     &service,
+                    &logger,
                     &mut controller_rx,
                     &controller_tx,
                     session_loop,
@@ -47,10 +49,10 @@ where
 /// outside the session's long-lived connector stream.
 pub async fn serve_apply<P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     apply: materialize::request::Apply,
     start: connector::proto::request::Start,
 ) -> anyhow::Result<proto::Materialize> {
-    let logger = service.logger_factory.open(&service.task_name);
     let execution = apply
         .materialization
         .as_ref()
@@ -102,6 +104,7 @@ pub async fn serve_apply<P: crate::PublisherFactory, L: crate::LoggerFactory>(
 
 async fn serve_session_loop<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
     session_loop: proto::SessionLoop,
@@ -140,6 +143,7 @@ where
             } => {
                 db = serve_session(
                     service,
+                    logger,
                     controller_rx,
                     controller_tx,
                     db,
@@ -176,6 +180,7 @@ where
 
 async fn serve_session<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
     db: crate::shard::RocksDB,
@@ -194,6 +199,7 @@ where
     let span = handler.span();
     serve_session_inner(
         service,
+        logger,
         controller_rx,
         controller_tx,
         db,
@@ -209,6 +215,7 @@ where
 
 async fn serve_session_inner<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
     db: crate::shard::RocksDB,
@@ -238,14 +245,13 @@ where
     let shard_index = join.shard_index;
     let shuffle_directory = join.shuffle_directory.clone();
 
-    service.set_log_level(log_level);
+    logger.set_level(log_level);
 
     handler.set_label(&shard_id);
     handler.set_field("shard_index", shard_index);
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joining");
 
-    let logger = service.logger_factory.open(&service.task_name);
     let metrics = super::Metrics::new(&shard_id);
 
     service_kit::event!(
@@ -320,7 +326,7 @@ where
         leader_rx,
         leader_tx,
         log_level,
-        &logger,
+        logger,
         service,
         shard_index,
         shuffle_directory,
@@ -347,7 +353,7 @@ where
         &mut connector_rx,
         controller_rx,
         &mut leader_rx,
-        &logger,
+        logger,
         max_pinned_segments,
         shuffle_reader,
     )

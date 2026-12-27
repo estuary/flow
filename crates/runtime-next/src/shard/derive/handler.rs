@@ -1,4 +1,5 @@
 use super::startup;
+use crate::Logger as _;
 use crate::proto;
 use anyhow::Context;
 use futures::StreamExt;
@@ -7,6 +8,7 @@ use tracing::Instrument;
 
 pub(crate) async fn serve<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: crate::shard::Service<P, L>,
+    logger: L::Logger,
     controller_rx: R,
     controller_tx: mpsc::UnboundedSender<tonic::Result<proto::Derive>>,
 ) -> anyhow::Result<()>
@@ -26,6 +28,7 @@ where
             } => {
                 return serve_session_loop(
                     &service,
+                    &logger,
                     &mut controller_rx,
                     &controller_tx,
                     session_loop,
@@ -41,6 +44,7 @@ where
 
 async fn serve_session_loop<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Derive>>,
     session_loop: proto::SessionLoop,
@@ -85,6 +89,7 @@ where
             } => {
                 db = serve_session(
                     service,
+                    logger,
                     controller_rx,
                     controller_tx,
                     db,
@@ -115,6 +120,7 @@ where
 
 async fn serve_session<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Derive>>,
     db: crate::shard::RocksDB,
@@ -132,6 +138,7 @@ where
     let span = handler.span();
     serve_session_inner(
         service,
+        logger,
         controller_rx,
         controller_tx,
         db,
@@ -149,6 +156,7 @@ where
 
 async fn serve_session_inner<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     controller_rx: &mut R,
     controller_tx: &mpsc::UnboundedSender<tonic::Result<proto::Derive>>,
     db: crate::shard::RocksDB,
@@ -180,14 +188,13 @@ where
     let shard_index = join.shard_index;
     let shuffle_directory = join.shuffle_directory.clone();
 
-    service.set_log_level(log_level);
+    logger.set_level(log_level);
 
     handler.set_label(&shard_id);
     handler.set_field("shard_index", shard_index);
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joining");
 
-    let logger = service.logger_factory.open(&service.task_name);
     let metrics = super::Metrics::new(&shard_id);
 
     service_kit::event!(
@@ -259,7 +266,7 @@ where
         leader_rx,
         leader_tx,
         log_level,
-        &logger,
+        logger,
         service,
         shard_id,
         shard_index,
@@ -282,7 +289,7 @@ where
         disk.take(),
         leader_tx,
         metrics,
-        logger,
+        logger.clone(),
         publisher,
         std::sync::Arc::new(task),
         shape,

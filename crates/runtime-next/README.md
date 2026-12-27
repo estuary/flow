@@ -68,8 +68,9 @@ src/
 ├── logger.rs          # Logger / LoggerFactory traits: the task's log + event stream
 │                       #   (connector log sink + structured Events — persist / applied /
 │                       #   spec-update / inferred-schema — which flatten to logs via
-│                       #   LogEvent::to_log). Production shards install FnLoggerFactory
+│                       #   LogEvent::to_log). Production shards install TaskLoggerFactory
 │                       #   (→ task-log file); leaders & tests install TracingLogger
+├── subscriber.rs      # tracing subscribers which route a Shard stream's events to its Logger
 ├── patches.rs         # wire format for connector-state patch streams
 │
 ├── leader/            # sidecar Leader service

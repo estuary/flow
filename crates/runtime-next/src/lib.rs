@@ -37,11 +37,13 @@ pub mod logger;
 pub mod patches;
 pub mod publish;
 pub mod shard;
+mod subscriber;
 mod task_service;
 
 pub use leader::{Service, ShuffleServiceFactory, ShuffleSession, ShuffleSessionFactory};
 pub use logger::{
-    FnLogger, FnLoggerFactory, LogEvent, Logger, LoggerFactory, TracingLogger, TracingLoggerFactory,
+    FnLogger, LogEvent, Logger, LoggerFactory, TaskLogger, TaskLoggerFactory, TracingLogger,
+    TracingLoggerFactory,
 };
 pub use publish::{
     JournalPublisher, JournalPublisherFactory, Publisher, PublisherFactory, RecordingPublisher,
