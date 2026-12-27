@@ -21,6 +21,7 @@ import (
 	"github.com/estuary/flow/go/gazette/message"
 	"github.com/estuary/flow/go/labels"
 	"github.com/estuary/flow/go/network"
+	"github.com/estuary/flow/go/overlay"
 	pcn "github.com/estuary/flow/go/protocols/connector"
 	pf "github.com/estuary/flow/go/protocols/flow"
 	"github.com/estuary/flow/go/protocols/ops"
@@ -368,6 +369,13 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 		pr.NewVerifiedTaskControlServer(taskControl, f.service.Verifier))
 	args.Server.HTTPMux.Handle(TaskControlSyncNowPath,
 		config.Consumer.CORSWrapper(&taskControlHTTP{relay: taskControl, verifier: f.service.Verifier}))
+
+	overlayOpener, err := overlay.NewOpener(config.Consumer.AuthKeys)
+	if err != nil {
+		return fmt.Errorf("building overlay opener: %w", err)
+	}
+	args.Server.HTTPMux.Handle(OverlayDecryptPath,
+		config.Consumer.CORSWrapper(&overlayHTTP{opener: overlayOpener, verifier: f.service.Verifier}))
 
 	pf.RegisterNetworkProxyServer(args.Server.GRPCServer,
 		pf.NewVerifiedNetworkProxyServer(&network.ProxyServer{Resolver: args.Service.Resolver}, f.service.Verifier))
