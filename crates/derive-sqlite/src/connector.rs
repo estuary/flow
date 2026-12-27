@@ -46,13 +46,13 @@ where
 {
     let (mut response_tx, response_rx) = mpsc::channel(16);
 
-    tokio::runtime::Handle::current().spawn_blocking(move || {
+    tokio::runtime::Handle::current().spawn_blocking(ops::tracing::inherit_subscriber(move || {
         futures::executor::block_on(async move {
             if let Err(status) = serve(request_rx, vfs_uri, &mut response_tx).await {
                 _ = response_tx.send(Err(status)).await;
             }
         })
-    });
+    }));
 
     response_rx
 }

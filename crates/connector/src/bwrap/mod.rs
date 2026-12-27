@@ -71,9 +71,11 @@ pub(crate) async fn connect<P: crate::protocol::Protocol>(
     let argv = inspection.get_argv()?;
 
     let mounts = mount.parent().expect("mount has a parent").to_owned();
-    tokio::task::spawn_blocking(move || sweep_stale_mounts(&mounts))
-        .await
-        .context("sweep of stale connector mounts panicked")?;
+    tokio::task::spawn_blocking(ops::tracing::inherit_subscriber(move || {
+        sweep_stale_mounts(&mounts)
+    }))
+    .await
+    .context("sweep of stale connector mounts panicked")?;
 
     let tmp = mount.join("tmp");
     std::fs::create_dir(&tmp).context("creating the connector's /tmp")?;

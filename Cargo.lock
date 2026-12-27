@@ -3217,6 +3217,7 @@ dependencies = [
  "futures",
  "insta",
  "json",
+ "ops",
  "prost",
  "proto-flow",
  "rusqlite",

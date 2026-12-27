@@ -24,6 +24,7 @@ use super::{Eligible, TaskEgress, Vmm, plan, record, release};
 use anyhow::Context;
 use proto_flow::runtime;
 use std::time::Duration;
+use tracing::instrument::WithSubscriber;
 
 /// The deadline for connector-init's readiness byte and the following dial.
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
@@ -123,7 +124,7 @@ pub(crate) async fn start(
     };
     let (launched_tx, launched_rx) = tokio::sync::oneshot::channel();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(lifecycle(input, launched_tx, stop_rx));
+    tokio::spawn(lifecycle(input, launched_tx, stop_rx).with_current_subscriber());
 
     // Dropping this future, as an abandoned start does, drops the receiver,
     // which the task watches for.
@@ -396,13 +397,16 @@ async fn run_vmm(
 
     let (ready_tx, ready_rx) = futures::channel::oneshot::channel();
     let (overflow_tx, mut overflow_rx) = futures::channel::oneshot::channel();
-    let pump = tokio::spawn(crate::container::pump_stderr(
-        tokio::io::BufReader::new(child.stderr.take().expect("stderr is piped")),
-        ready_tx,
-        overflow_tx,
-        crate::container::STDERR_BUDGET,
-        plan.name.clone(),
-    ));
+    let pump = tokio::spawn(
+        crate::container::pump_stderr(
+            tokio::io::BufReader::new(child.stderr.take().expect("stderr is piped")),
+            ready_tx,
+            overflow_tx,
+            crate::container::STDERR_BUDGET,
+            plan.name.clone(),
+        )
+        .with_current_subscriber(),
+    );
     owner.attached = Some(Attached { child, pump });
     let child = &mut owner.attached.as_mut().expect("attached just now").child;
 

@@ -99,6 +99,14 @@ where
     }
 }
 
+/// Wrap `f` to run under the caller's current subscriber. Use it for closures
+/// of a blocking pool, whose threads don't inherit one. Its counterpart for
+/// futures is `tracing::instrument::WithSubscriber::with_current_subscriber`.
+pub fn inherit_subscriber<T>(f: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let subscriber = tracing::dispatcher::get_default(tracing::Dispatch::clone);
+    move || tracing::dispatcher::with_default(&subscriber, f)
+}
+
 pub struct FieldVisitor<'a>(pub &'a mut Log);
 
 impl<'a> FieldVisitor<'a> {

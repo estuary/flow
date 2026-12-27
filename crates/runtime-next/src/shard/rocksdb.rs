@@ -59,7 +59,9 @@ impl RocksDB {
         let (opts, path, _dir) = unpack_descriptor(desc)?;
 
         let db = runtime::Handle::current()
-            .spawn_blocking(move || Self::open_blocking(opts, path))
+            .spawn_blocking(ops::tracing::inherit_subscriber(move || {
+                Self::open_blocking(opts, path)
+            }))
             .await
             .unwrap()?;
 
@@ -122,10 +124,10 @@ impl RocksDB {
         wo: rocksdb::WriteOptions,
     ) -> Result<Self, rocksdb::Error> {
         runtime::Handle::current()
-            .spawn_blocking(move || {
+            .spawn_blocking(ops::tracing::inherit_subscriber(move || {
                 self.db.write_opt(wb, &wo)?;
                 Ok(self)
-            })
+            }))
             .await
             .unwrap()
     }
@@ -185,14 +187,14 @@ impl RocksDB {
     /// [`Self::scan`] reports as `Recover.connector_state_json`, without a scan.
     pub async fn get_connector_state(self) -> anyhow::Result<(Self, bytes::Bytes)> {
         runtime::Handle::current()
-            .spawn_blocking(move || {
+            .spawn_blocking(ops::tracing::inherit_subscriber(move || {
                 let state = self
                     .db
                     .get(recovery::KEY_CONNECTOR_STATE)
                     .context("RocksDB connector-state read")?;
 
                 Ok((self, state.map(bytes::Bytes::from).unwrap_or_default()))
-            })
+            }))
             .await
             .unwrap()
     }
@@ -231,7 +233,7 @@ impl RocksDB {
 
         async move {
             runtime::Handle::current()
-                .spawn_blocking(move || {
+                .spawn_blocking(ops::tracing::inherit_subscriber(move || {
                     let mut recover = proto::Recover::default();
                     let mut committed_frontier: Vec<shuffle::JournalFrontier> = Vec::new();
                     let mut hinted_frontier: Vec<shuffle::JournalFrontier> = Vec::new();
@@ -320,7 +322,7 @@ impl RocksDB {
                     );
 
                     Ok((self, recover))
-                })
+                }))
                 .await
                 .unwrap()
         }

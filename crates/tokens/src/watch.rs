@@ -4,6 +4,7 @@ use crate::{
 };
 use futures::future::OptionFuture;
 use std::sync::Arc;
+use tracing::instrument::WithSubscriber;
 
 /// Cell is a Watch implemented as a Mutex-protected Arc of a Refresh Token.
 struct Cell<Token>(std::sync::Mutex<Arc<Refresh<Token>>>);
@@ -174,7 +175,8 @@ where
                 dropped = Box::pin(next_dropped);
             }
         }
-    });
+    }
+    .with_current_subscriber());
 
     pending
 }

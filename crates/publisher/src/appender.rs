@@ -1,6 +1,7 @@
 use futures::StreamExt;
 use proto_gazette::broker;
 use std::sync::Arc;
+use tracing::instrument::WithSubscriber;
 
 /// An Appender manages a pipeline of sequential appends directed to a single journal.
 pub struct Appender {
@@ -228,7 +229,8 @@ impl Appender {
                     None => unreachable!("append stream does not EOF without Ok response"),
                 }
             }
-        });
+        }
+        .with_current_subscriber());
         self.state = AppendState::InFlight(handle);
 
         Ok(())

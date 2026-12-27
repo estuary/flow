@@ -8,6 +8,7 @@ use futures::FutureExt;
 use futures::channel::oneshot;
 use std::collections::{BTreeMap, BTreeSet};
 use tokio::io::AsyncBufReadExt;
+use tracing::instrument::WithSubscriber;
 
 // Port on which flow-connector-init listens for requests.
 // This is its default, made explicit here.
@@ -213,13 +214,16 @@ pub(crate) async fn run(
     let (overflow_tx, mut overflow_rx) = oneshot::channel::<()>();
 
     let stderr = process.stderr.take().unwrap();
-    tokio::spawn(pump_stderr(
-        tokio::io::BufReader::new(stderr),
-        ready_tx,
-        overflow_tx,
-        STDERR_BUDGET,
-        name.clone(),
-    ));
+    tokio::spawn(
+        pump_stderr(
+            tokio::io::BufReader::new(stderr),
+            ready_tx,
+            overflow_tx,
+            STDERR_BUDGET,
+            name.clone(),
+        )
+        .with_current_subscriber(),
+    );
 
     // Wait for container to become ready, or close its stderr (likely due to a crash),
     // or for a minute to elapse (timeout). Either is an internal failure,

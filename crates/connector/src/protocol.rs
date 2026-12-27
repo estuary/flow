@@ -16,6 +16,7 @@ use crate::proto;
 use anyhow::Context;
 use futures::{FutureExt, StreamExt};
 use proto_flow::flow;
+use tracing::instrument::WithSubscriber;
 
 /// Everything a connector start needs from its [`Service`](crate::Service) and
 /// the client's `Start` request.
@@ -455,15 +456,18 @@ pub(crate) async fn start_task_update(
     write_task_update(mount, task_update, &token).await?;
 
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
-    tokio::spawn(refresh_task_update(
-        task_update.clone(),
-        task_type,
-        task_name.to_string(),
-        build.map(str::to_string),
-        mount.to_owned(),
-        log_sink.clone(),
-        stop_rx,
-    ));
+    tokio::spawn(
+        refresh_task_update(
+            task_update.clone(),
+            task_type,
+            task_name.to_string(),
+            build.map(str::to_string),
+            mount.to_owned(),
+            log_sink.clone(),
+            stop_rx,
+        )
+        .with_current_subscriber(),
+    );
     Ok(Some(stop_tx))
 }
 

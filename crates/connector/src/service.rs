@@ -8,6 +8,7 @@ use crate::proto;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
+use tracing::instrument::WithSubscriber;
 
 /// What a connector needs in order to update its task configuration and secrets:
 /// the signer of the token which authorizes it, and the two services it calls.
@@ -202,13 +203,17 @@ impl Service {
         let service = self.clone();
         let error_tx = response_tx.clone();
 
-        tokio::spawn(async move {
-            let handler =
-                crate::serve::serve(service, transport, verified, request_rx, response_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                _ = error_tx.send(Err(status)).await; // The ONLY send of Err.
+        tokio::spawn(
+            async move {
+                let handler =
+                    crate::serve::serve(service, transport, verified, request_rx, response_tx);
+                if let Err(status) = proto_grpc::catch_panic(handler).await {
+                    _ = error_tx.send(Err(status)).await; // The ONLY send of Err.
+                }
             }
-        });
+            // An in-process caller's subscriber receives this connector's events.
+            .with_current_subscriber(),
+        );
     }
 }
 

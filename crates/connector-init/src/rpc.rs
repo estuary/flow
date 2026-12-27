@@ -4,6 +4,7 @@ use futures::{StreamExt, TryStreamExt};
 use prost::Message;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tonic::Status;
+use tracing::instrument::WithSubscriber;
 
 pub fn new_command<S: AsRef<str>>(entrypoint: &[S]) -> async_process::Command {
     // Split `entrypoint` into the binary and its arguments.
@@ -96,7 +97,9 @@ where
     )
     .map_err(|err| map_status("failed to process connector output", err));
     // Spawn a concurrent task that services the connector and forwards to its stdin.
-    let connector = tokio::spawn(service_connector(connector, codec, requests, log_handler));
+    let connector = tokio::spawn(
+        service_connector(connector, codec, requests, log_handler).with_current_subscriber(),
+    );
     // Ensure `connector` is aborted (and the process killed) if our response stream is dropped.
     let connector = AutoAbortHandle(connector);
     // Map to a Stream that awaits `connector`, reports its exit, and returns
@@ -184,11 +187,9 @@ where
     // apart from our stdin writes below: a connector blocked writing its stderr
     // may stop reading its stdin, and a blocked stdin write must not stop stderr
     // from draining.
-    let last_log = AutoAbortHandle(tokio::spawn(process_logs(
-        stderr,
-        log_handler,
-        std::time::SystemTime::now,
-    )));
+    let last_log = AutoAbortHandle(tokio::spawn(
+        process_logs(stderr, log_handler, std::time::SystemTime::now).with_current_subscriber(),
+    ));
 
     // Future which awaits the connector's exit and stderr result, and returns
     // its exit status and final log.

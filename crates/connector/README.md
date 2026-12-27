@@ -87,7 +87,8 @@ its initial request.
 
 Task logs are `ops::Log` frames: the connector's stderr, records from
 `connector_init::serve` such as the exit status, and this crate's own records
-through `LogSink`. `tracing` is application logging, and never reaches task logs.
+through `LogSink`. `tracing` is application logging. Within a reactor it follows
+the caller's subscriber, which writes it to the task's logs at the task's level.
 
 `docker run`'s stderr is application logging. It carries container-runtime
 errors and `flow-connector-init`'s `tracing` output, which `container::pump_stderr`

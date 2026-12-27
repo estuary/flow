@@ -12,6 +12,7 @@ license.workspace = true
 doc = { path = "../doc" }
 extractors = { path = "../extractors" }
 json = { path = "../json" }
+ops = { path = "../ops" }
 proto-flow = { path = "../proto-flow" }
 simd-doc = { path = "../simd-doc" }
 

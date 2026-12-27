@@ -212,11 +212,11 @@ async fn download(
         while let Some(path) = downloaded_rx.recv().await {
             let rootfs = rootfs.clone();
 
-            tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(ops::tracing::inherit_subscriber(move || {
                 let layer = std::fs::File::open(&path)?;
                 super::flatten::apply_layer(&rootfs, layer)?;
                 std::fs::remove_file(&path).context("removing unpacked layer")
-            })
+            }))
             .await
             .context("layer unpack panicked")??;
         }
