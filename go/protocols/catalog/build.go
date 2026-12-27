@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
+	"path/filepath"
 
 	"github.com/estuary/flow/go/pkgbin"
 	pf "github.com/estuary/flow/go/protocols/flow"
@@ -13,8 +13,7 @@ import (
 // BuildArgs are arguments of the Build function.
 type BuildArgs struct {
 	pf.BuildAPI_Config
-	// Directory which roots fetched file:// resolutions.
-	// Or empty, if file:// resolutions are disallowed.
+	// Directory which roots fetched file:// resolutions. Required.
 	FileRoot string
 }
 
@@ -31,15 +30,9 @@ func Build(args BuildArgs) error {
 		return fmt.Errorf("finding flowctl binary: %w", err)
 	}
 
-	// A number of existing Go tests use a relative FileRoot
-	// which must be evaluated against the current working directory
-	// to resolve to an absolute path, as required by `flowctl`.
-	if !path.IsAbs(args.FileRoot) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return fmt.Errorf("getting current working directory: %w", err)
-		}
-		args.FileRoot = path.Join(cwd, args.FileRoot)
+	// Tests use a relative FileRoot, but `flowctl` requires an absolute path.
+	if args.FileRoot, err = filepath.Abs(args.FileRoot); err != nil {
+		return fmt.Errorf("resolving FileRoot: %w", err)
 	}
 
 	var v = []string{

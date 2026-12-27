@@ -6,14 +6,11 @@ import (
 	"testing"
 
 	"github.com/bradleyjkemp/cupaloy"
-	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	pf "github.com/estuary/flow/go/protocols/flow"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBuild(t *testing.T) {
-	pb.RegisterGRPCDispatcher("local") // Required (only) by sqlite.InProcessServer.
-
 	var args = BuildArgs{
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
