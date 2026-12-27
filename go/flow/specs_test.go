@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/bradleyjkemp/cupaloy"
-	"github.com/estuary/flow/go/bindings"
 	flowLabels "github.com/estuary/flow/go/labels"
 	"github.com/estuary/flow/go/protocols/catalog"
 	"github.com/estuary/flow/go/protocols/fdb/tuple"
@@ -17,7 +16,7 @@ import (
 )
 
 func TestBuildingSpecs(t *testing.T) {
-	var args = bindings.BuildArgs{
+	var args = catalog.BuildArgs{
 		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
@@ -26,7 +25,7 @@ func TestBuildingSpecs(t *testing.T) {
 			Source:     "file:///specs_test.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, bindings.BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var collection *pf.CollectionSpec
 	var derivation *pf.CollectionSpec

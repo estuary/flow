@@ -60,7 +60,7 @@ func TestExtractorBasic(t *testing.T) {
 }
 
 func TestExtractorValidation(t *testing.T) {
-	var args = BuildArgs{
+	var args = catalog.BuildArgs{
 		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
@@ -69,7 +69,7 @@ func TestExtractorValidation(t *testing.T) {
 			Source:     "file:///int-string.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var collection *pf.CollectionSpec
 

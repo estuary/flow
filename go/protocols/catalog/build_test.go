@@ -1,4 +1,4 @@
-package bindings
+package catalog
 
 import (
 	"context"
@@ -8,12 +8,11 @@ import (
 
 	"github.com/bradleyjkemp/cupaloy"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
-	"github.com/estuary/flow/go/protocols/catalog"
 	pf "github.com/estuary/flow/go/protocols/flow"
 	"github.com/stretchr/testify/require"
 )
 
-func TestBuildCatalog(t *testing.T) {
+func TestBuild(t *testing.T) {
 	pb.RegisterGRPCDispatcher("local") // Required (only) by sqlite.InProcessServer.
 
 	var args = BuildArgs{
@@ -25,53 +24,53 @@ func TestBuildCatalog(t *testing.T) {
 			Source:     "file:///build.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, BuildCatalog(args))
+	require.NoError(t, Build(args))
 
-	require.NoError(t, catalog.Extract(args.BuildDb, func(db *sql.DB) error {
+	require.NoError(t, Extract(args.BuildDb, func(db *sql.DB) error {
 		t.Run("config", func(t *testing.T) {
-			var out, err = catalog.LoadBuildConfig(db)
+			var out, err = LoadBuildConfig(db)
 			require.NoError(t, err)
 
 			out.BuildDb = "/stable/path/build.db"
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("all-collections", func(t *testing.T) {
-			var out, err = catalog.LoadAllCollections(db)
+			var out, err = LoadAllCollections(db)
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("one-collection", func(t *testing.T) {
-			var out, err = catalog.LoadCollection(db, "a/collection")
+			var out, err = LoadCollection(db, "a/collection")
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("one-capture", func(t *testing.T) {
-			var out, err = catalog.LoadCapture(db, "example/capture")
+			var out, err = LoadCapture(db, "example/capture")
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("one-derivation", func(t *testing.T) {
-			var out, err = catalog.LoadCollection(db, "a/derivation")
+			var out, err = LoadCollection(db, "a/derivation")
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("one-materialization", func(t *testing.T) {
-			var out, err = catalog.LoadMaterialization(db, "example/materialization")
+			var out, err = LoadMaterialization(db, "example/materialization")
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("all-captures", func(t *testing.T) {
-			var out, err = catalog.LoadAllCaptures(db)
+			var out, err = LoadAllCaptures(db)
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("all-materializations", func(t *testing.T) {
-			var out, err = catalog.LoadAllMaterializations(db)
+			var out, err = LoadAllMaterializations(db)
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})
 		t.Run("all-tests", func(t *testing.T) {
-			var out, err = catalog.LoadAllTests(db)
+			var out, err = LoadAllTests(db)
 			require.NoError(t, err)
 			cupaloy.SnapshotT(t, out)
 		})

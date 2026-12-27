@@ -1,7 +1,5 @@
-package bindings
+package catalog
 
-// #include "../../crates/bindings/flow_bindings.h"
-import "C"
 import (
 	"context"
 	"fmt"
@@ -13,7 +11,7 @@ import (
 	pf "github.com/estuary/flow/go/protocols/flow"
 )
 
-// BuildArgs are arguments of the BuildCatalog function.
+// BuildArgs are arguments of the Build function.
 type BuildArgs struct {
 	pf.BuildAPI_Config
 	// Context of asynchronous tasks undertaken during the build.
@@ -23,8 +21,8 @@ type BuildArgs struct {
 	FileRoot string
 }
 
-// BuildCatalog runs the configured build.
-func BuildCatalog(args BuildArgs) error {
+// Build runs the configured catalog build by executing the `flowctl` binary.
+func Build(args BuildArgs) error {
 	if err := args.BuildAPI_Config.Validate(); err != nil {
 		return fmt.Errorf("validating configuration: %w", err)
 	} else if args.FileRoot == "" {

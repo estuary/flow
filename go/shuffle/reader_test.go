@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/estuary/flow/go/bindings"
 	"github.com/estuary/flow/go/flow"
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
@@ -64,7 +63,7 @@ func TestStuffedMessageChannel(t *testing.T) {
 }
 
 func TestConsumerIntegration(t *testing.T) {
-	var args = bindings.BuildArgs{
+	var args = catalog.BuildArgs{
 		Context:  context.Background(),
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
@@ -73,7 +72,7 @@ func TestConsumerIntegration(t *testing.T) {
 			Source:     "file:///ab.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, bindings.BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var derivation *pf.CollectionSpec
 	require.NoError(t, catalog.Extract(args.BuildDb, func(db *sql.DB) (err error) {

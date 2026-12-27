@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/estuary/flow/go/bindings"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
 	"github.com/estuary/flow/go/protocols/catalog"
@@ -37,7 +36,7 @@ func (cmd apiBuild) execute(ctx context.Context) error {
 		sourceType = pf.ContentType_JSON_SCHEMA
 	}
 
-	var args = bindings.BuildArgs{
+	var args = catalog.BuildArgs{
 		Context: ctx,
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:          cmd.BuildID,
@@ -48,7 +47,7 @@ func (cmd apiBuild) execute(ctx context.Context) error {
 		},
 		FileRoot: cmd.FileRoot,
 	}
-	if err := bindings.BuildCatalog(args); err != nil {
+	if err := catalog.Build(args); err != nil {
 		return err
 	}
 
