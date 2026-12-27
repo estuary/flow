@@ -379,22 +379,7 @@ mod test {
 
     #[tokio::test]
     async fn stops_before_join_or_joined_leave_the_session_loop_serving() {
-        let registry = service_kit::Registry::new();
-        let (_connector_svc, connector_router) = ::connector::Service::new_local(
-            String::new(),
-            None,
-            registry.clone(),
-            std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
-        );
-        let service = crate::shard::Service::new(
-            std::sync::Arc::new(connector_router),
-            None,
-            crate::publish::RecordingPublisherFactory,
-            crate::TracingLoggerFactory,
-            registry,
-            None,
-            crate::shard::Disks::Persistent { uds_path: None },
-        );
+        let service = crate::shard::Service::new_test();
 
         let (controller_tx, controller_rx) = mpsc::unbounded_channel();
         let mut responses = service.spawn_materialize(proto_grpc::chunk::join(

@@ -146,6 +146,29 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     }
 }
 
+#[cfg(test)]
+impl Service<crate::publish::RecordingPublisherFactory, crate::TracingLoggerFactory> {
+    /// Build a Service of local connectors which records what it publishes.
+    pub(crate) fn new_test() -> Self {
+        let registry = service_kit::Registry::new();
+        let (_connector_svc, connector_router) = ::connector::Service::new_local(
+            String::new(),
+            None,
+            registry.clone(),
+            std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
+        );
+        Self::new(
+            std::sync::Arc::new(connector_router),
+            None,
+            crate::publish::RecordingPublisherFactory,
+            crate::TracingLoggerFactory,
+            registry,
+            None,
+            crate::shard::Disks::Persistent { uds_path: None },
+        )
+    }
+}
+
 #[tonic::async_trait]
 impl<P: crate::PublisherFactory, L: crate::LoggerFactory> proto_grpc::runtime::shard_server::Shard
     for Service<P, L>
