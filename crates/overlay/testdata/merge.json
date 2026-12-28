@@ -1,0 +1,15 @@
+[
+  {"name": "objects merge by property", "base": {"a": 1, "b": {"c": 2}}, "overlay": {"b": {"d": 3}, "e": 4}, "merged": {"a": 1, "b": {"c": 2, "d": 3}, "e": 4}},
+  {"name": "arrays merge by position", "base": [{"a": 1}, {"a": 2}], "overlay": [{"b": 3}, {"b": 4}], "merged": [{"a": 1, "b": 3}, {"a": 2, "b": 4}]},
+  {"name": "a longer base array keeps its tail", "base": [1, 2, 3], "overlay": [4], "merged": [4, 2, 3]},
+  {"name": "a longer overlay array extends the base", "base": [1], "overlay": [2, {"a": 3}], "merged": [2, {"a": 3}]},
+  {"name": "an empty object leaves an array item unchanged", "base": [{"a": 1}, {"a": 2}], "overlay": [{}, {"b": 3}], "merged": [{"a": 1}, {"a": 2, "b": 3}]},
+  {"name": "null replaces a value", "base": {"a": 1, "b": 2}, "overlay": {"a": null}, "merged": {"a": null, "b": 2}},
+  {"name": "null is added as a property", "base": {"a": 1}, "overlay": {"b": null}, "merged": {"a": 1, "b": null}},
+  {"name": "a value replaces null", "base": {"a": null}, "overlay": {"a": {"b": 1}}, "merged": {"a": {"b": 1}}},
+  {"name": "a scalar replaces a scalar", "base": "a", "overlay": "b", "merged": "b"},
+  {"name": "a scalar replaces an object", "base": {"a": {"b": 1}}, "overlay": {"a": 2}, "merged": {"a": 2}},
+  {"name": "an object replaces an array", "base": {"a": [1]}, "overlay": {"a": {"0": 2}}, "merged": {"a": {"0": 2}}},
+  {"name": "an empty overlay object changes nothing", "base": {"a": [1]}, "overlay": {}, "merged": {"a": [1]}},
+  {"name": "a property named __proto__ is ordinary", "base": {"a": 1}, "overlay": {"__proto__": {"b": 2}}, "merged": {"a": 1, "__proto__": {"b": 2}}}
+]

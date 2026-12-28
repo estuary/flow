@@ -306,6 +306,7 @@ insta = { version = "1", features = ["redactions", "json", "yaml"] }
 rand = { version = "0.9", features = ["small_rng"] }
 rand_distr = { version = "0" }
 rdkafka = "0"
+ring = "0.17"
 schema_registry_converter = { version = "4", features = [
     "easy",
     "avro",

@@ -1,0 +1,6 @@
+{
+  "authKey": "b3ZlcmxheSB0ZXN0IHZlY3RvciBhdXRoIGtleQ==",
+  "nonce": "MDEyMzQ1Njc4OWFi",
+  "contents": {"journal":"ops/tasks/public/plane/logs/0011223344556677/kind=capture/name=acmeCo%2Fsource-anvils/pivot=00","overlay":{"fields":{"document":{"id":32,"note":null}}}},
+  "sealed": "ATAxMjM0NTY3ODlhYqobBQpD7spI0ixKi59DTrtpkMNYVo4L/HEYtptQvw3ogeyIsXoyCn0WAsUW+HDo7W7LlyyBev5XAWjq9UT9cXf1KquWyTtgiZMRTERZ5WfjpAbPHZmr83HIh0xRmX5936bpCFWEnC5Z4sn1bRIfvqNNm2/rLcc+h0t576C0haVO0vhXDhQdKwQU97pw+F3A5O7jT2LmiCLnzLaL9vUFuwAJwdIUvnhrJkBRRvyLVdAb7L30IA=="
+}

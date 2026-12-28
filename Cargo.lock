@@ -6610,6 +6610,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
+name = "overlay"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "insta",
+ "json",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "page-turner"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
