@@ -1,0 +1,49 @@
+---
+source: crates/recorder/src/fsm.rs
+expression: fsm.hints()
+---
+{
+  "log": "recovery/acmeCo/task",
+  "liveNodes": [
+    {
+      "fnode": "2",
+      "segments": [
+        {
+          "author": 1111,
+          "firstSeqNo": "2",
+          "lastSeqNo": "3"
+        },
+        {
+          "author": 2222,
+          "firstSeqNo": "8",
+          "firstOffset": "100",
+          "firstChecksum": 65261,
+          "lastSeqNo": "9"
+        }
+      ]
+    },
+    {
+      "fnode": "5",
+      "segments": [
+        {
+          "author": 1111,
+          "firstSeqNo": "5",
+          "lastSeqNo": "6"
+        },
+        {
+          "author": 2222,
+          "firstSeqNo": "10",
+          "firstOffset": "200",
+          "firstChecksum": 145065374,
+          "lastSeqNo": "12"
+        }
+      ]
+    }
+  ],
+  "properties": [
+    {
+      "path": "/IDENTITY",
+      "content": "new"
+    }
+  ]
+}
