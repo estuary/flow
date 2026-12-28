@@ -634,6 +634,11 @@ async fn refresh_task_update(
         };
         let Err(err) = result else { continue };
 
+        // `stop` is dropped before the mount is removed. If it's still held,
+        // then teardown didn't cause this error.
+        if stop.try_recv() == Err(tokio::sync::oneshot::error::TryRecvError::Closed) {
+            return;
+        }
         log_sink
             .send(crate::build_log(
                 ops::LogLevel::Warn,
@@ -905,6 +910,65 @@ mod test {
         });
 
         insta::assert_debug_snapshot!(outcomes);
+    }
+
+    /// A failed refresh is logged, unless teardown caused the failure: it
+    /// removes the mount without awaiting a refresh which is within its write.
+    #[test]
+    fn a_failed_refresh_is_logged_unless_torn_down() {
+        // One blocking thread runs all file IO, so that holding it suspends the
+        // refresh within its write.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .start_paused(true)
+            .build()
+            .unwrap();
+
+        let is_logged = |torn_down: bool| {
+            runtime.block_on(async {
+                let mount = super::create_connector_mount().unwrap();
+                let task_update = crate::TaskUpdate::for_test();
+                let refresh_interval = task_update.refresh_interval;
+                let (response_tx, mut response_rx) = tokio::sync::mpsc::channel(1);
+                let (log_sink, _read_through) = crate::LogSink::response(response_tx);
+                let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+                let mut stop_tx = Some(stop_tx);
+
+                let mut refresh = std::pin::pin!(super::refresh_task_update(
+                    task_update,
+                    ops::TaskType::Capture,
+                    "acmeCo/source-widgets".to_string(),
+                    None,
+                    mount.path().to_owned(),
+                    log_sink,
+                    stop_rx,
+                ));
+                assert!(futures::poll!(&mut refresh).is_pending()); // Awaits its next tick.
+
+                let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+                let held = tokio::task::spawn_blocking(move || release_rx.recv());
+                tokio::time::advance(refresh_interval).await;
+                assert!(futures::poll!(&mut refresh).is_pending()); // Awaits its write.
+
+                if torn_down {
+                    stop_tx = None;
+                }
+                std::mem::drop(mount);
+                std::mem::drop(release_tx);
+                _ = held.await.unwrap();
+
+                let is_logged = tokio::select! {
+                    log = response_rx.recv() => log.is_some(),
+                    () = &mut refresh => response_rx.try_recv().is_ok(),
+                };
+                std::mem::drop(stop_tx);
+                is_logged
+            })
+        };
+
+        assert!(is_logged(false));
+        assert!(!is_logged(true));
     }
 
     /// `task-update.json` has exactly the three properties a connector reads,
