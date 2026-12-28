@@ -167,7 +167,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
     #[tracing::instrument(level = "debug", err(Debug, level = "warn"), skip_all)]
     pub async fn serve<Ctrl>(
         mut self,
-        mut connector_rx: mpsc::Receiver<tonic::Result<connector::proto::Response>>,
+        mut connector_rx: connector::Responses,
         controller_rx: &mut Ctrl,
         mut head: fsm::Head,
         mut tail: fsm::Tail,
@@ -572,13 +572,15 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
 
             fsm::Action::Persist { mut persist } => {
-                self.logger
-                    .event(crate::LogEvent::Persist { persist: &persist });
-
                 let (db, binding_state_keys, mut disk) =
                     self.db.take().context("Persist while RocksDB is busy")?;
+                let logger = self.logger.clone();
                 self.persist_fut = Some(
                     async move {
+                        logger
+                            .event(crate::LogEvent::Persist { persist: &persist })
+                            .await?;
+
                         if let Some(disk) = &mut disk {
                             persist.disk_ack_intents = disk.prepare().await?;
                         }
@@ -1026,7 +1028,7 @@ mod tests {
             let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
             actor
                 .serve(
-                    conn_resp_rx,
+                    connector::Responses::new(conn_resp_rx),
                     &mut controller_rx,
                     fsm::Head::Idle(fsm::HeadIdle::default()),
                     fsm::Tail::Recover(fsm::TailRecover {
@@ -1381,7 +1383,7 @@ mod tests {
         let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
         let (db, _shapes, _disk) = actor
             .serve(
-                conn_resp_rx,
+                connector::Responses::new(conn_resp_rx),
                 &mut controller_rx,
                 fsm::Head::Idle(fsm::HeadIdle::default()),
                 fsm::Tail::Recover(fsm::TailRecover {

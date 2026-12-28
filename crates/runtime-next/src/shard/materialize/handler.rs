@@ -1,5 +1,4 @@
 use super::startup;
-use crate::Logger as _;
 use crate::shard::connector;
 use crate::{patches, proto};
 use anyhow::Context;
@@ -57,7 +56,7 @@ pub async fn serve_apply<P: crate::PublisherFactory, L: crate::LoggerFactory>(
         .and_then(|m| m.execution.clone());
     let (_started, response) = proto_grpc::connector::unary(
         &*service.connector_router,
-        &|log| logger.log(log),
+        &connector::LogSink(logger),
         connector::proto::Request {
             start: Some(connector::proto::request::Start { execution, ..start }),
             kind: Some(connector::proto::request::Kind::Materialize(

@@ -578,11 +578,12 @@ mod tests {
             ops::LogLevel::Debug,
             ops::LogLevel::Trace,
         ] {
-            logger.log(&ops::Log {
+            futures::executor::block_on(logger.log(ops::Log {
                 level: level as i32,
                 message: "hello".to_string(),
                 ..Default::default()
-            });
+            }))
+            .unwrap();
         }
 
         let seen = seen.lock().unwrap();

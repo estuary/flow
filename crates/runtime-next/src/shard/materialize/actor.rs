@@ -130,7 +130,7 @@ impl Actor {
     pub async fn serve<Ctrl, Ldr>(
         mut self,
         accumulator: crate::Accumulator,
-        connector_rx: &mut mpsc::Receiver<tonic::Result<connector::proto::Response>>,
+        connector_rx: &mut connector::Responses,
         controller_rx: &mut Ctrl,
         leader_rx: &mut Ldr,
         logger: &impl crate::Logger,
@@ -290,9 +290,10 @@ impl Actor {
                 }
                 // Next, a leader message.
                 msg = leader_rx.next() => {
-                    let (next, stopped) = self
-                        .on_leader_message(phase, msg)
-                        .map_err(|err| connector::prefer_error(connector_rx, logger, "Materialize", err))?;
+                    let (next, stopped) = match self.on_leader_message(phase, msg) {
+                        Ok(ok) => ok,
+                        Err(err) => return Err(connector::prefer_error(connector_rx, logger, "Materialize", err).await),
+                    };
                     phase = next;
 
                     if stopped {
@@ -1078,7 +1079,7 @@ mod tests {
         let (actor_to_conn_tx, mut actor_to_conn_rx) =
             mpsc::channel::<connector::proto::Request>(8);
         // Mock connector → actor responses.
-        let (conn_to_actor_tx, mut conn_to_actor_rx) =
+        let (conn_to_actor_tx, conn_to_actor_rx) =
             mpsc::channel::<tonic::Result<connector::proto::Response>>(8);
         // Actor → leader; the test reads as a mock leader.
         let (actor_to_leader_tx, mut actor_to_leader_rx) =
@@ -1131,7 +1132,7 @@ mod tests {
             actor
                 .serve(
                     accumulator,
-                    &mut conn_to_actor_rx,
+                    &mut connector::Responses::new(conn_to_actor_rx),
                     &mut controller_stream,
                     &mut leader_stream,
                     &crate::TracingLogger,

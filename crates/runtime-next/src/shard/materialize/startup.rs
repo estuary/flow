@@ -69,7 +69,7 @@ pub async fn dial_and_join(
 
 pub(super) struct Startup {
     pub accumulator: crate::Accumulator,
-    pub connector_rx: mpsc::Receiver<tonic::Result<connector::proto::Response>>,
+    pub connector_rx: connector::Responses,
     pub connector_tx: mpsc::Sender<connector::proto::Request>,
     pub db: crate::shard::RocksDB,
     pub disable_load_optimization: bool,
@@ -175,7 +175,7 @@ where
                     && let Some(event) = crate::LogEvent::spec_update(&last_version, &version)
                 {
                     reported_spec_update = true;
-                    logger.event(event);
+                    logger.event(event).await?;
                 }
 
                 let last_spec = if last_spec.is_empty() {

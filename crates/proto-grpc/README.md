@@ -31,5 +31,5 @@ service's Go controller, and module docs describe the protocol.
 
 With `connector_client`, `proto_grpc::connector` also provides the client side
 of `connector.Connector`: the object-safe `Router` seam, `EndpointRouter`,
-request identity and bearer minting, the `start` / `next` stream helpers, and a
+request identity and bearer minting, the `start` / `Responses` stream helpers, and a
 `unary` adapter which consumes logs, `Started`, one protocol response, and EOF.

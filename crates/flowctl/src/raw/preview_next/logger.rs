@@ -66,11 +66,12 @@ pub struct PreviewLogger {
 }
 
 impl runtime_next::Logger for PreviewLogger {
-    fn log(&self, log: &::ops::Log) {
-        (self.log_handler)(log)
+    async fn log(&self, log: ::ops::Log) -> anyhow::Result<()> {
+        (self.log_handler)(&log);
+        Ok(())
     }
 
-    fn event(&self, event: runtime_next::LogEvent<'_>) {
+    async fn event(&self, event: runtime_next::LogEvent<'_>) -> anyhow::Result<()> {
         match event {
             runtime_next::LogEvent::Applied {
                 action_description, ..
@@ -86,10 +87,11 @@ impl runtime_next::Logger for PreviewLogger {
             // off — flattens to a log of the task's log stream.
             event => {
                 if let Some(log) = event.to_log() {
-                    self.log(&log);
+                    self.log(log).await?;
                 }
             }
         }
+        Ok(())
     }
 }
 

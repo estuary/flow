@@ -101,11 +101,13 @@ pub(super) async fn drain_and_publish<P: crate::Publisher, L: crate::Logger>(
 
     if updated_inference {
         let schema = doc::shape::schema::to_schema(inferred_shape.clone());
-        logger.event(crate::LogEvent::InferredSchema {
-            collection_name: &task.collection_name,
-            binding: None,
-            schema: &schema,
-        });
+        logger
+            .event(crate::LogEvent::InferredSchema {
+                collection_name: &task.collection_name,
+                binding: None,
+                schema: &schema,
+            })
+            .await?;
         metrics.inferred_schema_updates.increment(1);
     }
 

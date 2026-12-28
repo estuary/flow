@@ -53,22 +53,27 @@ use std::sync::atomic::{AtomicI32, Ordering};
 /// leader and shards obtain one from a [`LoggerFactory`] at the start of
 /// each session. Cheap to clone (the connector log pump holds its own handle).
 ///
-/// Every method is synchronous and off the hot path; any async publication is
-/// the implementation's internal concern (a background drain), never an `await`
-/// at the call site.
+/// Logging waits when its sink can't keep up, which back-pressures the task. An
+/// error is terminal, and fails the session. So no log is lost without the
+/// session failing.
 pub trait Logger: Clone + Send + Sync + 'static {
     /// Sink one log of the task's log stream: a connector log line, or a
     /// runtime [`LogEvent`] flattened through [`LogEvent::to_log`]. Required (no
     /// default) so no installer silently drops the stream.
-    fn log(&self, log: &ops::Log);
+    fn log(&self, log: ops::Log) -> impl Future<Output = anyhow::Result<()>> + Send;
 
     /// Report a structured runtime [`LogEvent`]. The default flattens it into its
     /// canonical log record and sinks it through [`log`](Logger::log) —
     /// override only to intercept events structurally, and delegate unhandled
     /// events to [`LogEvent::to_log`] to preserve their log-line rendering.
-    fn event(&self, event: LogEvent<'_>) {
-        if let Some(log) = event.to_log() {
-            self.log(&log);
+    fn event(&self, event: LogEvent<'_>) -> impl Future<Output = anyhow::Result<()>> + Send {
+        let log = event.to_log();
+
+        async move {
+            match log {
+                Some(log) => self.log(log).await,
+                None => Ok(()),
+            }
         }
     }
 }
@@ -244,10 +249,11 @@ pub struct FnLogger<F> {
 }
 
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for FnLogger<F> {
-    fn log(&self, log: &ops::Log) {
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
         if log.level <= self.log_level.load(Ordering::Relaxed) {
-            (self.log_handler)(log)
+            (self.log_handler)(&log)
         }
+        Ok(())
     }
 }
 
@@ -288,8 +294,9 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLogge
 pub struct TracingLogger;
 
 impl Logger for TracingLogger {
-    fn log(&self, log: &ops::Log) {
-        ops::tracing_log_handler(log);
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
+        ops::tracing_log_handler(&log);
+        Ok(())
     }
 }
 
@@ -326,11 +333,12 @@ impl RecordingLogger {
 
 #[cfg(test)]
 impl Logger for RecordingLogger {
-    fn log(&self, log: &ops::Log) {
-        self.logs.lock().unwrap().push(log.clone());
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
+        self.logs.lock().unwrap().push(log);
+        Ok(())
     }
 
-    fn event(&self, event: LogEvent<'_>) {
+    async fn event(&self, event: LogEvent<'_>) -> anyhow::Result<()> {
         if let LogEvent::InferredSchema {
             collection_name,
             binding,
@@ -344,8 +352,9 @@ impl Logger for RecordingLogger {
                 serde_json::to_string(schema).unwrap(),
             ));
         }
-        if let Some(log) = event.to_log() {
-            self.log(&log);
+        match event.to_log() {
+            Some(log) => self.log(log).await,
+            None => Ok(()),
         }
     }
 }
@@ -457,8 +466,8 @@ mod test {
         "#);
     }
 
-    #[test]
-    fn fn_logger_filters_by_level() {
+    #[tokio::test]
+    async fn fn_logger_filters_by_level() {
         let sink = Arc::new(std::sync::Mutex::new(Vec::<(i32, String)>::new()));
         let level = Arc::new(AtomicI32::new(ops::LogLevel::Info as i32));
 
@@ -482,21 +491,39 @@ mod test {
         };
 
         // At Info: Warn and Info surface; Debug and Trace are dropped.
-        logger.log(&record(ops::LogLevel::Warn, "warn"));
-        logger.log(&record(ops::LogLevel::Info, "info"));
-        logger.log(&record(ops::LogLevel::Debug, "debug"));
-        logger.log(&record(ops::LogLevel::Trace, "trace"));
+        logger
+            .log(record(ops::LogLevel::Warn, "warn"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Info, "info"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Debug, "debug"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Trace, "trace"))
+            .await
+            .unwrap();
 
         // A Debug Persist event flows through `event()`, likewise dropped at Info.
         let persist = proto::Persist {
             connector_patches_json: b"[{\"cursor\":\"abc\"}\t]".as_slice().into(),
             ..Default::default()
         };
-        logger.event(LogEvent::Persist { persist: &persist });
+        logger
+            .event(LogEvent::Persist { persist: &persist })
+            .await
+            .unwrap();
 
         // Lowering the level to Debug surfaces the same Persist event.
         level.store(ops::LogLevel::Debug as i32, Ordering::Relaxed);
-        logger.event(LogEvent::Persist { persist: &persist });
+        logger
+            .event(LogEvent::Persist { persist: &persist })
+            .await
+            .unwrap();
 
         let got = sink.lock().unwrap().clone();
         assert_eq!(

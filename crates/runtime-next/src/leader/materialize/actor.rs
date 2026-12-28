@@ -194,7 +194,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 self.acknowledged_count += 1;
             }
             self.merge_binding_clocks(&mut action);
-            let tail_wake_after = self.dispatch(action)?;
+            let tail_wake_after = self.dispatch(action).await?;
 
             let action: fsm::Action;
             let prev_kind = head.kind();
@@ -247,7 +247,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 }
                 mut action => {
                     self.merge_binding_clocks(&mut action);
-                    self.dispatch(action)?
+                    self.dispatch(action).await?
                 }
             };
             let wake_after = std::cmp::min(head_wake_after, tail_wake_after);
@@ -484,7 +484,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
 
     /// Execute the outgoing-IO primitive for an Action.
     #[tracing::instrument(level = "trace", fields(action = ?action), skip_all)]
-    fn dispatch(&mut self, action: fsm::Action) -> anyhow::Result<Duration> {
+    async fn dispatch(&mut self, action: fsm::Action) -> anyhow::Result<Duration> {
         match action {
             fsm::Action::Rotate { .. } => unreachable!("never dispatched"),
             fsm::Action::Error { error } => return Err(error),
@@ -570,8 +570,9 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
 
             fsm::Action::Persist { persist } => {
-                self.logger
-                    .event(crate::LogEvent::Persist { persist: &persist });
+                let event = crate::LogEvent::Persist { persist: &persist };
+                crate::leader::log_while_connected(self.logger.event(event), &self.shard_tx)
+                    .await?;
 
                 service_kit::event!(tracing::Level::DEBUG, "shard", "sending L:Persist");
                 let _ = self.shard_tx[0].send(Ok(proto::Materialize {
@@ -1228,8 +1229,8 @@ mod tests {
     // Ordinary delivery: the FSM's per-transaction marker delta (carried on
     // `Action::Flush`) is serialized onto the broadcast L:Flush, so each shard
     // can notify its connector.
-    #[test]
-    fn flush_action_serializes_backfill_delta() {
+    #[tokio::test]
+    async fn flush_action_serializes_backfill_delta() {
         let (mut actor, mut rxs) = mk_actor(2);
 
         actor
@@ -1238,6 +1239,7 @@ mod tests {
                 backfill_begins: BTreeMap::from([(0, uuid::Clock::from_u64(42))]),
                 backfill_completes: BTreeMap::new(),
             })
+            .await
             .unwrap();
 
         for rx in &mut rxs {
