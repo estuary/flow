@@ -38,9 +38,10 @@ pub(super) struct Startup<P: crate::Publisher, S: crate::leader::ShuffleSession,
     pub backfill_complete: BTreeMap<u16, uuid::Clock>,
 }
 
+// An error is traced at `debug`. The controller logs it to the task.
 #[tracing::instrument(
     level = "debug",
-    err(Debug, level = "warn"),
+    err(Debug, level = "debug"),
     skip_all,
     fields(shard_zero = %shard_ids[0], shards = shard_ids.len())
 )]
@@ -728,7 +729,7 @@ async fn apply_loop<L: crate::Logger>(
                     "leader",
                     iteration,
                     action_description,
-                    patches = service_kit::event::debug(connector_patches_json.clone()),
+                    patches_bytes = connector_patches_json.len(),
                     "connector Apply completed",
                 );
                 connector_patches_json

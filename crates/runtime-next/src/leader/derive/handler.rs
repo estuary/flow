@@ -245,6 +245,11 @@ where
         Err(err) => err,
     };
     handler.finish_err(&format!("{err:#}"));
+    service_kit::event!(
+        tracing::Level::WARN,
+        "leader",
+        "leader session failed (its error is in the logs of the task)",
+    );
 
     // Best-effort broadcast of terminal error to all shards.
     // See the materialize handler for why the peer's Status isn't forwarded.

@@ -60,7 +60,8 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
         }
     }
 
-    #[tracing::instrument(level = "debug", err(Debug, level = "warn"), skip_all)]
+    // An error is traced at `debug`. The controller logs it to the task.
+    #[tracing::instrument(level = "debug", err(Debug, level = "debug"), skip_all)]
     pub async fn serve<S: crate::leader::ShuffleSession>(
         &mut self,
         mut head: fsm::Head,
