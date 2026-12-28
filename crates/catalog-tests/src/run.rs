@@ -568,7 +568,7 @@ mod tests {
             });
             logger_factory(&log_handler, &shard_template)
                 .unwrap()
-                .open("acmeCo/a-task")
+                .open("", &Default::default())
         };
 
         for level in [

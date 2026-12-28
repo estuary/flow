@@ -47,10 +47,10 @@ where
 /// outside the session's long-lived connector stream.
 pub async fn serve_apply<P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     apply: materialize::request::Apply,
     start: connector::proto::request::Start,
 ) -> anyhow::Result<proto::Materialize> {
-    let logger = service.logger_factory.open(&service.task_name);
     let execution = apply
         .materialization
         .as_ref()
@@ -245,7 +245,7 @@ where
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joining");
 
-    let logger = service.logger_factory.open(&service.task_name);
+    let logger = service.logger_factory.open(&shard_id, &labeling);
     let metrics = super::Metrics::new(&shard_id);
 
     service_kit::event!(

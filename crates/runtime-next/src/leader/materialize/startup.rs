@@ -49,9 +49,8 @@ pub(super) async fn run<
     P: crate::PublisherFactory,
     L: crate::LoggerFactory,
 >(
-    build: String,
+    labeling: ops::ShardLabeling,
     drop_v1_rollback: bool,
-    ops_stats_journal: String,
     reactors: Vec<String>,
     shard_rx: &mut Vec<BoxStream<'static, tonic::Result<proto::Materialize>>>,
     shard_tx: &Vec<mpsc::UnboundedSender<tonic::Result<proto::Materialize>>>,
@@ -100,12 +99,12 @@ pub(super) async fn run<
 
     let spec = flow::MaterializationSpec::decode(spec_bytes.as_ref())
         .context("invalid Task materialization")?;
-    let task = Task::new(build, &spec, max_transactions, peers)
+    let task = Task::new(labeling.build.clone(), &spec, max_transactions, peers)
         .await
         .context("building task definition")?;
 
     // Open a Logger for runtime events, bound to the task.
-    let logger = service.logger_factory.open(&task.shard_ref.name);
+    let logger = service.logger_factory.open(&shard_ids[0], &labeling);
 
     // Open a publisher for stats and ACK intents (no collection bindings).
     let publisher = service
@@ -113,7 +112,7 @@ pub(super) async fn run<
         .open(
             shard_ids[0].clone(), // Shard zero is AuthZ subject.
             crate::publish::producer_from_bytes(&publisher_id)?,
-            &ops_stats_journal,
+            &labeling.stats_journal,
             &[],
             &[],
         )

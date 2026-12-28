@@ -222,10 +222,10 @@ pub trait LoggerFactory: Clone + Send + Sync + 'static {
     /// Concrete per-session logger this factory produces.
     type Logger: Logger;
 
-    /// Open a [`Logger`] bound to the given task. `task_name` identifies the
-    /// task whose logs (and, in the future, ops-log journal) the logger
-    /// sinks; the `Fn` and tracing loggers ignore it.
-    fn open(&self, task_name: &str) -> Self::Logger;
+    /// Open a [`Logger`] of a session. `labeling` is of the shard `shard_id`,
+    /// and names the task, its log level, and its ops-logs journal. The shard
+    /// is authorized to append to that journal.
+    fn open(&self, shard_id: &str, labeling: &ops::ShardLabeling) -> Self::Logger;
 }
 
 /// [`Logger`] whose [`log`](Logger::log) forwards to a `Fn(&ops::Log)`.
@@ -272,7 +272,7 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> FnLoggerFactory<F> {
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLoggerFactory<F> {
     type Logger = FnLogger<F>;
 
-    fn open(&self, _task_name: &str) -> FnLogger<F> {
+    fn open(&self, _shard_id: &str, _labeling: &ops::ShardLabeling) -> FnLogger<F> {
         FnLogger {
             log_handler: self.log_handler.clone(),
             log_level: self.log_level.clone(),
@@ -301,7 +301,7 @@ pub struct TracingLoggerFactory;
 impl LoggerFactory for TracingLoggerFactory {
     type Logger = TracingLogger;
 
-    fn open(&self, _task_name: &str) -> TracingLogger {
+    fn open(&self, _shard_id: &str, _labeling: &ops::ShardLabeling) -> TracingLogger {
         TracingLogger
     }
 }
@@ -469,7 +469,7 @@ mod test {
                 level.clone(),
             )
         };
-        let logger = factory.open("acmeCo/task");
+        let logger = factory.open("", &Default::default());
 
         let record = |lvl: ops::LogLevel, msg: &str| ops::Log {
             meta: None,

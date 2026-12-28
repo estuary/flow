@@ -47,7 +47,7 @@ impl PreviewLoggerFactory {
 impl runtime_next::LoggerFactory for PreviewLoggerFactory {
     type Logger = PreviewLogger;
 
-    fn open(&self, _task_name: &str) -> PreviewLogger {
+    fn open(&self, _shard_id: &str, _labeling: &::ops::ShardLabeling) -> PreviewLogger {
         PreviewLogger {
             log_handler: self.log_handler,
             emit_state: self.emit_state,

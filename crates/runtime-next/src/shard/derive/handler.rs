@@ -187,7 +187,7 @@ where
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joining");
 
-    let logger = service.logger_factory.open(&service.task_name);
+    let logger = service.logger_factory.open(&shard_id, &labeling);
     let metrics = super::Metrics::new(&shard_id);
 
     service_kit::event!(
