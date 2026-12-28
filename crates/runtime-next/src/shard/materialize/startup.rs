@@ -196,8 +196,9 @@ where
                     state_json: connector_state_json,
                     version,
                 };
-                _ = leader_tx
-                    .send(super::handler::serve_apply(service, apply, start.clone()).await?);
+                _ = leader_tx.send(
+                    super::handler::serve_apply(service, logger, apply, start.clone()).await?,
+                );
             }
             proto::Materialize {
                 persist: Some(persist),

@@ -28,7 +28,6 @@ use tokio_stream::wrappers;
 #[derive(Clone)]
 pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
     pub connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
-    pub set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
     pub task_name: String,
     pub publisher_factory: P,
     pub logger_factory: L,
@@ -40,7 +39,6 @@ pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
 impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     /// Build a new Shard Service.
     /// - `connector_router`: routes each connector start, and mints its bearer.
-    /// - `set_log_level`: callback for adjusting the log level implied by runtime requests.
     /// - `task_name`: this Service's task identity, used to name the session
     ///   Logger and to route connectors started by unary (Spec / Validate /
     ///   Apply) requests, which are not part of a labeled session.
@@ -51,7 +49,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     /// - `disks`: `Persistent` for a reactor, or `Ephemeral` for a local harness.
     pub fn new(
         connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
-        set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
         task_name: String,
         publisher_factory: P,
         logger_factory: L,
@@ -61,7 +58,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     ) -> Self {
         Self {
             connector_router,
-            set_log_level,
             task_name,
             publisher_factory,
             logger_factory,
@@ -77,15 +73,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
         proto_grpc::runtime::shard_server::ShardServer::new(self)
             .max_decoding_message_size(proto_grpc::MAX_MESSAGE_SIZE)
             .max_encoding_message_size(usize::MAX)
-    }
-
-    /// Apply the dynamic log level if a setter was provided.
-    pub fn set_log_level(&self, level: ops::LogLevel) {
-        if level == ops::LogLevel::UndefinedLevel {
-            // No-op
-        } else if let Some(set_log_level) = &self.set_log_level {
-            (set_log_level)(level);
-        }
     }
 
     /// Spawn the handler returned by `serve`, which responds through the sender
@@ -160,7 +147,6 @@ impl<L: crate::LoggerFactory> Service<crate::publish::RecordingPublisherFactory,
         );
         Self::new(
             std::sync::Arc::new(connector_router),
-            None,
             task_name.to_string(),
             crate::publish::RecordingPublisherFactory,
             logger_factory,

@@ -1,0 +1,9 @@
+---
+source: crates/runtime-next/tests/journal_logger_e2e.rs
+expression: rest
+---
+[
+    "{\"_meta\":{\"uuid\":null},\"fields\":{\"n\":1},\"level\":\"debug\",\"message\":\"debug\",\"shard\":{\"build\":\"0011223344556677\",\"keyBegin\":\"00000000\",\"kind\":\"capture\",\"name\":\"acmeCo/b\",\"rClockBegin\":\"00000000\"}}",
+    "{\"_meta\":{\"uuid\":null},\"fields\":{\"n\":1},\"level\":\"info\",\"message\":\"info\",\"shard\":{\"build\":\"0011223344556677\",\"keyBegin\":\"00000000\",\"kind\":\"capture\",\"name\":\"acmeCo/a\",\"rClockBegin\":\"00000000\"}}",
+    "{\"_meta\":{\"uuid\":null},\"fields\":{\"n\":1},\"level\":\"info\",\"message\":\"info\",\"shard\":{\"build\":\"0011223344556677\",\"keyBegin\":\"00000000\",\"kind\":\"capture\",\"name\":\"acmeCo/b\",\"rClockBegin\":\"00000000\"}}",
+]

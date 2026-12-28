@@ -9,10 +9,11 @@ pub struct TaskService {
     cancel_tx: oneshot::Sender<()>,
     tokio_context: crate::TokioContext,
     server: tokio::task::JoinHandle<Result<(), tonic::transport::Error>>,
+    logger_factory: crate::JournalLoggerFactory,
 }
 
 impl TaskService {
-    pub fn new(config: proto::TaskServiceConfig, log_file: std::fs::File) -> anyhow::Result<Self> {
+    pub fn new(config: proto::TaskServiceConfig) -> anyhow::Result<Self> {
         let proto::TaskServiceConfig {
             log_file_fd: _,
             task_name,
@@ -47,15 +48,7 @@ impl TaskService {
             tokens::jwt::parse_base64_hmac_keys_str(&consumer_auth_keys)
                 .context("parsing CONSUMER_AUTH_KEYS")?;
 
-        let log_handler = ::ops::new_encoded_json_write_handler(std::sync::Arc::new(
-            std::sync::Mutex::new(log_file),
-        ));
-        let tokio_context = crate::TokioContext::new(
-            ops::LogLevel::Warn,
-            log_handler.clone(),
-            task_name.clone(),
-            worker_threads(),
-        );
+        let tokio_context = crate::TokioContext::new(task_name.clone(), worker_threads());
 
         let control_api_endpoint: url::Url = match control_api_endpoint {
             Some(endpoint) => {
@@ -79,6 +72,8 @@ impl TaskService {
                 data_plane_fqdn.clone(),
                 data_plane_signing_key.clone(),
             );
+
+        let logger_factory = crate::JournalLoggerFactory::new(publisher_factory.clone());
 
         // Inert registry: TaskService is the CGO entry point and does not
         // serve an admin surface; event! tracks still capture per-handler.
@@ -113,14 +108,13 @@ impl TaskService {
                 connector_svc.clone(),
                 data_plane_signer.clone(),
             )),
-            Some(tokio_context.set_log_level_fn()),
             task_name,
             crate::JournalPublisherFactory::new(publisher_factory),
             // Each session's Logger sinks the task's log stream — connector
             // logs and flattened runtime Events alike — to the task-log file
             // (the same encoded-JSON handler the runtime's own tracing uses),
             // which the Go runtime forwards to the task's ops-log journal.
-            crate::FnLoggerFactory::new(log_handler, tokio_context.log_level_handle()),
+            logger_factory.clone(),
             registry,
             Some(data_plane_signer),
             shard::Disks::Persistent {
@@ -151,6 +145,7 @@ impl TaskService {
             cancel_tx,
             tokio_context,
             server,
+            logger_factory,
         })
     }
 
@@ -159,6 +154,7 @@ impl TaskService {
             cancel_tx,
             tokio_context,
             server,
+            logger_factory,
         } = self;
 
         _ = cancel_tx.send(());
@@ -178,6 +174,14 @@ impl TaskService {
             .boxed(),
         };
         let () = tokio_context.block_on(tokio_context.spawn(log)).unwrap();
+
+        // Every session has ended. Bound the wait, as a journal may be stalled.
+        let drained = async move {
+            tokio::time::timeout(crate::LOGS_DRAIN_TIMEOUT, logger_factory.drained()).await
+        };
+        if tokio_context.block_on(drained).is_err() {
+            eprintln!("timed out waiting to append the last task logs");
+        }
     }
 }
 // This count is per-shard, and multiplies by the reactor's shard count.

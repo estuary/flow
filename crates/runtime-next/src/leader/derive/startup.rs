@@ -43,7 +43,7 @@ pub(super) async fn run<
 >(
     build: String,
     drop_v1_rollback: bool,
-    ops_stats_journal: String,
+    labeling: ops::ShardLabeling,
     reactors: Vec<String>,
     shard_rx: &mut Vec<BoxStream<'static, tonic::Result<proto::Derive>>>,
     shard_tx: &Vec<mpsc::UnboundedSender<tonic::Result<proto::Derive>>>,
@@ -97,7 +97,7 @@ pub(super) async fn run<
         .context("building task definition")?;
 
     // Open a Logger for runtime events, bound to the task.
-    let logger = service.logger_factory.open(&task.shard_ref.name);
+    let logger = service.logger_factory.open(&shard_ids[0], &labeling);
 
     // Open a publisher for stats and ACK intents. It has no bindings, but
     // targets the derived collection so that ACK intents to its partitions
@@ -108,7 +108,7 @@ pub(super) async fn run<
         .open(
             shard_ids[0].clone(), // Shard zero is AuthZ subject.
             crate::publish::producer_from_bytes(&publisher_id)?,
-            &ops_stats_journal,
+            &labeling.stats_journal,
             &[&spec],
             &[],
         )

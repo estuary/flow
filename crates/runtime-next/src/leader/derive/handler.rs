@@ -135,7 +135,7 @@ where
 
     let mut build = String::new();
     let mut drop_v1_rollback = false;
-    let mut ops_stats_journal = String::new();
+    let mut zero_labeling = None;
     let mut reactors: Vec<String> = Vec::new();
     let mut shard_rx = Vec::with_capacity(slots.len());
     let mut shard_tx = Vec::with_capacity(slots.len());
@@ -172,16 +172,16 @@ where
         shard_ids.push(id.clone());
         shard_shuffles.push(shuffle::proto::Shard {
             id,
-            range: labeling.range,
+            range: labeling.range.clone(),
             directory,
             endpoint,
             shuffle_disk_limit_bytes: labeling.shuffle_disk_limit_bytes,
         });
 
         // Labels are identical across shards (enforced by Join equality check).
-        build = labeling.build;
+        build = labeling.build.clone();
         drop_v1_rollback = leader::flag_enabled(&labeling.flags, leader::DROP_V1_ROLLBACK_FLAG);
-        ops_stats_journal = labeling.stats_journal;
+        zero_labeling.get_or_insert(labeling);
     }
 
     let error_tx = shard_tx.clone();
@@ -199,7 +199,7 @@ where
         } = startup::run(
             build,
             drop_v1_rollback,
-            ops_stats_journal,
+            zero_labeling.expect("a session has at least one shard"),
             reactors,
             &mut shard_rx,
             &mut shard_tx,

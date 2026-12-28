@@ -382,7 +382,6 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 			Plane:            config.Plane(),
 			Process:          f.localProcessSpec(),
 		},
-		func(log ops.Log) { ops.LogToLogrus(log, "connector-proxy") },
 	)
 	if err != nil {
 		return fmt.Errorf("creating V2 connector proxy task service: %w", err)

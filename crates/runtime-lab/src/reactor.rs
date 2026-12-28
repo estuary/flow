@@ -82,7 +82,6 @@ pub fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<()> {
 
         let service = runtime_next::shard::Service::new(
             connector_router.clone(),
-            None,
             task.to_string(),
             publisher.clone(),
             runtime_next::TracingLoggerFactory,

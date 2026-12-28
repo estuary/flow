@@ -182,12 +182,11 @@ where
     let log_level = labeling.log_level();
     let shard_id = shard_id.clone();
 
-    service.set_log_level(log_level);
     handler.set_label(&shard_id);
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joined");
 
-    let logger = service.logger_factory.open(&service.task_name);
+    let logger = service.logger_factory.open(&shard_id, &labeling);
     let metrics = super::Metrics::new(&shard_id);
 
     _ = controller_tx.send(Ok(proto::Capture {

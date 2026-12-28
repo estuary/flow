@@ -19,7 +19,6 @@ use anyhow::Context;
 use futures::StreamExt;
 use proto_flow::flow::{CollectionSpec, TestSpec};
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicI32;
 use std::sync::{Arc, Mutex};
 
 /// A clonable ops-log sink. The user-visible logs of a run — connector stderr
@@ -460,9 +459,7 @@ fn logger_factory(
 
     Ok(runtime_next::FnLoggerFactory::new(
         move |log: &ops::Log| (log_handler)(log),
-        // Nothing moves this level once set: `start_sessions` passes no
-        // `set_log_level` to `runtime_next::shard::Service`.
-        Arc::new(AtomicI32::new(level as i32)),
+        level,
     ))
 }
 
@@ -568,7 +565,7 @@ mod tests {
             });
             logger_factory(&log_handler, &shard_template)
                 .unwrap()
-                .open("acmeCo/a-task")
+                .open("", &Default::default())
         };
 
         for level in [

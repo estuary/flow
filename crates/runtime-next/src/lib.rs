@@ -32,6 +32,10 @@ pub use proto_flow::runtime as proto;
 
 mod tokio_context;
 
+/// How long a stopping process waits for the last task logs to be appended.
+pub const LOGS_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+mod journal_logger;
 pub mod leader;
 pub mod logger;
 pub mod patches;
@@ -39,6 +43,7 @@ pub mod publish;
 pub mod shard;
 mod task_service;
 
+pub use journal_logger::{JournalLogger, JournalLoggerFactory};
 pub use leader::{Service, ShuffleServiceFactory, ShuffleSession, ShuffleSessionFactory};
 pub use logger::{
     FnLogger, FnLoggerFactory, LogEvent, Logger, LoggerFactory, TracingLogger, TracingLoggerFactory,
@@ -48,7 +53,7 @@ pub use publish::{
     RecordingPublisherFactory, new_producer,
 };
 pub use task_service::TaskService;
-pub use tokio_context::TokioContext;
+pub(crate) use tokio_context::TokioContext;
 
 // This constant is shared between Rust and Go code.
 // See go/protocols/flow/document_extensions.go.
