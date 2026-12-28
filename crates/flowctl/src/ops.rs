@@ -1,4 +1,5 @@
 use crate::collection::read::ReadBounds;
+use anyhow::Context;
 use proto_flow::flow;
 use proto_gazette::broker;
 use std::collections::BTreeMap;
@@ -27,8 +28,63 @@ pub struct TaskSelector {
 }
 
 impl Logs {
+    /// Print the task's logs as JSON lines, merging their encrypted overlays.
+    /// A log whose overlay can't be decrypted is printed as it was read.
     pub async fn run(&self, ctx: &mut crate::CliContext) -> anyhow::Result<()> {
-        read_task_ops(ctx, &self.task.task, OpsCollection::Logs, &self.bounds).await
+        use std::io::Write;
+
+        let task = &self.task.task;
+        let mut decrypter = crate::overlay::Decrypter::new(
+            crate::dataplane::user_task_auth_watch(&ctx.rest, &ctx.user_tokens, task),
+        )?;
+        let (read, factory) = task_ops_read(ctx, task, OpsCollection::Logs, &self.bounds).await?;
+
+        // Read logs into a channel, from which a task decrypts and prints them in
+        // order. The channel is bounded so that the read waits for printing. It
+        // closes when the read completes and drops its sender.
+        let (logs_tx, mut logs_rx) = tokio::sync::mpsc::channel(1024);
+        let policy = doc::SerPolicy::noop();
+
+        let read = crate::shuffle_read::drain_task(
+            ctx.registry.clone(),
+            read,
+            factory,
+            self.bounds.follow,
+            move |_binding, entry| {
+                let log = serde_json::to_value(policy.on(entry.doc.doc.get()))?;
+                tokio::task::block_in_place(|| logs_tx.blocking_send(log))
+                    .context("logs are no longer being printed")
+            },
+            |_delta| Ok(()),
+        );
+        let mut print = tokio::spawn(async move {
+            let mut stdout = std::io::stdout();
+            while let Some(log) = logs_rx.recv().await {
+                writeln!(stdout, "{}", decrypter.decrypt(log).await)?;
+            }
+            anyhow::Ok(())
+        });
+        tokio::pin!(read);
+
+        let read_and_print = async {
+            tokio::select! {
+                // Printing failed, or it finished because the read is completing.
+                printed = &mut print => {
+                    () = printed.context("printing logs")??;
+                    read.await
+                }
+                // If the read failed then still print the logs it had read.
+                result = &mut read => {
+                    () = print.await.context("printing logs")??;
+                    result
+                }
+            }
+        };
+        // An interrupt doesn't wait for logs which are still to print.
+        tokio::select! {
+            result = read_and_print => result,
+            _ = tokio::signal::ctrl_c() => Ok(()),
+        }
     }
 }
 
@@ -46,6 +102,18 @@ pub async fn read_task_ops(
     collection: OpsCollection,
     bounds: &ReadBounds,
 ) -> anyhow::Result<()> {
+    let (task, factory) = task_ops_read(ctx, task_name, collection, bounds).await?;
+    crate::shuffle_read::read_to_stdout(ctx.registry.clone(), task, factory, bounds.follow).await
+}
+
+/// Build the shuffle task which reads a task's ops logs or stats, and the
+/// factory of clients which are authorized to it.
+async fn task_ops_read(
+    ctx: &crate::CliContext,
+    task_name: &str,
+    collection: OpsCollection,
+    bounds: &ReadBounds,
+) -> anyhow::Result<(shuffle::proto::Task, gazette::journal::ClientFactory)> {
     let (_shard_id_prefix, ops_logs_journal, ops_stats_journal, _shard_client, journal_client) =
         crate::dataplane::user_task_authorization(
             &ctx.rest,
@@ -93,7 +161,7 @@ pub async fn read_task_ops(
     let factory: gazette::journal::ClientFactory =
         std::sync::Arc::new(move |_authz_sub: String, _authz_obj: String| journal_client.clone());
 
-    crate::shuffle_read::read_to_stdout(ctx.registry.clone(), task, factory, bounds.follow).await
+    Ok((task, factory))
 }
 
 /// Resolve the embedded ops `logs`/`stats` CollectionSpec and point it at this

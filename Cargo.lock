@@ -3967,6 +3967,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "ops",
+ "overlay",
  "pbjson-types",
  "postgrest",
  "prost",

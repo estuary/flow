@@ -33,7 +33,7 @@ use tokio_stream::wrappers::TcpListenerStream;
 const SHARD_ID: &str = "flowctl-read/0";
 
 /// Drain `task` and print each committed, non-ACK document as a JSON line to
-/// stdout. Shared by `collections read`, `logs`, and `raw stats`.
+/// stdout. Shared by `collections read` and `raw stats`.
 pub async fn read_to_stdout(
     registry: service_kit::Registry,
     task: shuffle::proto::Task,
