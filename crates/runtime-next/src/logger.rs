@@ -33,11 +33,11 @@
 //!   encoded-JSON log writer: connector logs and flattened events both land in
 //!   the task-log file, which the Go runtime forwards to the task's ops-log
 //!   journal.
-//! - Leaders and unit tests install [`TracingLoggerFactory`], which renders
-//!   logs as tracing events (sidecar stderr / journald). The leader sidecar's
-//!   tracing is *not* yet forwarded to task ops-logs; bridging that gap is an
-//!   Logger whose [`log`](Logger::log) publishes to the task's ops journal
-//!   asynchronously — a later change that needs only that one method.
+//! - The sidecar's leaders install a
+//!   [`JournalLoggerFactory`](crate::JournalLoggerFactory), which publishes to the
+//!   task's ops-log journal. The sidecar's own tracing isn't part of that stream.
+//! - Unit tests install [`TracingLoggerFactory`], which renders logs as tracing
+//!   events.
 //! - `flowctl preview` installs a Logger that intercepts the events it
 //!   renders to stdout ([`LogEvent::Persist`], [`LogEvent::Applied`]) and flattens
 //!   the rest to its chosen log handler.
@@ -329,9 +329,7 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLogge
 }
 
 /// [`Logger`] rendering the log stream as tracing events
-/// ([`ops::tracing_log_handler`]). Installed by leaders — whose logs surface on
-/// sidecar stderr until the async ops-log publishing Logger exists — and by
-/// unit tests.
+/// ([`ops::tracing_log_handler`]), for tests and local harnesses.
 #[derive(Clone)]
 pub struct TracingLogger;
 
@@ -342,8 +340,7 @@ impl Logger for TracingLogger {
     }
 }
 
-/// [`LoggerFactory`] opening [`TracingLogger`]s. The default install for
-/// the leader `Service`.
+/// [`LoggerFactory`] opening [`TracingLogger`]s.
 #[derive(Clone)]
 pub struct TracingLoggerFactory;
 

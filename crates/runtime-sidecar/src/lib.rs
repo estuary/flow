@@ -64,6 +64,9 @@ pub struct Args {
     pub shuffle_disk_limit_bytes: u64,
 }
 
+/// How long a stopping sidecar waits for the last task logs to be appended.
+const LOGS_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Debug, Clone, Copy, PartialEq, clap::ValueEnum)]
 pub enum LogFormat {
     Text,
@@ -105,6 +108,8 @@ pub async fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<
             signing_key,
         );
 
+    let logger_factory = runtime_next::JournalLoggerFactory::new(publisher_factory.clone());
+
     let shuffle_svc = shuffle::Service::new(
         args.peer_endpoint,
         read_factory,
@@ -115,9 +120,7 @@ pub async fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<
     let runtime_svc = runtime_next::Service::new(
         runtime_next::leader::ShuffleServiceFactory::new(shuffle_svc.clone()),
         runtime_next::JournalPublisherFactory::new(publisher_factory),
-        // Events render as sidecar tracing until the Logger that publishes
-        // the task's log stream (async) to its ops-log journal exists.
-        runtime_next::TracingLoggerFactory,
+        logger_factory.clone(),
         registry.clone(),
         false, // Don't disarm, enforce AuthN+AuthZ.
     );
@@ -203,5 +206,15 @@ pub async fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<
             },
         )
         .await
-        .context("serving runtime-sidecar TCP")
+        .context("serving runtime-sidecar TCP")?;
+
+    // No more sessions can start. Wait for any which are ending to append their
+    // last logs, unless a journal is stalled.
+    if tokio::time::timeout(LOGS_DRAIN_TIMEOUT, logger_factory.drained())
+        .await
+        .is_err()
+    {
+        tracing::warn!("timed out waiting to append the last task logs");
+    }
+    Ok(())
 }
