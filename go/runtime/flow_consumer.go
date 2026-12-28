@@ -373,7 +373,7 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 		pf.NewVerifiedNetworkProxyServer(&network.ProxyServer{Resolver: args.Service.Resolver}, f.service.Verifier))
 
 	// One V2 task service for every proxied connector of this reactor. Its
-	// `TaskName` labels only the service's own tracing — connectors are named
+	// `TaskName` labels only the service's application logs — connectors are named
 	// by the requests which start them — and it hosts no shard.
 	f.proxySvcV2, err = bindings.NewTaskServiceV2(
 		pr.TaskServiceConfig{
@@ -382,7 +382,6 @@ func (f *FlowConsumer) InitApplication(args runconsumer.InitArgs) error {
 			Plane:            config.Plane(),
 			Process:          f.localProcessSpec(),
 		},
-		func(log ops.Log) { ops.LogToLogrus(log, "connector-proxy") },
 	)
 	if err != nil {
 		return fmt.Errorf("creating V2 connector proxy task service: %w", err)

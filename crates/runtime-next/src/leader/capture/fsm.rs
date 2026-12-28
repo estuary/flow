@@ -56,7 +56,7 @@ pub enum BackfillMessage {
 #[derive(Debug, Default, Clone)]
 pub struct Extents {
     // A backfill message observed in this transaction.
-    backfill: Option<BackfillMessage>,
+    pub backfill: Option<BackfillMessage>,
     // Are the downstream `backfill` truncation-control effects being suppressed?
     backfill_suppressed: bool,
     // Sparse per-binding map of bindings have changed extents in this transaction.
@@ -75,7 +75,7 @@ pub struct Extents {
     // A binding may receive several SourcedSchema; they union.
     sourced_schemas: BTreeMap<u32, doc::Shape>,
     // Was a synthetic checkpoint injected due to hard-bound violation?
-    synthetic_checkpoint: bool,
+    pub synthetic_checkpoint: bool,
 }
 
 #[derive(Debug, Default, Clone)]

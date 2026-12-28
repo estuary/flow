@@ -1,88 +1,34 @@
-use proto_flow::ops;
-use std::ops::{Deref, DerefMut};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::ops::Deref;
 use tracing_subscriber::prelude::*;
 
-/// TokioContext manages a tokio::Runtime that names its threads under a given thread name,
-/// and forwards its tracing events to a provided log handler.
+/// TokioContext manages a tokio::Runtime of one task service. It names its threads
+/// for the service's task, and its tracing events are application logs: JSON lines
+/// on the stderr which all services of the process share.
 pub struct TokioContext {
     runtime: Option<tokio::runtime::Runtime>,
-    set_log_level_fn: Arc<dyn Fn(ops::log::Level) + Send + Sync>,
-    log_level: Arc<AtomicI32>,
 }
 
 impl TokioContext {
     /// Build a new TokioContext and associated tokio::Runtime,
-    /// having the `thread_name_prefix` and `worker_threads`.
-    /// Threads of the context are initialized with a tracing Subscriber
-    /// configured with `initial_log_level`.
-    pub fn new<L>(
-        initial_log_level: ops::log::Level,
-        log_handler: L,
-        thread_name_prefix: String,
-        worker_threads: usize,
-    ) -> Self
-    where
-        L: Fn(&ops::Log) + Send + Sync + 'static,
-    {
+    /// having the `task_name` and `worker_threads`.
+    pub fn new(task_name: String, worker_threads: usize) -> Self {
+        let dispatch = application_logs(&task_name);
+
         // Map the input thread name into unique thread names suffixed with their millisecond start time.
         let thread_name_fn = move || {
             let millis = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_millis();
-            format!("{thread_name_prefix}-{}", millis)
+            format!("{task_name}-{}", millis)
         };
-
-        // Dynamically configurable ops::log::Level, as a shared atomic.
-        let log_level = std::sync::Arc::new(AtomicI32::new(initial_log_level as i32));
-
-        // Function closure which allows for changing the dynamic log level.
-        let log_level_clone = log_level.clone();
-        let set_log_level = Arc::new(move |level: ops::log::Level| {
-            log_level_clone.store(level as i32, Ordering::Relaxed)
-        });
-
-        // Build a tracing_subscriber::Filter which uses our dynamic log level.
-        let log_level_filter = log_level.clone();
-        let log_filter = tracing_subscriber::filter::DynFilterFn::new(move |metadata, _cx| {
-            let cur_level = match metadata.level().as_str() {
-                "TRACE" => ops::log::Level::Trace as i32,
-                "DEBUG" => ops::log::Level::Debug as i32,
-                "INFO" => ops::log::Level::Info as i32,
-                "WARN" => ops::log::Level::Warn as i32,
-                "ERROR" => ops::log::Level::Error as i32,
-                _ => ops::log::Level::UndefinedLevel as i32,
-            };
-
-            if let Some(path) = metadata.module_path() {
-                // Hyper / HTTP/2 debug logs are just too noisy and not very useful.
-                if path.starts_with("h2::") && cur_level >= ops::log::Level::Debug as i32 {
-                    return false;
-                }
-            }
-
-            cur_level <= log_level_filter.load(Ordering::Relaxed)
-        });
-
-        // Configure a tracing::Dispatch, which is a type-erased form of a tracing::Subscriber,
-        // that gathers tracing events & spans and logs them to `log_handler`.
-        let log_dispatch: tracing::Dispatch = tracing_subscriber::registry()
-            // This filter is global, so the Registry never creates the spans it rejects.
-            .with(log_filter)
-            .with(::ops::tracing::Layer::new(
-                log_handler,
-                std::time::SystemTime::now,
-            ))
-            .into();
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(worker_threads)
             .enable_all()
             .thread_name_fn(thread_name_fn)
             .on_thread_start(move || {
-                let guard = tracing::dispatcher::set_default(&log_dispatch);
+                let guard = tracing::dispatcher::set_default(&dispatch);
                 Self::DISPATCH_GUARD.with(|cell| cell.set(Some(guard)));
             })
             .on_thread_stop(|| {
@@ -93,35 +39,48 @@ impl TokioContext {
 
         Self {
             runtime: Some(runtime),
-            set_log_level_fn: set_log_level,
-            log_level,
         }
     }
 
-    /// Return a function closure which dynamically updates the configured log level for tracing events.
-    pub fn set_log_level_fn(&self) -> Arc<dyn Fn(ops::log::Level) + Send + Sync> {
-        self.set_log_level_fn.clone()
-    }
-
-    /// The same atomic [`set_log_level_fn`](Self::set_log_level_fn) updates and
-    /// the tracing filter reads, exposed so task-log seams that bypass `tracing`
-    /// (the shard's [`FnLoggerFactory`](crate::FnLoggerFactory)) gate identically.
-    pub fn log_level_handle(&self) -> Arc<AtomicI32> {
-        self.log_level.clone()
-    }
-
     thread_local!(static DISPATCH_GUARD: std::cell::Cell<Option<tracing::dispatcher::DefaultGuard>> = std::cell::Cell::new(None));
+}
+
+/// Build a subscriber which writes tracing events to stderr, filtered by `RUST_LOG`
+/// or else at `info`. Not every event is within a span that identifies its task, so
+/// each is given a `task` field.
+fn application_logs(task_name: &str) -> tracing::Dispatch {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(::ops::tracing::Layer::new(
+            with_task(task_name, ::ops::stderr_log_handler),
+            std::time::SystemTime::now,
+        ))
+        .into()
+}
+
+/// Wrap `handler` to give each log a `task` field, unless it has one.
+fn with_task(
+    task_name: &str,
+    handler: impl Fn(&::ops::Log) + Send + Sync + 'static,
+) -> impl Fn(&::ops::Log) + Send + Sync + 'static {
+    let task: bytes::Bytes = serde_json::Value::from(task_name).to_string().into();
+
+    move |log| {
+        let mut log = log.clone();
+        log.fields_json_map
+            .entry("task".to_string())
+            .or_insert_with(|| task.clone());
+        handler(&log);
+    }
 }
 
 impl Deref for TokioContext {
     type Target = tokio::runtime::Runtime;
     fn deref(&self) -> &Self::Target {
         self.runtime.as_ref().unwrap()
-    }
-}
-impl DerefMut for TokioContext {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.runtime.as_mut().unwrap()
     }
 }
 
@@ -147,5 +106,33 @@ impl Drop for TokioContext {
         } else {
             rt.shutdown_timeout(duration)
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn events_name_their_task() {
+        let logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let handler = with_task("acmeCo/task", {
+            let logs = logs.clone();
+            move |log| {
+                logs.lock()
+                    .unwrap()
+                    .push(log.fields_json_map["task"].clone())
+            }
+        });
+        let layer = ::ops::tracing::Layer::new(handler, std::time::SystemTime::now);
+
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || {
+            tracing::info!("an event");
+            tracing::info!(task = "acmeCo/other", "an event of another task");
+        });
+        assert_eq!(
+            *logs.lock().unwrap(),
+            [r#""acmeCo/task""#, r#""acmeCo/other""#]
+        );
     }
 }

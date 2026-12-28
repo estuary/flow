@@ -50,7 +50,7 @@ pub use publish::{
     RecordingPublisherFactory, new_producer,
 };
 pub use task_service::TaskService;
-pub use tokio_context::TokioContext;
+pub(crate) use tokio_context::TokioContext;
 
 // This constant is shared between Rust and Go code.
 // See go/protocols/flow/document_extensions.go.

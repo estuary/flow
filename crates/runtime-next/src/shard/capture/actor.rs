@@ -111,6 +111,9 @@ pub(super) struct Actor<P: crate::Publisher, L: crate::Logger> {
 struct DrainInput {
     drainer: doc::combine::Drainer,
     parser: simd_doc::Parser,
+    /// What the task's log should say of this transaction's checkpoint.
+    synthetic_checkpoint: bool,
+    backfill: Option<fsm::BackfillMessage>,
 }
 
 impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
@@ -164,10 +167,11 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
         }
     }
 
-    #[tracing::instrument(level = "debug", err(Debug, level = "warn"), skip_all)]
+    // An error is traced at `debug`. The controller logs it to the task.
+    #[tracing::instrument(level = "debug", err(Debug, level = "debug"), skip_all)]
     pub async fn serve<Ctrl>(
         mut self,
-        mut connector_rx: connector::Responses,
+        connector_rx: &mut connector::Responses,
         controller_rx: &mut Ctrl,
         mut head: fsm::Head,
         mut tail: fsm::Tail,
@@ -290,6 +294,8 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                         );
                         stopping = true;
                     }
+                    let synthetic_checkpoint = extents.synthetic_checkpoint;
+                    let backfill = extents.backfill.clone();
                     tail = fsm::Tail::Begin(fsm::TailBegin { extents });
 
                     let recycled = accumulator_idle.take().expect("tail is done");
@@ -297,7 +303,12 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                     let (drainer, parser) = active
                         .into_drainer()
                         .context("preparing to drain combiner")?;
-                    self.drain_input = Some(DrainInput { drainer, parser });
+                    self.drain_input = Some(DrainInput {
+                        drainer,
+                        parser,
+                        synthetic_checkpoint,
+                        backfill,
+                    });
 
                     Duration::ZERO
                 }
@@ -378,7 +389,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                     Self::on_controller_rx(msg, &mut close_requested, &mut stopping)?;
                 },
                 // Process new connector messages and logs last.
-                msg = connector::next(&mut connector_rx, &self.logger, connector::unwrap_capture),
+                msg = connector::next(connector_rx, &self.logger, connector::unwrap_capture),
                     if matches!(ready_connector_rx, fsm::ConnectorRx::Pending) => {
                     self.on_connector_rx(&mut ready_connector_rx, msg)?;
                 }
@@ -514,7 +525,12 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
 
             fsm::Action::Drain { sourced_schemas } => {
-                let DrainInput { drainer, parser } = self
+                let DrainInput {
+                    drainer,
+                    parser,
+                    synthetic_checkpoint,
+                    backfill,
+                } = self
                     .drain_input
                     .take()
                     .context("missing capture drain input")?;
@@ -525,6 +541,8 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 let logger = self.logger.clone();
                 self.drain_fut = Some(
                     async move {
+                        log_checkpoint(&logger, &task, synthetic_checkpoint, backfill).await?;
+
                         drain::drain_and_publish(
                             drainer,
                             parser,
@@ -734,17 +752,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 fsm::ConnectorRx::Checkpoint(checkpoint)
             }
             Some(response::Kind::BackfillBegin(response::BackfillBegin { binding })) => {
-                if !self.is_shard_zero {
-                    anyhow::bail!(
-                        "connector emitted BackfillBegin for binding {binding}, but \
-                         only shard zero manages backfill truncation"
-                    );
-                }
-                if binding as usize >= self.task.bindings.len() {
-                    anyhow::bail!(
-                        "connector emitted BackfillBegin for out-of-range binding {binding}"
-                    );
-                }
+                self.verify_backfill("BackfillBegin", binding)?;
                 service_kit::event!(
                     tracing::Level::INFO,
                     "connector",
@@ -754,17 +762,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 fsm::ConnectorRx::Backfill(fsm::BackfillMessage::BackfillBegin { binding })
             }
             Some(response::Kind::BackfillComplete(response::BackfillComplete { binding })) => {
-                if !self.is_shard_zero {
-                    anyhow::bail!(
-                        "connector emitted BackfillComplete for binding {binding}, but \
-                         only shard zero manages backfill truncation"
-                    );
-                }
-                if binding as usize >= self.task.bindings.len() {
-                    anyhow::bail!(
-                        "connector emitted BackfillComplete for out-of-range binding {binding}"
-                    );
-                }
+                self.verify_backfill("BackfillComplete", binding)?;
                 service_kit::event!(
                     tracing::Level::INFO,
                     "connector",
@@ -776,6 +774,60 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             _ => return Err(verify.fail_msg(response)),
         };
         Ok(())
+    }
+
+    /// Verify a backfill `message` which the connector sent of `binding`.
+    fn verify_backfill(&self, message: &str, binding: u32) -> anyhow::Result<()> {
+        if !self.is_shard_zero {
+            anyhow::bail!(
+                "connector emitted {message} for binding {binding}, but \
+                 only shard zero manages backfill truncation"
+            );
+        }
+        if binding as usize >= self.task.bindings.len() {
+            anyhow::bail!("connector emitted {message} for out-of-range binding {binding}");
+        }
+        Ok(())
+    }
+}
+
+/// Log what a user can act on, or may be waiting for, of a transaction's checkpoint.
+async fn log_checkpoint(
+    logger: &impl crate::Logger,
+    task: &Task,
+    synthetic: bool,
+    backfill: Option<fsm::BackfillMessage>,
+) -> anyhow::Result<()> {
+    if synthetic {
+        let limit_bytes = task.sequence_bytes_limit;
+        logger
+            .event(crate::LogEvent::OversizedCheckpoint { limit_bytes })
+            .await?;
+    }
+    let collection_name = |binding: u32| {
+        let target = task.bindings[binding as usize].target; // Verified on receipt.
+        task.targets[target as usize].collection_name.as_str()
+    };
+    match backfill {
+        Some(fsm::BackfillMessage::BackfillBegin { binding }) => {
+            let collection_name = collection_name(binding);
+            logger
+                .event(crate::LogEvent::BackfillBegin {
+                    binding,
+                    collection_name,
+                })
+                .await
+        }
+        Some(fsm::BackfillMessage::BackfillComplete { binding }) => {
+            let collection_name = collection_name(binding);
+            logger
+                .event(crate::LogEvent::BackfillComplete {
+                    binding,
+                    collection_name,
+                })
+                .await
+        }
+        None => Ok(()),
     }
 }
 
@@ -1028,7 +1080,7 @@ mod tests {
             let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
             actor
                 .serve(
-                    connector::Responses::new(conn_resp_rx),
+                    &mut connector::Responses::new(conn_resp_rx),
                     &mut controller_rx,
                     fsm::Head::Idle(fsm::HeadIdle::default()),
                     fsm::Tail::Recover(fsm::TailRecover {
@@ -1129,6 +1181,20 @@ mod tests {
             )),
             ..Default::default()
         })
+    }
+
+    /// The task's logs at `info` or above, but for its inferred schemas.
+    fn messages(logger: &RecordingLogger) -> Vec<String> {
+        let logs = std::mem::take(&mut *logger.logs.lock().unwrap());
+        logs.into_iter()
+            .filter(|log| {
+                log.message != "inferred schema updated" && log.level() != ops::LogLevel::Debug
+            })
+            .map(|log| {
+                let fields = serde_json::to_value(&log).unwrap()["fields"].take();
+                format!("{} {} {fields}", log.level().as_str_name(), log.message)
+            })
+            .collect()
     }
 
     /// Distinct target collections of the fan-in fixture.
@@ -1295,11 +1361,12 @@ mod tests {
         task.sequence_bytes_limit = 16; // Exceeded by the first document alone.
 
         let started = tokio::time::Instant::now();
+        let logger = RecordingLogger::default();
         let session = run_capture_session(
             task,
             crate::shard::RocksDB::open(None).await.unwrap(),
             BTreeMap::new(),
-            crate::TracingLogger,
+            logger.clone(),
             vec![
                 captured(0, br#"{"id":"oversized-document"}"#),
                 captured(0, br#"{"id":"b"}"#),
@@ -1330,6 +1397,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             [0, 0],
         );
+
+        // The task's logs say so once, as only the first sequence was too large.
+        insta::assert_json_snapshot!(messages(&logger), @r#"
+        [
+          "warn connector emitted too much data without a checkpoint, so documents commit ahead of its state and may be captured again if the task restarts (the connector should checkpoint more often) {\"limitBytes\":16}"
+        ]
+        "#);
 
         let (_db, recover) = session.recover().await;
         assert_eq!(
@@ -1383,7 +1457,7 @@ mod tests {
         let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
         let (db, _shapes, _disk) = actor
             .serve(
-                connector::Responses::new(conn_resp_rx),
+                &mut connector::Responses::new(conn_resp_rx),
                 &mut controller_rx,
                 fsm::Head::Idle(fsm::HeadIdle::default()),
                 fsm::Tail::Recover(fsm::TailRecover {
@@ -1520,7 +1594,9 @@ mod tests {
             ("fan-in target", mk_fan_in_task, BTreeMap::new()),
         ];
 
+        let mut logs = Vec::new();
         for (case, mk_task, after_begin) in cases {
+            let logger = RecordingLogger::default();
             // A Begin persists nothing exactly when its target is fan-in.
             assert_eq!(
                 mk_task().targets.iter().any(|target| target.fan_in),
@@ -1532,7 +1608,7 @@ mod tests {
                 mk_task(),
                 crate::shard::RocksDB::open(None).await.unwrap(),
                 BTreeMap::new(),
-                crate::TracingLogger,
+                logger.clone(),
                 vec![backfill_begin(0), checkpoint(br#"{"cursor":"1"}"#)],
                 1,
             )
@@ -1549,7 +1625,7 @@ mod tests {
                 mk_task(),
                 db,
                 recover.active_backfills,
-                crate::TracingLogger,
+                logger.clone(),
                 vec![
                     backfill_complete(0),
                     checkpoint(br#"{"cursor":"2"}"#),
@@ -1568,7 +1644,29 @@ mod tests {
                 "{case}: after complete",
             );
             assert_eq!(recover.connector_state_json.as_ref(), br#"{"cursor":"3"}"#);
+
+            logs.push((case, messages(&logger)));
         }
+        insta::assert_json_snapshot!(logs, @r#"
+        [
+          [
+            "distinct targets",
+            [
+              "info connector began a backfill {\"binding\":0,\"collection\":\"test/collectionA\"}",
+              "info connector completed a backfill {\"binding\":0,\"collection\":\"test/collectionA\"}",
+              "info connector completed a backfill {\"binding\":1,\"collection\":\"test/collectionB\"}"
+            ]
+          ],
+          [
+            "fan-in target",
+            [
+              "info connector began a backfill {\"binding\":0,\"collection\":\"test/collectionA\"}",
+              "info connector completed a backfill {\"binding\":0,\"collection\":\"test/collectionA\"}",
+              "info connector completed a backfill {\"binding\":1,\"collection\":\"test/collectionA\"}"
+            ]
+          ]
+        ]
+        "#);
     }
 
     /// Truncated-at labels belong to shard zero alone, and the two shards which

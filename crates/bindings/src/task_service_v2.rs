@@ -27,12 +27,7 @@ pub extern "C" fn new_task_service_v2(
     let config = unsafe { std::slice::from_raw_parts(config_ptr, config_len as usize) };
     let config = proto_flow::runtime::TaskServiceConfig::decode(config).unwrap();
 
-    let log_file = unsafe {
-        use std::os::unix::io::FromRawFd;
-        std::fs::File::from_raw_fd(config.log_file_fd)
-    };
-
-    let svc_abi = match runtime_next::TaskService::new(config, log_file) {
+    let svc_abi = match runtime_next::TaskService::new(config) {
         Ok(svc) => {
             let svc_ptr = Box::leak(Box::new(svc)) as *mut runtime_next::TaskService
                 as *mut TaskServiceV2ImplPtr;

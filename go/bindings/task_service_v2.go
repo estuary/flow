@@ -6,35 +6,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"reflect"
 	"syscall"
 	"unsafe"
 
-	"github.com/estuary/flow/go/protocols/ops"
 	pr "github.com/estuary/flow/go/protocols/runtime"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
-	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// TaskServiceV2 wraps the runtime-next CGO `TaskService`. Its lifecycle and
-// pipe-FD log plumbing mirrors `TaskService` exactly; the symbols differ so
-// the two runtimes can be linked side-by-side during the V2 rollout.
+// TaskServiceV2 wraps the runtime-next CGO `TaskService`. Its symbols differ from
+// those of `TaskService` so the two runtimes can be linked side-by-side during the
+// V2 rollout.
 type TaskServiceV2 struct {
 	config pr.TaskServiceConfig
 	cSvc   *C.TaskServiceV2
 	conn   *grpc.ClientConn
-	lwaCh  <-chan struct{}
 }
 
-func NewTaskServiceV2(
-	config pr.TaskServiceConfig,
-	logHandler func(ops.Log),
-) (*TaskServiceV2, error) {
+func NewTaskServiceV2(config pr.TaskServiceConfig) (*TaskServiceV2, error) {
 
 	// We must ignore SIGPIPE!
 	//
@@ -48,34 +41,6 @@ func NewTaskServiceV2(
 	// So, we must mask SIGPIPE so that these become EPIPE errno results, which
 	// both Go and Rust handle reasonably.
 	signal.Ignore(syscall.SIGPIPE)
-
-	var logReader, wDescriptor, err = Pipe()
-	if err != nil {
-		return nil, fmt.Errorf("creating logging pipe: %w", err)
-	}
-	config.LogFileFd = int32(wDescriptor)
-
-	// Log so that we can know the association between tasks and log file descriptors,
-	// for troubleshooting issues with missing logs.
-	logrus.WithFields(logrus.Fields{
-		"task_name":    config.TaskName,
-		"log_fd_write": wDescriptor,
-		"log_fd_read":  logReader.Fd(),
-	}).Info("created new pipe for task logs")
-
-	// Rust services produce canonical JSON encodings of ops::Log into `wDescriptor`.
-	// Parse each and pass to our `publisher`.
-	var lwaCh = make(chan struct{})
-	go func() {
-		defer close(lwaCh)
-		var _, err = io.Copy(ops.NewLogWriteAdapter(logHandler), logReader)
-		if err != nil {
-			logrus.WithFields(logrus.Fields{
-				"error":   err,
-				"service": config.TaskName,
-			}).Error("failed to process cgo V2 service channel logs")
-		}
-	}()
 
 	udsFile, err := os.CreateTemp("", "run-sock")
 	if err != nil {
@@ -103,7 +68,6 @@ func NewTaskServiceV2(
 			(*C.uint8_t)(unsafe.Pointer(h.Data)),
 			C.uint32_t(h.Len),
 		),
-		lwaCh: lwaCh,
 	}
 
 	if err := svc.err(); err != nil {
@@ -140,13 +104,6 @@ func (s *TaskServiceV2) Drop() {
 	if s.cSvc != nil {
 		C.task_service_v2_drop(s.cSvc)
 		s.cSvc = nil
-	}
-	if s.lwaCh != nil {
-		// Block until log read loop reads error or EOF.
-		// This happens only after all Rust references of the Pipe have been
-		// dropped and the descriptor has been closed.
-		<-s.lwaCh
-		s.lwaCh = nil
 	}
 	_ = os.Remove(s.config.UdsPath) // Best effort.
 }

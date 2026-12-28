@@ -157,7 +157,6 @@ func newTaskBaseV2[TaskSpec pf.Task](
 			Plane:            host.config.Plane(),
 			Process:          host.localProcessSpec(),
 		},
-		opsPublisher.PublishLog,
 	)
 	if err != nil {
 		opsCancel()

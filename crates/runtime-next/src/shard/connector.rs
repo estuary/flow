@@ -93,6 +93,30 @@ pub(crate) async fn next<R>(
     connector_rx.next(&LogSink(logger), unwrap).await
 }
 
+/// Wait until a session's logs are written, before it reports a clean stop. That
+/// includes connector logs which are queued but not yet read. The session is over,
+/// so an error the connector may also have queued no longer matters.
+///
+/// The controller isn't read meanwhile, so give up if it hangs up.
+pub(crate) async fn finish_logs<M>(
+    connector_rx: &mut Responses,
+    logger: &impl crate::Logger,
+    controller_tx: &mpsc::UnboundedSender<tonic::Result<M>>,
+) -> anyhow::Result<()> {
+    let finish = async {
+        let ready = connector_rx.finish_ready(&LogSink(logger)).await;
+        _ = ready.map_err(proto_grpc::status_to_anyhow)?;
+        logger.flush().await
+    };
+    tokio::select! {
+        biased;
+        result = finish => result,
+        () = controller_tx.closed() => {
+            anyhow::bail!("controller hung up while the task's logs were waiting to be written")
+        }
+    }
+}
+
 /// Replace a leader-stream failure with the connector's own terminal error,
 /// if the connector has already failed and its error is immediately ready.
 ///
@@ -105,15 +129,27 @@ pub(crate) async fn next<R>(
 ///
 /// A ready *response* is discarded rather than handled: the session is failing
 /// either way, and the only question is which error describes why.
-pub(crate) async fn prefer_error(
+///
+/// The connector's logs come first, and may wait. The controller isn't read
+/// meanwhile, so keep the leader's error if it hangs up.
+pub(crate) async fn prefer_error<M>(
     connector_rx: &mut Responses,
     logger: &impl crate::Logger,
+    controller_tx: &mpsc::UnboundedSender<tonic::Result<M>>,
     source: &'static str,
     err: anyhow::Error,
 ) -> anyhow::Error {
-    match connector_rx.ready_error(&LogSink(logger)).await {
-        Some(status) => crate::verify_connector(source, "connector response").fail_status(status),
-        None => err,
+    let sink = LogSink(logger);
+    let ready = tokio::select! {
+        biased;
+        ready = connector_rx.finish_ready(&sink) => ready,
+        () = controller_tx.closed() => return err,
+    };
+    match ready {
+        Ok(Some(status)) | Err(status) => {
+            crate::verify_connector(source, "connector response").fail_status(status)
+        }
+        Ok(None) => err,
     }
 }
 
@@ -125,6 +161,8 @@ mod tests {
     #[tokio::test]
     async fn connector_error_wins_over_the_leaders_echo() {
         let leader_err = || anyhow::anyhow!("leader session failed: some peer shard failed");
+        let (controller_tx, _controller_rx) =
+            mpsc::unbounded_channel::<tonic::Result<crate::proto::Materialize>>();
 
         // A connector error which is already ready replaces the leader's error:
         // the leader is echoing this shard's own failure back at it.
@@ -139,6 +177,7 @@ mod tests {
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
+            &controller_tx,
             "Materialize",
             leader_err(),
         )
@@ -155,6 +194,7 @@ mod tests {
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
+            &controller_tx,
             "Materialize",
             leader_err(),
         )
@@ -170,6 +210,7 @@ mod tests {
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
+            &controller_tx,
             "Materialize",
             leader_err(),
         )
@@ -177,6 +218,83 @@ mod tests {
         assert_eq!(
             format!("{err:#}"),
             "leader session failed: some peer shard failed"
+        );
+    }
+
+    fn connector_log(message: &str) -> tonic::Result<proto::Response> {
+        Ok(proto::Response {
+            kind: Some(proto::response::Kind::Log(ops::Log {
+                message: message.to_string(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_clean_stop_writes_the_logs_which_are_queued() {
+        let (controller_tx, _controller_rx) = mpsc::unbounded_channel::<tonic::Result<()>>();
+        let (tx, rx) = mpsc::channel(4);
+        for message in ["one", "two", "three"] {
+            tx.send(connector_log(message)).await.unwrap();
+        }
+        let mut connector_rx = Responses::new(rx);
+        let logger = crate::logger::RecordingLogger::default();
+
+        finish_logs(&mut connector_rx, &logger, &controller_tx)
+            .await
+            .unwrap();
+
+        let logs = logger.logs.lock().unwrap();
+        let messages: Vec<_> = logs.iter().map(|log| log.message.as_str()).collect();
+        assert_eq!(messages, ["one", "two", "three"]);
+    }
+
+    /// Logger of a journal which never accepts an append.
+    #[derive(Clone)]
+    struct StalledLogger;
+
+    impl crate::Logger for StalledLogger {
+        async fn log(&self, _log: ops::Log) -> anyhow::Result<()> {
+            std::future::pending().await
+        }
+        async fn flush(&self) -> anyhow::Result<()> {
+            std::future::pending().await
+        }
+    }
+
+    /// A shard waiting on a stalled logs journal must still end with its controller.
+    #[tokio::test]
+    async fn waiting_to_log_ends_when_the_controller_hangs_up() {
+        let (controller_tx, controller_rx) = mpsc::unbounded_channel::<tonic::Result<()>>();
+        let (tx, rx) = mpsc::channel(4);
+        tx.send(connector_log("one")).await.unwrap();
+        let mut connector_rx = Responses::new(rx);
+
+        let mut finish = Box::pin(finish_logs(
+            &mut connector_rx,
+            &StalledLogger,
+            &controller_tx,
+        ));
+        assert!(futures::poll!(&mut finish).is_pending());
+        drop(finish);
+
+        let mut prefer = Box::pin(prefer_error(
+            &mut connector_rx,
+            &StalledLogger,
+            &controller_tx,
+            "Materialize",
+            anyhow::anyhow!("leader failed"),
+        ));
+        assert!(futures::poll!(&mut prefer).is_pending());
+
+        drop(controller_rx);
+        assert_eq!(prefer.await.to_string(), "leader failed");
+        insta::assert_snapshot!(
+            finish_logs(&mut connector_rx, &StalledLogger, &controller_tx)
+                .await
+                .unwrap_err(),
+            @"controller hung up while the task's logs were waiting to be written"
         );
     }
 }

@@ -10,9 +10,9 @@
 //! `Service` is monomorphized over its [`PublisherFactory`](crate::PublisherFactory)
 //! `P`, so the publish path is statically dispatched.
 //!
-//! **Only the `spawn_*` adapters below may put an `Err` on a response stream,
+//! **Only `Service::spawn_stream` may put an `Err` on a response stream,
 //! and only after `serve` has returned.** Failing a session means returning the
-//! error up the stack and letting the loop unwind; these adapters then report
+//! error up the stack and letting the loop unwind; `spawn_stream` then reports
 //! it. The rule buys two things: a response stream's `Err` is unambiguously the
 //! whole loop's outcome (never a recoverable per-session hiccup), and a
 //! controller reading to termination sees the shard's *last* word rather than
@@ -28,7 +28,6 @@ use tokio_stream::wrappers;
 #[derive(Clone)]
 pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
     pub connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
-    pub set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
     pub publisher_factory: P,
     pub logger_factory: L,
     pub registry: service_kit::Registry,
@@ -39,7 +38,6 @@ pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
 impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     /// Build a new Shard Service.
     /// - `connector_router`: routes each connector start, and mints its bearer.
-    /// - `set_log_level`: callback for adjusting the log level implied by runtime requests.
     /// - `publisher_factory`: opens publishers for appending to collection partitions.
     /// - `logger_factory`: opens a Logger per session, which sinks connector
     ///   logs and reports runtime events.
@@ -47,7 +45,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     /// - `disks`: `Persistent` for a reactor, or `Ephemeral` for a local harness.
     pub fn new(
         connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
-        set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
         publisher_factory: P,
         logger_factory: L,
         registry: service_kit::Registry,
@@ -56,7 +53,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     ) -> Self {
         Self {
             connector_router,
-            set_log_level,
             publisher_factory,
             logger_factory,
             registry,
@@ -73,13 +69,26 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
             .max_encoding_message_size(usize::MAX)
     }
 
-    /// Apply the dynamic log level if a setter was provided.
-    pub fn set_log_level(&self, level: ops::LogLevel) {
-        if level == ops::LogLevel::UndefinedLevel {
-            // No-op
-        } else if let Some(set_log_level) = &self.set_log_level {
-            (set_log_level)(level);
-        }
+    /// Spawn the handler returned by `serve`, which responds through the sender
+    /// it's given, and return its response stream.
+    fn spawn_stream<M, F>(
+        &self,
+        serve: impl FnOnce(Self, mpsc::UnboundedSender<tonic::Result<M>>) -> F,
+    ) -> mpsc::UnboundedReceiver<tonic::Result<M>>
+    where
+        M: Send + 'static,
+        F: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let (controller_tx, response_rx) = mpsc::unbounded_channel();
+        let error_tx = controller_tx.clone();
+        let handler = serve(self.clone(), controller_tx);
+
+        tokio::spawn(async move {
+            if let Err(status) = proto_grpc::catch_panic(handler).await {
+                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
+            }
+        });
+        response_rx
     }
 
     pub fn spawn_materialize<R>(
@@ -89,18 +98,9 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Materialize>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Materialize>>();
-        let error_tx = controller_tx.clone();
-
-        tokio::spawn(async move {
-            let handler = super::materialize::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+        self.spawn_stream(|service, controller_tx| {
+            super::materialize::serve(service, controller_rx, controller_tx)
+        })
     }
 
     pub fn spawn_capture<R>(
@@ -110,18 +110,9 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Capture>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Capture>>();
-        let error_tx = controller_tx.clone();
-
-        tokio::spawn(async move {
-            let handler = super::capture::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+        self.spawn_stream(|service, controller_tx| {
+            super::capture::serve(service, controller_rx, controller_tx)
+        })
     }
 
     pub fn spawn_derive<R>(
@@ -131,18 +122,31 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     where
         R: Stream<Item = tonic::Result<proto::Derive>> + Send + Unpin + 'static,
     {
-        let service = self.clone();
-        let (controller_tx, response_rx) =
-            mpsc::unbounded_channel::<tonic::Result<proto::Derive>>();
-        let error_tx = controller_tx.clone();
+        self.spawn_stream(|service, controller_tx| {
+            super::derive::serve(service, controller_rx, controller_tx)
+        })
+    }
+}
 
-        tokio::spawn(async move {
-            let handler = super::derive::serve(service, controller_rx, controller_tx);
-            if let Err(status) = proto_grpc::catch_panic(handler).await {
-                let _ = error_tx.send(Err(status)); // The ONLY send of Err.
-            }
-        });
-        response_rx
+#[cfg(test)]
+impl Service<crate::publish::RecordingPublisherFactory, crate::TracingLoggerFactory> {
+    /// Build a Service of local connectors which records what it publishes.
+    pub(crate) fn new_test() -> Self {
+        let registry = service_kit::Registry::new();
+        let (_connector_svc, connector_router) = ::connector::Service::new_local(
+            String::new(),
+            None,
+            registry.clone(),
+            std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
+        );
+        Self::new(
+            std::sync::Arc::new(connector_router),
+            crate::publish::RecordingPublisherFactory,
+            crate::TracingLoggerFactory,
+            registry,
+            None,
+            crate::shard::Disks::Persistent { uds_path: None },
+        )
     }
 }
 

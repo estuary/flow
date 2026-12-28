@@ -91,7 +91,6 @@ pub(super) async fn run<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     leader_producer: proto_gazette::uuid::Producer,
     mut leader_rx: futures::stream::BoxStream<'static, tonic::Result<proto::Materialize>>,
     leader_tx: mpsc::UnboundedSender<proto::Materialize>,
-    log_level: ops::LogLevel,
     logger: &L::Logger,
     service: &crate::shard::Service<P, L>,
     shard_index: u32,
@@ -147,7 +146,7 @@ where
     });
 
     let mut start = connector::proto::request::Start {
-        log_level: log_level as i32,
+        log_level: labeling.log_level,
         sqlite_vfs_uri: String::new(),
         volume: None,    // Apply doesn't get a disk
         execution: None, // Each request carries its spec's execution
