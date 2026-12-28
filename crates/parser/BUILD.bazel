@@ -73,6 +73,7 @@ cargo_test(name = "cli", library = ":flow-parser")
     data = [":flow-parser"] + fixtures,
 ) for name, fixtures in [
     ("csv_error_absorption_test", []),
+    ("excel_test", glob(["tests/examples/excel/**"]) + ["tests/examples/valid-utf-8.csv"]),
     ("happy_path_test", glob(["tests/examples/valid*"]) + [
         "tests/examples/csv-with-extra-steps",
         "tests/examples/iris.parquet",

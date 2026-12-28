@@ -53,7 +53,7 @@ TEST_HARNESSES = {
         "redact_fuzz", "reduce_annotations_test", "shape_fuzz", "spill_merge_fuzz", "widen_perf",
     )},
     **{("parser", name, "test"): name + "_harness" for name in (
-        "csv_error_absorption_test", "happy_path_test", "sanitize_test", "testutil", "xml_test",
+        "csv_error_absorption_test", "excel_test", "happy_path_test", "sanitize_test", "testutil", "xml_test",
     )},
     ("simd-doc", "parser_perf", "test"): "parser_perf_harness",
     ("doc", "doc", "lib"): "unit_harness",

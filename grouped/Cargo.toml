@@ -34,11 +34,13 @@ aws-types-1_7_0 = { package = "aws-types", version = "=1.7.0", default-features 
 axum-extra-0_10_3 = { package = "axum-extra", version = "=0.10.3", default-features = false, features = ["default", "query", "tracing", "typed-header"] }
 axum-server-0_7_3 = { package = "axum-server", version = "=0.7.3", default-features = false, features = ["arc-swap", "default", "rustls", "rustls-pemfile", "rustls-pki-types", "tls-rustls", "tls-rustls-no-provider", "tokio-rustls"] }
 axum-0_8_9 = { package = "axum", version = "=0.8.9", default-features = false, features = ["default", "form", "http1", "json", "macros", "matched-path", "original-uri", "query", "tokio", "tower-log", "tracing", "ws"] }
+base64-0_22_1 = { package = "base64", version = "=0.22.1", default-features = false, features = ["alloc", "default", "std"] }
 base64-0_23_1 = { package = "base64", version = "=0.23.1", default-features = false, features = ["alloc", "default", "simd-unsafe", "std"] }
 bigdecimal-0_4_11 = { package = "bigdecimal", version = "=0.4.11", default-features = false, features = ["serde", "std"] }
 bitvec-1_1_1 = { package = "bitvec", version = "=1.1.1", default-features = false, features = ["alloc", "atomic", "default", "std"] }
 bumpalo-3_20_3 = { package = "bumpalo", version = "=3.20.3", default-features = false, features = ["collections", "default"] }
 bytes-1_12_1 = { package = "bytes", version = "=1.12.1", default-features = false, features = ["default", "serde", "std"] }
+calamine-0_40_0 = { package = "calamine", version = "=0.40.0", default-features = false, features = ["chrono", "default"] }
 caseless-0_2_2 = { package = "caseless", version = "=0.2.2", default-features = false, features = [] }
 chardetng-0_1_17 = { package = "chardetng", version = "=0.1.17", default-features = false, features = [] }
 chrono-tz-0_10_4 = { package = "chrono-tz", version = "=0.10.4", default-features = false, features = ["default", "std"] }
@@ -121,7 +123,7 @@ protobuf-json-mapping-3_7_2 = { package = "protobuf-json-mapping", version = "=3
 protobuf-parse-3_7_2 = { package = "protobuf-parse", version = "=3.7.2", default-features = false, features = [] }
 protobuf-3_7_2 = { package = "protobuf", version = "=3.7.2", default-features = false, features = ["default"] }
 psl-2_1_246 = { package = "psl", version = "=2.1.246", default-features = false, features = ["default", "helpers"] }
-quick-xml-0_42_0 = { package = "quick-xml", version = "=0.42.0", default-features = false, features = ["default"] }
+quick-xml-0_42_0 = { package = "quick-xml", version = "=0.42.0", default-features = false, features = ["default", "encoding", "encoding_rs"] }
 quickcheck-1_1_0 = { package = "quickcheck", version = "=1.1.0", default-features = false, features = ["default", "env_logger", "log", "regex", "use_logging"] }
 quickcheck_macros-1_2_0 = { package = "quickcheck_macros", version = "=1.2.0", default-features = false, features = [] }
 rand-0_9_5 = { package = "rand", version = "=0.9.5", default-features = false, features = ["alloc", "default", "os_rng", "small_rng", "std", "std_rng", "thread_rng"] }
@@ -180,6 +182,7 @@ uuid-1_29_0 = { package = "uuid", version = "=1.29.0", default-features = false,
 validator-0_21_0 = { package = "validator", version = "=0.21.0", default-features = false, features = ["derive", "validator_derive"] }
 wasm-bindgen-test-0_3_80 = { package = "wasm-bindgen-test", version = "=0.3.80", default-features = false, features = ["default", "std"] }
 wasm-bindgen-0_2_130 = { package = "wasm-bindgen", version = "=0.2.130", default-features = false, features = ["default", "std"] }
+webpki-root-certs-1_0_12 = { package = "webpki-root-certs", version = "=1.0.12", default-features = false, features = [] }
 webpki-0_22_4 = { package = "webpki", version = "=0.22.4", default-features = false, features = [] }
 which-4_4_2 = { package = "which", version = "=4.4.2", default-features = false, features = [] }
 xxhash-rust-0_8_19 = { package = "xxhash-rust", version = "=0.8.19", default-features = false, features = ["xxh3"] }

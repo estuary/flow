@@ -58,7 +58,10 @@ go_library(
 
 go_test(
     name = "gazctlcmd_test",
-    srcs = ["shards_prune_test.go"],
+    srcs = [
+        "journals_prune_test.go",
+        "shards_prune_test.go",
+    ],
     embed = [":gazctlcmd"],
     deps = [
         "//go/gazette/broker/protocol",

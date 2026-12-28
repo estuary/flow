@@ -349,6 +349,7 @@ FORMAT_TARGETS = {
             "src/lib.rs",
             "src/main.rs",
             "tests/csv_error_absorption_test.rs",
+            "tests/excel_test.rs",
             "tests/happy_path_test.rs",
             "tests/sanitize_test.rs",
             "tests/testutil.rs",
