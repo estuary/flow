@@ -145,9 +145,10 @@ impl<'a> LogEvent<'a> {
 
     /// Flatten this event into its canonical [`ops::Log`] — the single place
     /// events render as task-log lines.
-    /// Returns `None` when the event surfaces nothing (a [`LogEvent::Persist`]
-    /// carrying no connector-state delta: idempotent replays, ACK-only
-    /// persists, startup checkpoint reconciliation).
+    /// Returns `None` when the event surfaces nothing: a [`LogEvent::Persist`]
+    /// carrying no connector-state delta (idempotent replays, ACK-only
+    /// persists, startup checkpoint reconciliation), or a
+    /// [`LogEvent::Applied`] which took no action.
     pub fn to_log(&self) -> Option<ops::Log> {
         let mut fields: Vec<(&str, bytes::Bytes)> = Vec::new();
 
@@ -164,6 +165,9 @@ impl<'a> LogEvent<'a> {
             LogEvent::Applied {
                 action_description, ..
             } => {
+                if action_description.is_empty() {
+                    return None;
+                }
                 // Action descriptions can be very long (e.g. a large DDL) and
                 // could overflow the maximum ops-log line without bounding.
                 let action = match action_description.char_indices().nth(1 << 18) {
@@ -375,6 +379,14 @@ mod test {
         assert!(
             LogEvent::Persist {
                 persist: &proto::Persist::default()
+            }
+            .to_log()
+            .is_none()
+        );
+        // Nor does an Apply which took no action.
+        assert!(
+            LogEvent::Applied {
+                action_description: ""
             }
             .to_log()
             .is_none()
