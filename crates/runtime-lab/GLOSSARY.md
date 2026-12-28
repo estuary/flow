@@ -10,7 +10,8 @@ experiment introduces a measure, define it here, in these terms.
 - **Experiment** — a directory (outside of any repository) holding a topology,
   a catalog, scripts, notes, and the runs made from them.
 - **Host** — a simulated machine: a cgroup subtree with a **reactor** process,
-  a **sidecar** process, and a **connectors** node.
+  a **sidecar** process, and a **connectors** node. With a `sharedRuntime`
+  it has no reactor, and its sidecar serves its shards.
 - **Node** — any cgroup of a run's tree: a host (`h1`) or one of its children
   (`h1/reactor`, `h1/sidecar`, `h1/connectors`), or `controller`, `broker`,
   or `etcd`.
@@ -19,7 +20,7 @@ experiment introduces a measure, define it here, in these terms.
 - **Shard** — as in production: a key-range × r-clock-range split of a task.
   Shard zero hosts the task's Leader (on its host's sidecar) and its RocksDB.
   A shard's **label** (`h2-t1-s002`: host, task index, shard index) names
-  its tokio runtime threads and files.
+  its files, and the threads of its tokio runtime if it has its own.
 - **Session** — as in production: one `Join` of every shard of a task, through
   to every shard's `Stopped`. A run's sessions are numbered by **revision**.
 - **Fail-stop** — any unexpected failure ends the whole run, with no restart. A
@@ -94,7 +95,8 @@ experiment introduces a measure, define it here, in these terms.
   `memory.pressure`), as a fraction of run time: how often at least one of its
   tasks was waiting for the resource.
 - **CPU by thread** — CPU cores by thread name within a process. It attributes
-  a reactor's CPU to its shards' runtimes.
+  a reactor's CPU to its shards' runtimes. Shards of a `sharedRuntime` host
+  aren't told apart: they run on the sidecar's threads.
 
 ## Scale-out
 

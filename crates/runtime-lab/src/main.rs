@@ -12,7 +12,8 @@ enum Command {
     Controller(runtime_lab::controller::Args),
     /// Serve a host's shards (started by the controller).
     Reactor(runtime_lab::reactor::Args),
-    /// Serve a host's Leader and shuffle services (started by the controller).
+    /// Serve a host's Leader and shuffle services, and with a `sharedRuntime`
+    /// its shards (started by the controller).
     Sidecar(runtime_lab::sidecar::Args),
 }
 

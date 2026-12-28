@@ -4,7 +4,7 @@
 Usage (from an experiment directory, outside of any repository):
   example_cap_cpu.py topology.yaml [--node HOST/reactor] [--profile NAME] [--data-root DIR] [--duration 3m]
 
-At +1m, `--node` (default: the reactor of the topology's first host) is capped
+At +1m, `--node` (default: the process serving shards of the topology's first host) is capped
 to half a core (cpu.max "50000 100000"); at +2m the cap is removed; at +3m the
 run stops. Its effect appears in the report's Phases (split at the two script
 events) as throttling of the node and a drop of committed throughput, and, with
@@ -36,7 +36,9 @@ with labrun.start(
     profile=args.profile,
     data_root=args.data_root,
 ) as run:
-    node = args.node or f"{sorted(run.manifest['hosts'])[0]}/reactor"
+    host, processes = sorted(run.manifest["hosts"].items())[0]
+    role = "reactor" if "reactor" in processes else "sidecar"
+    node = args.node or f"{host}/{role}"
     run.sleep_until(60)
     run.set_cgroup(node, "cpu.max", "50000 100000")
     run.sleep_until(120)

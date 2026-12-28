@@ -191,8 +191,8 @@ in production, the next session starts at the next revision
 (`sessionStopped` with `requested: false`, then `sessionStarted`). Shards
 stop sessions for reasons such as shedding pinned shuffle segments, or
 completing an idempotent-recovery replay. The cause is logged by the shard
-(`stopping session` in the reactor log), and the report counts such stops per
-task. A task which keeps restarting its sessions without advancing its
+(`stopping session` in the reactor log, or in the sidecar log of a
+`sharedRuntime` host), and the report counts such stops per task. A task which keeps restarting its sessions without advancing its
 committed source clock is stuck, even though no failure is recorded.
 
 ### A run directory
@@ -305,7 +305,8 @@ and `manifest` for addressing; and `set_cgroup(node, file, value)`,
 `signal(process, sig=SIGKILL)`, and `event(name, **fields)` as actions.
 Nodes are `h1`, `h1/reactor`, `h1/sidecar`, `h1/connectors`, `broker`, and
 `etcd`, and processes are `h1/reactor`, `h1/sidecar`, `broker`, and `etcd`.
-A host on which no shard is placed has no reactor (the manifest omits it).
+A host on which no shard is placed has no reactor (the manifest omits it), and
+nor does one with a `sharedRuntime`.
 Conditions ("once source skew passes 30s") are ordinary code over the files
 of the run directory. A script which needs to know something the manifest
 doesn't say should get it added to the manifest, instead of guessing paths.
@@ -378,9 +379,9 @@ later run must restore.
 
 What the lab models: the production code of runtime-next shards and Leaders,
 and of shuffle Sessions, Slices, and Logs; their process boundaries (the
-controller ⇄ shard socket, loopback gRPC between sidecars); per-shard tokio
-runtimes; real journal reads of real data; journal writes through
-to a real gazette broker, with its flow control and automatic partition splits;
+controller ⇄ shard socket, loopback gRPC between sidecars); a tokio runtime per
+shard, or (with `sharedRuntime`) one for a host; real journal reads of real
+data; journal writes through to a real gazette broker, with its flow control and automatic partition splits;
 cgroup-imposed resource limits; and a connector's protocol behavior.
 
 Journal reads go to production brokers and cloud storage, whose latency and

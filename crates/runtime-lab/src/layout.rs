@@ -71,7 +71,7 @@ pub struct ManifestProcess {
 #[serde(rename_all = "camelCase")]
 pub struct ManifestHost {
     pub cgroup: PathBuf,
-    /// Absent when no shard is placed on the host.
+    /// Absent when no shard is placed on the host, or its sidecar serves them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reactor: Option<ManifestProcess>,
     pub sidecar: ManifestProcess,

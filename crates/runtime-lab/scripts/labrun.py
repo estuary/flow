@@ -123,7 +123,8 @@ class Run:
         host, _, role = process.partition("/")
         found = self.manifest["hosts"][host].get(role)
         if found is None:
-            # A host on which no shard is placed runs no reactor.
+            # A host runs no reactor if no shard is placed on it, or if its
+            # sidecar serves them (`sharedRuntime`).
             raise KeyError(f"run has no process {process}")
         return found
 

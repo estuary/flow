@@ -31,6 +31,7 @@ systemd user scope runtime-lab-<run-id>   (Delegate=yes: the run's cgroup root)
 ├─ broker/              the run's gazette broker, to which every task's writes go
 ├─ h1/                  a host
 │  ├─ reactor/          reactor process: one Shard service + tokio runtime per shard
+│  │                    (absent with `sharedRuntime`: the sidecar serves the shards)
 │  ├─ sidecar/          sidecar process: Leader + shuffle services
 │  └─ connectors/       the host's connector processes (they join it as they start)
 └─ h2/ ...
@@ -55,8 +56,8 @@ src/
 │   ├── session.rs   # per-task session driver over Shard streams (Capture / Materialize / Derive)
 │   ├── broker.rs    # the run's gazette + etcd: stats tails, journals files, fragment reclamation
 │   └── sampler.rs   # samples/{cgroups,metrics,threads}.ndjson
-├── reactor.rs       # a host's shards
-├── sidecar.rs       # a host's Leader and shuffle services
+├── reactor.rs       # a host's shards, each on a runtime of its own
+├── sidecar.rs       # a host's Leader and shuffle services (and shards, with `sharedRuntime`)
 ├── topology.rs      # topology schema and shard placement
 ├── catalog.rs       # in-memory catalog build (flowctl's live-catalog resolution)
 ├── auth.rs          # FLOW_AUTH_TOKEN / flowctl profile credentials
@@ -77,8 +78,8 @@ examples/                 # a reference (not run as is): fictitious acmeCo/ cata
 
 ## Non-obvious details
 
-- **Reference connectors run locally.** The controller and reactor create
-  `runtime_local::local_router` without VMM capability: the lab's reference
+- **Reference connectors run locally.** The controller, and the process serving
+  a host's shards, create `runtime_local::local_router` without VMM capability: the lab's reference
   connectors are local subprocesses.
 - **The controller re-executes itself** under `systemd-run --user --scope -p
   Delegate=yes`, which gives it a cgroup subtree it owns outright. It then
@@ -86,8 +87,8 @@ examples/                 # a reference (not run as is): fictitious acmeCo/ cata
   processes from delegating controllers to children.
 - **Processes start in their leaf cgroup** (between fork and exec), and die
   with the controller (`PR_SET_PDEATHSIG`). Connectors are children of the
-  reactor, and move themselves into `connectors/` as their first act (within
-  `connector::serve`), so their CPU never counts against the reactor.
+  process serving their shard, and move themselves into `connectors/` as their
+  first act (within `connector::serve`), so their CPU never counts against it.
 - **Shard zero's RocksDB outlives its stream.** A shard removes the RocksDB
   path it's given as its stream ends: production's recovery log is the durable
   state there, and the directory is disposable. Here the directory stands in
@@ -111,6 +112,8 @@ examples/                 # a reference (not run as is): fictitious acmeCo/ cata
 - **Allocation is jemalloc**, as within production's reactor (where shards are
   served through `bindings`). Allocation-heavy paths, like combiner arenas
   churned per-transaction, behave very differently under glibc malloc.
+  Production's `runtime-sidecar` doesn't yet use jemalloc, so results of a
+  `sharedRuntime` host assume that it will.
 - **Fail-stop, no restarts.** An unexpected exit, stream error, or sampling
   failure ends the run non-zero, recorded in `events.ndjson`. A failure an experiment didn't
   intend can't go unnoticed. An experiment which wants restarts scripts them.
