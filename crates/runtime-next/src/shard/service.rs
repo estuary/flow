@@ -29,7 +29,6 @@ use tokio_stream::wrappers;
 pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
     pub connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
     pub set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
-    pub task_name: String,
     pub publisher_factory: P,
     pub logger_factory: L,
     pub registry: service_kit::Registry,
@@ -41,7 +40,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     /// Build a new Shard Service.
     /// - `connector_router`: routes each connector start, and mints its bearer.
     /// - `set_log_level`: callback for adjusting the log level implied by runtime requests.
-    /// - `task_name`: this Service's task identity.
     /// - `publisher_factory`: opens publishers for appending to collection partitions.
     /// - `logger_factory`: opens a Logger per session, which sinks connector
     ///   logs and reports runtime events.
@@ -50,7 +48,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
     pub fn new(
         connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
         set_log_level: Option<std::sync::Arc<dyn Fn(ops::LogLevel) + Send + Sync>>,
-        task_name: String,
         publisher_factory: P,
         logger_factory: L,
         registry: service_kit::Registry,
@@ -60,7 +57,6 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
         Self {
             connector_router,
             set_log_level,
-            task_name,
             publisher_factory,
             logger_factory,
             registry,

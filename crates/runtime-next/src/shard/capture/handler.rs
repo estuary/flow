@@ -575,7 +575,6 @@ mod test {
         let service = crate::shard::Service::new(
             std::sync::Arc::new(connector_router),
             None,
-            "test/task".to_string(),
             crate::publish::RecordingPublisherFactory,
             crate::TracingLoggerFactory,
             registry,

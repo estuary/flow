@@ -53,7 +53,7 @@ impl TaskService {
         let tokio_context = crate::TokioContext::new(
             ops::LogLevel::Warn,
             log_handler.clone(),
-            task_name.clone(),
+            task_name,
             worker_threads(),
         );
 
@@ -114,7 +114,6 @@ impl TaskService {
                 data_plane_signer.clone(),
             )),
             Some(tokio_context.set_log_level_fn()),
-            task_name,
             crate::JournalPublisherFactory::new(publisher_factory),
             // Each session's Logger sinks the task's log stream — connector
             // logs and flattened runtime Events alike — to the task-log file

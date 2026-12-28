@@ -65,11 +65,10 @@ impl Runtime {
         }
     }
 
-    fn shard(&self, task_name: &str) -> Shard {
+    fn shard(&self) -> Shard {
         runtime_next::shard::Service::new(
             self.router.clone(),
             None,
-            task_name.to_string(),
             runtime_next::RecordingPublisherFactory,
             runtime_next::TracingLoggerFactory,
             self.registry.clone(),
@@ -143,7 +142,7 @@ async fn a_capture_keeps_its_disk(
 
     for _ in 0..2 {
         serve_shard::<proto::Capture>(
-            runtime.shard(&spec.name),
+            runtime.shard(),
             session_loop(rocksdb.path()),
             &spec_bytes,
             &shards,
@@ -158,7 +157,7 @@ async fn a_capture_keeps_its_disk(
 
     let lost = tempfile::tempdir().unwrap();
     let err = serve_shard::<proto::Capture>(
-        runtime.shard(&spec.name),
+        runtime.shard(),
         session_loop(lost.path()),
         &spec_bytes,
         &shards,
@@ -182,15 +181,13 @@ async fn keeps_its_disk<E: Envelope>(
     runtime: &Runtime,
     task: shuffle::proto::task::Task,
 ) {
-    let (name, spec_bytes, template, shards) = match &task {
+    let (spec_bytes, template, shards) = match &task {
         shuffle::proto::task::Task::Materialization(spec) => (
-            spec.name.clone(),
             prost::Message::encode_to_vec(spec),
             spec.disk_journal_template.clone(),
             runtime_local::shards::build_materialize_join_shards(1, spec),
         ),
         shuffle::proto::task::Task::Derivation(spec) => (
-            spec.name.clone(),
             prost::Message::encode_to_vec(spec.as_ref()),
             spec.derivation
                 .as_ref()
@@ -235,7 +232,7 @@ async fn keeps_its_disk<E: Envelope>(
             });
 
         serve_shard::<E>(
-            runtime.shard(&name),
+            runtime.shard(),
             session_loop(rocksdb.path()),
             &spec_bytes,
             &shards,
