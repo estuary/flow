@@ -9,11 +9,16 @@
 //! appended, or when an append fails. Await [`JournalLoggerFactory::drained`]
 //! before the process exits, so that writers can finish. Logs which a killed
 //! process hasn't appended are lost.
+//!
+//! A log with a field `"observable": true` is also written to this process's
+//! stderr, for operators. Connectors mark few of their logs this way.
 
 use crate::logger::{Logger, LoggerFactory};
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use proto_gazette::uuid;
+use std::io::Write;
+use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 
 /// Logs which may await the writer, beyond those that its Publisher buffers.
@@ -21,6 +26,12 @@ use tokio::sync::{mpsc, oneshot};
 /// `log` which has waited longest, and that of a webhook can't take it while the
 /// Leader itself waits.
 const QUEUE_LEN: usize = 128;
+
+/// Bound of [`JournalLoggerFactory::drained`].
+const DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Field which a connector sets to `true` to have its log also reach operators.
+const OBSERVABLE_FIELD: &str = "observable";
 
 /// [`LoggerFactory`] opening [`JournalLogger`]s.
 #[derive(Clone)]
@@ -38,12 +49,20 @@ impl JournalLoggerFactory {
         }
     }
 
-    /// Resolve once every opened Logger has dropped, and its logs are appended or
-    /// have failed to.
-    /// This never resolves while a journal is stalled, so callers should bound it.
+    /// Wait for the last logs of sessions which have ended or are ending. A
+    /// stopping process awaits this. The wait is bounded, as a journal may be
+    /// stalled.
     pub async fn drained(&self) {
         self.writers.close();
-        self.writers.wait().await
+        let wait = self.writers.wait();
+
+        if tokio::time::timeout(DRAIN_TIMEOUT, wait).await.is_err() {
+            let sessions = self.writers.len();
+            tracing::warn!(
+                sessions,
+                "stopping while sessions are open or have logs to append"
+            );
+        }
     }
 }
 
@@ -76,6 +95,7 @@ impl LoggerFactory for JournalLoggerFactory {
 
         JournalLogger {
             level: labeling.log_level,
+            task_name: labeling.task_name.as_str().into(),
             tx,
             writer: writer.boxed().shared(),
         }
@@ -87,6 +107,7 @@ impl LoggerFactory for JournalLoggerFactory {
 #[derive(Clone)]
 pub struct JournalLogger {
     level: i32,
+    task_name: Arc<str>,
     tx: mpsc::Sender<Message>,
     /// Result of the writer.
     writer: Shared<BoxFuture<'static, tonic::Result<()>>>,
@@ -102,6 +123,10 @@ impl Logger for JournalLogger {
     async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
         if log.level > self.level {
             return Ok(());
+        }
+        if let Some(mut line) = operator_line(&log, &self.task_name) {
+            line.push(b'\n');
+            _ = std::io::stderr().write_all(&line); // Best-effort.
         }
         match self.tx.send(Message::Log(log)).await {
             Ok(()) => Ok(()),
@@ -139,6 +164,42 @@ fn shard_ref(labeling: &ops::ShardLabeling) -> ops::ShardRef {
         r_clock_begin: format!("{:08x}", range.r_clock_begin),
         build: labeling.build.clone(),
     }
+}
+
+/// Map an observable log into a line for operators. It has the shape of
+/// the Go reactor's logrus lines, whose field names dashboards and alerts use.
+///
+/// SECURITY: a connector chooses which of its logs are observable, and their rate
+/// isn't limited. That's safe only of trusted connectors, and holds because
+/// public data planes restrict which connector images they run.
+fn operator_line(log: &ops::Log, task_name: &str) -> Option<Vec<u8>> {
+    let observable = log.fields_json_map.get(OBSERVABLE_FIELD);
+    if observable.is_none_or(|value| value.as_ref() != b"true") {
+        return None;
+    }
+    // Reactors log at `info`.
+    let level = match log.level() {
+        ops::LogLevel::Trace | ops::LogLevel::Debug => return None,
+        ops::LogLevel::Info => "info",
+        ops::LogLevel::Warn => "warning",
+        ops::LogLevel::Error | ops::LogLevel::UndefinedLevel => "error",
+    };
+
+    let mut line = serde_json::Map::new();
+    for (name, value) in &log.fields_json_map {
+        // As logrus does, rename a field which conflicts with one of the line's.
+        let name = match name.as_str() {
+            "level" | "msg" | "time" => format!("fields.{name}"),
+            _ => name.clone(),
+        };
+        line.insert(name, serde_json::from_slice(value).unwrap_or_default());
+    }
+    line.insert("level".to_string(), level.into());
+    line.insert("msg".to_string(), log.message.as_str().into());
+    line.entry("task").or_insert_with(|| task_name.into());
+    line.insert("time".to_string(), tokens::now().to_rfc3339().into());
+
+    Some(serde_json::to_vec(&line).expect("a JSON map always serializes"))
 }
 
 /// Publish logs until every Logger has dropped, flushing whenever none are queued.
@@ -201,6 +262,50 @@ fn encode(mut log: ops::Log, shard: &ops::ShardRef) -> serde_json::Value {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn operator_lines() {
+        let log = |level, observable: &str| ops::Log {
+            level: level as i32,
+            message: "upstream API rate-limited us".to_string(),
+            fields_json_map: [
+                ("endpoint", r#"{"path":"/v2/sync"}"#),
+                ("level", "3"),
+                ("observable", observable),
+                ("invalid", "not JSON"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string().into()))
+            .into(),
+            ..Default::default()
+        };
+
+        let lines: Vec<serde_json::Value> = [
+            log(ops::LogLevel::Info, "true"),
+            log(ops::LogLevel::Warn, "true"),
+            log(ops::LogLevel::Error, "true"),
+            // A connector's own `task` field is kept.
+            {
+                let mut log = log(ops::LogLevel::Info, "true");
+                log.fields_json_map
+                    .insert("task".to_string(), r#""sync""#.into());
+                log
+            },
+            // None of these are for operators.
+            log(ops::LogLevel::Debug, "true"),
+            log(ops::LogLevel::Warn, "false"),
+            log(ops::LogLevel::Warn, r#""true""#),
+        ]
+        .iter()
+        .filter_map(|log| operator_line(log, "acmeCo/task"))
+        .map(|line| {
+            let mut line: serde_json::Value = serde_json::from_slice(&line).unwrap();
+            assert!(line.as_object_mut().unwrap().remove("time").is_some());
+            line
+        })
+        .collect();
+
+        insta::assert_json_snapshot!(lines);
+    }
 
     #[test]
     fn invalid_logs_are_encoded_without_what_is_invalid() {

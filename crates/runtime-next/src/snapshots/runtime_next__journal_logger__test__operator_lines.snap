@@ -1,0 +1,50 @@
+---
+source: crates/runtime-next/src/journal_logger.rs
+expression: lines
+---
+[
+  {
+    "endpoint": {
+      "path": "/v2/sync"
+    },
+    "fields.level": 3,
+    "invalid": null,
+    "level": "info",
+    "msg": "upstream API rate-limited us",
+    "observable": true,
+    "task": "acmeCo/task"
+  },
+  {
+    "endpoint": {
+      "path": "/v2/sync"
+    },
+    "fields.level": 3,
+    "invalid": null,
+    "level": "warning",
+    "msg": "upstream API rate-limited us",
+    "observable": true,
+    "task": "acmeCo/task"
+  },
+  {
+    "endpoint": {
+      "path": "/v2/sync"
+    },
+    "fields.level": 3,
+    "invalid": null,
+    "level": "error",
+    "msg": "upstream API rate-limited us",
+    "observable": true,
+    "task": "acmeCo/task"
+  },
+  {
+    "endpoint": {
+      "path": "/v2/sync"
+    },
+    "fields.level": 3,
+    "invalid": null,
+    "level": "info",
+    "msg": "upstream API rate-limited us",
+    "observable": true,
+    "task": "sync"
+  }
+]
