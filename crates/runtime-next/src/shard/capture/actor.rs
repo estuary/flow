@@ -167,10 +167,11 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
         }
     }
 
-    #[tracing::instrument(level = "debug", err(Debug, level = "warn"), skip_all)]
+    // An error is traced at `debug`. The controller logs it to the task.
+    #[tracing::instrument(level = "debug", err(Debug, level = "debug"), skip_all)]
     pub async fn serve<Ctrl>(
         mut self,
-        mut connector_rx: connector::Responses,
+        connector_rx: &mut connector::Responses,
         controller_rx: &mut Ctrl,
         mut head: fsm::Head,
         mut tail: fsm::Tail,
@@ -388,7 +389,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                     Self::on_controller_rx(msg, &mut close_requested, &mut stopping)?;
                 },
                 // Process new connector messages and logs last.
-                msg = connector::next(&mut connector_rx, &self.logger, connector::unwrap_capture),
+                msg = connector::next(connector_rx, &self.logger, connector::unwrap_capture),
                     if matches!(ready_connector_rx, fsm::ConnectorRx::Pending) => {
                     self.on_connector_rx(&mut ready_connector_rx, msg)?;
                 }
@@ -1079,7 +1080,7 @@ mod tests {
             let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
             actor
                 .serve(
-                    connector::Responses::new(conn_resp_rx),
+                    &mut connector::Responses::new(conn_resp_rx),
                     &mut controller_rx,
                     fsm::Head::Idle(fsm::HeadIdle::default()),
                     fsm::Tail::Recover(fsm::TailRecover {
@@ -1456,7 +1457,7 @@ mod tests {
         let mut controller_rx = UnboundedReceiverStream::new(controller_rx);
         let (db, _shapes, _disk) = actor
             .serve(
-                connector::Responses::new(conn_resp_rx),
+                &mut connector::Responses::new(conn_resp_rx),
                 &mut controller_rx,
                 fsm::Head::Idle(fsm::HeadIdle::default()),
                 fsm::Tail::Recover(fsm::TailRecover {

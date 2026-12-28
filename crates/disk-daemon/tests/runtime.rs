@@ -68,7 +68,6 @@ impl Runtime {
     fn shard(&self) -> Shard {
         runtime_next::shard::Service::new(
             self.router.clone(),
-            None,
             runtime_next::RecordingPublisherFactory,
             runtime_next::TracingLoggerFactory,
             self.registry.clone(),

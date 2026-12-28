@@ -83,7 +83,6 @@ pub(super) async fn run<R, P: crate::PublisherFactory, L: crate::LoggerFactory>(
     leader_producer: proto_gazette::uuid::Producer,
     mut leader_rx: futures::stream::BoxStream<'static, tonic::Result<proto::Derive>>,
     leader_tx: mpsc::UnboundedSender<proto::Derive>,
-    log_level: ops::LogLevel,
     logger: &L::Logger,
     service: &crate::shard::Service<P, L>,
     shard_id: String,
@@ -233,7 +232,7 @@ where
         logger,
         &labeling.task_name,
         connector::proto::request::Start {
-            log_level: log_level as i32,
+            log_level: labeling.log_level,
             sqlite_vfs_uri,
             volume,
             execution,

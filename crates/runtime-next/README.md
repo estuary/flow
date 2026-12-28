@@ -3,7 +3,7 @@
 Rust task runtime that replaces the Go-driven transaction loop. For
 derivations and materializations, a per-task **Shuffle Leader** coordinates
 multi-shard transactions; the Go runtime becomes a thin shim for shard
-lifecycle and ops logs. Captures use a simpler model with independent
+lifecycle. Captures use a simpler model with independent
 per-shard transaction loops.
 
 Shards also auto-split collection partition journals that stay append-rate
@@ -27,7 +27,7 @@ preview`, or a unit-test harness. The crate is agnostic to which.
 ```
 Reactor machine
   ├─ reactor process(es) (Go + Rust via CGO)
-  │    ├─ Go: Etcd watch, shard lifecycle, ops logs (OUTSIDE_TXN)
+  │    ├─ Go: Etcd watch, shard lifecycle
   │    └─ Per-shard TaskService (this crate, via CGO):
   │         ├─ Connector driving, combining, publishing CONTINUE_TXN docs
   │         ├─ In-memory state (connector state, checkpoints, max-keys)
@@ -67,12 +67,13 @@ src/
 │                       #   crate is preview-agnostic); RecordingPublisher for tests.
 ├── logger.rs          # Logger / LoggerFactory traits: the task's log + event stream
 │                       #   (connector log sink + structured Events — persist / applied /
-│                       #   spec-update / inferred-schema / trigger-retry — which flatten
-│                       #   to logs via LogEvent::to_log). Production shards install
-│                       #   FnLoggerFactory (→ task-log file); tests install TracingLogger
+│                       #   spec-update / inferred-schema / trigger-retry / backfill /
+│                       #   oversized-checkpoint — which flatten to logs via
+│                       #   LogEvent::to_log). Tests install TracingLogger
 ├── journal_logger.rs  # JournalLogger: publishes the stream to the task's ops-logs
-│                       #   journal, back-pressuring the task if it stalls. Installed by
-│                       #   the sidecar for leaders
+│                       #   journal, back-pressuring the task if it stalls. Installed for
+│                       #   production shards and leaders. Copies `observable` connector
+│                       #   logs to stderr
 ├── patches.rs         # wire format for connector-state patch streams
 │
 ├── leader/            # sidecar Leader service

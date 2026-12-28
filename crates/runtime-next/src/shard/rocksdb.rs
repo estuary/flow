@@ -599,11 +599,9 @@ fn do_merge_bounded(
 
     for op_bytes in inputs {
         let mut de = serde_json::Deserializer::from_slice(op_bytes);
+        // The error has the size of the operand.
         let op = doc::HeapNode::from_serde(&mut de, memtable.alloc()).with_context(|| {
-            format!(
-                "couldn't parse document as JSON: {}",
-                String::from_utf8_lossy(op_bytes)
-            )
+            format!("couldn't parse operand of {} bytes as JSON", op_bytes.len())
         })?;
 
         let doc = doc::HeapNode::new_array(
@@ -694,6 +692,14 @@ mod test {
             let actual: serde_json::Value = serde_json::from_slice(&result).unwrap();
             assert_eq!(actual, expected, "partial+full merge at max_count={mc}");
         }
+    }
+
+    #[test]
+    fn a_merge_error_has_the_size_of_its_operand() {
+        let inputs: Vec<&[u8]> = vec![b"{}", br#"{"cursor":"opaque"#];
+        let key = recovery::KEY_CONNECTOR_STATE;
+        let err = do_merge(true, key, inputs, &test_schema(), usize::MAX, usize::MAX).unwrap_err();
+        insta::assert_snapshot!(err, @"couldn't parse operand of 17 bytes as JSON");
     }
 
     /// A descriptor with an explicit path hands us the directory: dropping the

@@ -227,26 +227,34 @@ impl Responses {
         }
     }
 
-    /// Return a ready terminal error, sinking the logs which precede it. It waits
-    /// only on `logger`, and not for a next response. A ready response is discarded.
-    pub async fn ready_error(&mut self, logger: &dyn LogSink) -> Option<tonic::Status> {
-        loop {
-            if let Err(status) = self.logged().await {
-                return Some(status);
-            }
+    /// Sink the logs which are already queued, and return the terminal error which
+    /// follows them, if any. Fails if a log does. A ready response is discarded.
+    ///
+    /// It waits only on `logger`. Logs queued after it's called aren't read, so a
+    /// connector which keeps logging can't hold it up.
+    pub async fn finish_ready(
+        &mut self,
+        logger: &dyn LogSink,
+    ) -> tonic::Result<Option<tonic::Status>> {
+        for _ in 0..self.rx.len() {
+            () = self.logged().await?;
+
             match self.rx.try_recv() {
-                Ok(Err(status)) => return Some(status),
+                Ok(Err(status)) => return Ok(Some(status)),
                 Ok(Ok(connector::Response {
                     kind: Some(connector::response::Kind::Log(log)),
                     ..
                 })) => self.logging = Some(logger.log(log)),
-                _ => return None,
+                _ => return Ok(None),
             }
         }
+        () = self.logged().await?;
+
+        Ok(None)
     }
 
     /// Wait for the last received log to be sunk. Cancel-safe.
-    pub async fn logged(&mut self) -> tonic::Result<()> {
+    async fn logged(&mut self) -> tonic::Result<()> {
         let Some(logging) = &mut self.logging else {
             return Ok(());
         };
@@ -468,24 +476,36 @@ mod test {
     }
 
     #[tokio::test]
-    async fn a_ready_error_is_found_behind_a_waiting_log() {
+    async fn ready_logs_are_sunk_ahead_of_a_ready_error() {
+        let log = || {
+            Ok(connector::Response {
+                kind: Some(connector::response::Kind::Log(Default::default())),
+                ..Default::default()
+            })
+        };
         let (tx, rx) = mpsc::channel(8);
-        tx.try_send(Ok(connector::Response {
-            kind: Some(connector::response::Kind::Log(Default::default())),
-            ..Default::default()
-        }))
-        .unwrap();
+        tx.try_send(log()).unwrap();
+        tx.try_send(log()).unwrap();
         tx.try_send(Err(tonic::Status::unknown("connector failed")))
             .unwrap();
         let mut responses = super::Responses::new(rx);
         let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
         let sink = GatedSink(permits.clone());
 
-        let mut error = Box::pin(responses.ready_error(&sink));
-        assert!(futures::poll!(&mut error).is_pending());
+        let mut finish = Box::pin(responses.finish_ready(&sink));
+        assert!(futures::poll!(&mut finish).is_pending());
         permits.add_permits(1);
-        assert_eq!(error.await.unwrap().message(), "connector failed");
-        assert!(responses.ready_error(&sink).await.is_none());
+        assert!(futures::poll!(&mut finish).is_pending());
+        permits.add_permits(1);
+        let error = finish.await.unwrap();
+        assert_eq!(error.unwrap().message(), "connector failed");
+        assert!(responses.finish_ready(&sink).await.unwrap().is_none());
+
+        // A failure to log isn't mistaken for the connector's error.
+        tx.try_send(log()).unwrap();
+        permits.close();
+        let failed = responses.finish_ready(&sink).await.unwrap_err();
+        assert_eq!(failed.code(), tonic::Code::NotFound);
     }
 
     #[tokio::test]

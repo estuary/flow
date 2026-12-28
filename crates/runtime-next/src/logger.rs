@@ -29,13 +29,11 @@
 //! monomorphized over its concrete [`LoggerFactory`]. Every real installation
 //! is an `ops::Log` sink, differing only in where logs go:
 //!
-//! - Production shards install an [`FnLoggerFactory`] wrapping the task's
-//!   encoded-JSON log writer: connector logs and flattened events both land in
-//!   the task-log file, which the Go runtime forwards to the task's ops-log
-//!   journal.
-//! - The sidecar's leaders install a
+//! - Production shards and leaders install a
 //!   [`JournalLoggerFactory`](crate::JournalLoggerFactory), which publishes to the
-//!   task's ops-log journal. The sidecar's own tracing isn't part of that stream.
+//!   task's ops-log journal. Tracing of the hosting process isn't part of that
+//!   stream.
+//! - Local catalog tests install an [`FnLoggerFactory`] of their log handler.
 //! - Unit tests install [`TracingLoggerFactory`], which renders logs as tracing
 //!   events.
 //! - `flowctl preview` installs a Logger that intercepts the events it
@@ -46,8 +44,8 @@
 //! [`ShuffleSession`]: crate::ShuffleSession
 
 use crate::proto;
+#[cfg(test)]
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 /// Per-session logger: the sink for the task's log and event stream. The
 /// leader and shards obtain one from a [`LoggerFactory`] at the start of
@@ -323,22 +321,16 @@ pub trait LoggerFactory: Clone + Send + Sync + 'static {
 
 /// [`Logger`] whose [`log`](Logger::log) forwards to a `Fn(&ops::Log)`.
 /// Events flatten through the default [`event`](Logger::event) into the same
-/// `Fn`. The production shard install: the `Fn` is the task's encoded-JSON
-/// log writer, so connector logs and runtime events both reach the task-log
-/// file.
-///
-/// Records more verbose than the shared `log_level` are dropped: this seam
-/// bypasses `tracing`, so it re-applies the same threshold (from the same
-/// atomic) as [`TokioContext`](crate::TokioContext)'s tracing filter.
+/// `Fn`. Records more verbose than `log_level` are dropped.
 #[derive(Clone)]
 pub struct FnLogger<F> {
     log_handler: F,
-    log_level: Arc<AtomicI32>,
+    log_level: ops::LogLevel,
 }
 
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for FnLogger<F> {
     async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
-        if log.level <= self.log_level.load(Ordering::Relaxed) {
+        if log.level <= self.log_level as i32 {
             (self.log_handler)(&log)
         }
         Ok(())
@@ -351,11 +343,11 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for FnLogger<F> {
 #[derive(Clone)]
 pub struct FnLoggerFactory<F> {
     log_handler: F,
-    log_level: Arc<AtomicI32>,
+    log_level: ops::LogLevel,
 }
 
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> FnLoggerFactory<F> {
-    pub fn new(log_handler: F, log_level: Arc<AtomicI32>) -> Self {
+    pub fn new(log_handler: F, log_level: ops::LogLevel) -> Self {
         Self {
             log_handler,
             log_level,
@@ -369,7 +361,7 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLogge
     fn open(&self, _shard_id: &str, _labeling: &ops::ShardLabeling) -> FnLogger<F> {
         FnLogger {
             log_handler: self.log_handler.clone(),
-            log_level: self.log_level.clone(),
+            log_level: self.log_level,
         }
     }
 }
@@ -612,16 +604,16 @@ mod test {
     #[tokio::test]
     async fn fn_logger_filters_by_level() {
         let sink = Arc::new(std::sync::Mutex::new(Vec::<(i32, String)>::new()));
-        let level = Arc::new(AtomicI32::new(ops::LogLevel::Info as i32));
 
-        let factory = {
+        let open = |level| {
             let sink = sink.clone();
             FnLoggerFactory::new(
                 move |log: &ops::Log| sink.lock().unwrap().push((log.level, log.message.clone())),
-                level.clone(),
+                level,
             )
+            .open("", &Default::default())
         };
-        let logger = factory.open("", &Default::default());
+        let logger = open(ops::LogLevel::Info);
 
         let record = |lvl: ops::LogLevel, msg: &str| ops::Log {
             meta: None,
@@ -661,9 +653,8 @@ mod test {
             .await
             .unwrap();
 
-        // Lowering the level to Debug surfaces the same Persist event.
-        level.store(ops::LogLevel::Debug as i32, Ordering::Relaxed);
-        logger
+        // A Logger at Debug surfaces the same Persist event.
+        open(ops::LogLevel::Debug)
             .event(LogEvent::Persist { persist: &persist })
             .await
             .unwrap();

@@ -174,13 +174,10 @@ where
         .context("missing shard for shard index")?;
 
     let labeling = labeling.as_ref().context("missing shard labeling")?.clone();
-    let log_level = labeling.log_level();
     let max_pinned_segments = crate::shard::max_pinned_segments(&labeling);
     let shard_id = shard_id.clone();
     let shard_index = join.shard_index;
     let shuffle_directory = join.shuffle_directory.clone();
-
-    service.set_log_level(log_level);
 
     handler.set_label(&shard_id);
     handler.set_field("shard_index", shard_index);
@@ -258,7 +255,6 @@ where
         leader_producer,
         leader_rx,
         leader_tx,
-        log_level,
         &logger,
         service,
         shard_id,
@@ -282,7 +278,7 @@ where
         disk.take(),
         leader_tx,
         metrics,
-        logger,
+        logger.clone(),
         publisher,
         std::sync::Arc::new(task),
         shape,
@@ -309,6 +305,8 @@ where
             return Err(err);
         }
     };
+
+    crate::shard::connector::finish_logs(&mut connector_rx, &logger, &controller_tx).await?;
 
     let (db, stopped) = crate::shard::stopped_message(db, report_final_state).await?;
     _ = controller_tx.send(Ok(proto::Derive {

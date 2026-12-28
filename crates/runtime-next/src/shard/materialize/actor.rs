@@ -126,7 +126,8 @@ impl Actor {
         }
     }
 
-    #[tracing::instrument(level = "debug", err(Debug, level = "warn"), skip_all)]
+    // An error is traced at `debug`. The controller logs it to the task.
+    #[tracing::instrument(level = "debug", err(Debug, level = "debug"), skip_all)]
     pub async fn serve<Ctrl, Ldr>(
         mut self,
         accumulator: crate::Accumulator,
@@ -292,7 +293,7 @@ impl Actor {
                 msg = leader_rx.next() => {
                     let (next, stopped) = match self.on_leader_message(phase, msg) {
                         Ok(ok) => ok,
-                        Err(err) => return Err(connector::prefer_error(connector_rx, logger, "Materialize", err).await),
+                        Err(err) => return Err(connector::prefer_error(connector_rx, logger, &self.controller_tx, "Materialize", err).await),
                     };
                     phase = next;
 

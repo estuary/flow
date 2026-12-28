@@ -179,10 +179,8 @@ where
         );
     }
     let labeling = labeling.as_ref().context("missing shard labeling")?.clone();
-    let log_level = labeling.log_level();
     let shard_id = shard_id.clone();
 
-    service.set_log_level(log_level);
     handler.set_label(&shard_id);
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joined");
@@ -237,7 +235,7 @@ where
     } = recover;
 
     let mut start = connector::proto::request::Start {
-        log_level: log_level as i32,
+        log_level: labeling.log_level,
         sqlite_vfs_uri: String::new(),
         volume: None, // Apply doesn't get a disk
         execution: spec.execution.clone(),
@@ -384,17 +382,19 @@ where
         disk.take(),
         is_shard_zero,
         metrics,
-        logger,
+        logger.clone(),
         publisher,
         shapes,
         task.clone(),
         token_restart_at,
     )
-    .serve(connector_rx, controller_rx, head, tail)
+    .serve(&mut connector_rx, controller_rx, head, tail)
     .await?;
     *disk = attached;
 
     *shapes_by_key = task.shapes_by_key(shapes);
+
+    connector::finish_logs(&mut connector_rx, &logger, &controller_tx).await?;
 
     let (db, stopped) = crate::shard::stopped_message(db, report_final_state).await?;
     _ = controller_tx.send(Ok(proto::Capture {
@@ -504,8 +504,7 @@ async fn apply_loop<P: crate::PublisherFactory, L: crate::LoggerFactory>(
             tracing::Level::INFO,
             "shard",
             iteration,
-            action_description = action_description.clone(),
-            patches = service_kit::event::debug(applied_patches_json.clone()),
+            converged = applied_patches_json.is_empty(),
             "capture connector Apply completed",
         );
 
