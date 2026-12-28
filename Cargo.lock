@@ -7406,6 +7406,7 @@ dependencies = [
  "tables",
  "tokens",
  "tokio",
+ "tokio-util",
  "tonic",
  "tracing",
  "url",
@@ -7821,6 +7822,31 @@ dependencies = [
  "libz-sys",
  "num_enum",
  "pkg-config",
+]
+
+[[package]]
+name = "recorder"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-process",
+ "bytes",
+ "cc",
+ "crc32c",
+ "e2e-support",
+ "futures",
+ "gazette",
+ "insta",
+ "libc",
+ "librocksdb-sys",
+ "prost",
+ "proto-gazette",
+ "publisher",
+ "rocksdb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

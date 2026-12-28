@@ -1,0 +1,8 @@
+---
+source: crates/recorder/src/recorder.rs
+expression: outcomes
+---
+[
+    "no recorded file is at \"/two\"",
+    "recorder has faulted: no recorded file is at \"/two\"",
+]

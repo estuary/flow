@@ -72,6 +72,7 @@ bytelines = "2"
 byteorder = "1"
 calamine = { version = "0.40", features = ["chrono"] }
 caseless = "0"
+cc = "1"
 chardetng = "0"
 chrono = { version = "0", features = ["serde"] }
 chrono-tz = { version = "0.10" }
@@ -80,6 +81,7 @@ colored_json = "5"
 comfy-table = "7"
 console_error_panic_hook = { version = "0" }
 crc-fast = { version = "1.10", default-features = false, features = ["std"] }
+crc32c = "0"
 crossterm = "0"
 csv = "1"
 dirs = "6"

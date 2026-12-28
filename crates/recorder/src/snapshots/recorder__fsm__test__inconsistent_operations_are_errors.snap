@@ -1,0 +1,14 @@
+---
+source: crates/recorder/src/fsm.rs
+expression: outcomes
+---
+[
+    "write of fnode 3, which isn't live",
+    "no recorded file is at \"/missing\"",
+    "no recorded file is at \"/missing\"",
+    "link target \"/b\" already exists",
+    "link of property path \"/IDENTITY\"",
+    "no recorded file is at \"/missing\"",
+    "link of fnode 2, which isn't live",
+    "create of property path \"/IDENTITY\"",
+]

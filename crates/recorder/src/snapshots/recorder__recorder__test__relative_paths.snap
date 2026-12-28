@@ -1,0 +1,42 @@
+---
+source: crates/recorder/src/recorder.rs
+expression: outcomes
+---
+[
+    (
+        "/files/one",
+        Ok(
+            "/one",
+        ),
+    ),
+    (
+        "/files//nested/./two",
+        Ok(
+            "/nested/two",
+        ),
+    ),
+    (
+        "/files/../three",
+        Err(
+            "\"/files/../three\" is not a normalized path",
+        ),
+    ),
+    (
+        "/files",
+        Err(
+            "\"/files\" is the recorded directory",
+        ),
+    ),
+    (
+        "/files-other/four",
+        Err(
+            "\"/files-other/four\" is not within directory \"/files\": prefix not found",
+        ),
+    ),
+    (
+        "five",
+        Err(
+            "\"five\" is not within directory \"/files\": prefix not found",
+        ),
+    ),
+]
