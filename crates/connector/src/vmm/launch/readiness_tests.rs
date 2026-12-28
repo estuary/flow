@@ -606,7 +606,7 @@ fn the_vmm_image_is_one_image_throughout() {
         |mut h| async move {
             std::fs::write(h.dir.join("vmm-missing"), "").unwrap();
             // As `declared_ports_are_reported_and_permissions_released`, for a grant.
-            std::fs::write(h.dir.join("inspection"), r#"[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive","dev.estuary.port-proto.9090":"http/1.1","dev.estuary.port-public.9090":"true"},"ExposedPorts":{"9090/tcp":{}}}}]"#).unwrap();
+            std::fs::write(h.dir.join("inspection"), r#"[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Entrypoint":["connector"],"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive","dev.estuary.port-proto.9090":"http/1.1","dev.estuary.port-public.9090":"true"},"ExposedPorts":{"9090/tcp":{}}}}]"#).unwrap();
             h.ports = vec![8080];
             let report = launch(
                 &mut h,
@@ -903,7 +903,7 @@ fn declared_ports_are_reported_and_permissions_released() {
     in_child(
         "declared_ports_are_reported_and_permissions_released",
         |mut h| async move {
-            std::fs::write(h.dir.join("inspection"), r#"[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive","dev.estuary.port-proto.9090":"http/1.1","dev.estuary.port-public.9090":"true"},"ExposedPorts":{"9090/tcp":{}}}}]"#).unwrap();
+            std::fs::write(h.dir.join("inspection"), r#"[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Entrypoint":["connector"],"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive","dev.estuary.port-proto.9090":"http/1.1","dev.estuary.port-public.9090":"true"},"ExposedPorts":{"9090/tcp":{}}}}]"#).unwrap();
             h.ports = vec![8080];
             let report = launch(
                 &mut h,

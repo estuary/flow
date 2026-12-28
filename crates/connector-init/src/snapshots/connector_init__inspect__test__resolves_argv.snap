@@ -1,0 +1,27 @@
+---
+source: crates/connector-init/src/inspect.rs
+expression: outcomes
+---
+[
+    Ok(
+        [
+            "entry",
+        ],
+    ),
+    Ok(
+        [
+            "cmd",
+        ],
+    ),
+    Ok(
+        [
+            "cmd",
+        ],
+    ),
+    Err(
+        "image config has neither entrypoint nor cmd",
+    ),
+    Err(
+        "image config has neither entrypoint nor cmd",
+    ),
+]

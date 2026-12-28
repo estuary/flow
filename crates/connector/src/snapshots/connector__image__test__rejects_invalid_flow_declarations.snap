@@ -1,6 +1,5 @@
 ---
 source: crates/connector/src/image.rs
-assertion_line: 255
 expression: outcomes
 ---
 [
@@ -12,5 +11,8 @@ expression: outcomes
     ),
     Err(
         "invalid 'dev.estuary.port-public.111' label value: 'whoops', must be either 'true' or 'false': provided string was not `true` or `false`",
+    ),
+    Err(
+        "image config has neither entrypoint nor cmd",
     ),
 ]

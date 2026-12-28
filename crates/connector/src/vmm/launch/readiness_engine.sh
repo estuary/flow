@@ -29,7 +29,7 @@ case "$1 ${2:-}" in
         exit 0
     fi
     if [ -e "$dir/inspection" ]; then cat "$dir/inspection"; exit 0; fi
-    echo '[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive"}}}]'
+    echo '[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Entrypoint":["connector"],"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive"}}}]'
     ;;
 "run "*)
     for arg; do

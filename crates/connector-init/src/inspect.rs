@@ -1,3 +1,4 @@
+use anyhow::Context;
 use std::collections::BTreeMap;
 
 /// Image label or environment variable which identifies the codec that
@@ -63,14 +64,18 @@ impl Image {
 
     /// Find the arguments required to invoke the connector,
     /// as indicated by either an ENTRYPOINT or CMD of the Dockerfile.
+    /// An empty one is absent: `ENTRYPOINT []` clears that of a base image.
     pub fn get_argv(&self) -> anyhow::Result<Vec<String>> {
-        if let Some(a) = &self.config.entrypoint {
-            Ok(a.clone())
-        } else if let Some(a) = &self.config.cmd {
-            Ok(a.clone())
-        } else {
-            anyhow::bail!("image config has neither entrypoint nor cmd")
-        }
+        let ImageConfig {
+            entrypoint, cmd, ..
+        } = &self.config;
+
+        [entrypoint, cmd]
+            .into_iter()
+            .flatten()
+            .find(|argv| !argv.is_empty())
+            .cloned()
+            .context("image config has neither entrypoint nor cmd")
     }
 
     /// Fetch the value of a LABEL or ENV of the image which has the given name.
@@ -117,6 +122,29 @@ mod test {
         });
 
         assert_eq!(outcomes, [false, false, false, true, true]);
+    }
+
+    #[test]
+    fn resolves_argv() {
+        let outcomes = [
+            serde_json::json!({"Entrypoint": ["entry"], "Cmd": ["cmd"]}),
+            serde_json::json!({"Entrypoint": [], "Cmd": ["cmd"]}),
+            serde_json::json!({"Cmd": ["cmd"]}),
+            serde_json::json!({"Entrypoint": [], "Cmd": []}),
+            serde_json::json!({}),
+        ]
+        .map(|mut config| {
+            config["Labels"] = serde_json::json!({});
+            config["Env"] = serde_json::json!([]);
+            let fixture = serde_json::json!([{"Id": "test-image-id", "Config": config}]);
+
+            Image::parse_from_json_slice(fixture.to_string().as_bytes())
+                .unwrap()
+                .get_argv()
+                .map_err(|err| err.to_string())
+        });
+
+        insta::assert_debug_snapshot!(outcomes);
     }
 
     #[test]
