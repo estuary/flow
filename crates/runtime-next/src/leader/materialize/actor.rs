@@ -362,6 +362,8 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
         }
 
+        crate::leader::log_while_connected(self.logger.flush(), &self.shard_tx).await?;
+
         service_kit::event!(
             tracing::Level::INFO,
             "leader",
@@ -792,6 +794,16 @@ mod tests {
         Actor<crate::publish::RecordingPublisher, crate::TracingLogger>,
         Vec<mpsc::UnboundedReceiver<tonic::Result<proto::Materialize>>>,
     ) {
+        mk_logging_actor(n_shards, crate::TracingLogger)
+    }
+
+    fn mk_logging_actor<L: crate::Logger>(
+        n_shards: usize,
+        logger: L,
+    ) -> (
+        Actor<crate::publish::RecordingPublisher, L>,
+        Vec<mpsc::UnboundedReceiver<tonic::Result<proto::Materialize>>>,
+    ) {
         let mut shard_tx = Vec::with_capacity(n_shards);
         let mut rxs = Vec::with_capacity(n_shards);
         for _ in 0..n_shards {
@@ -820,12 +832,32 @@ mod tests {
             reqwest::Client::new(),
             None,
             super::super::Metrics::new("test/task/shard"),
-            crate::TracingLogger,
+            logger,
             crate::publish::RecordingPublisher::default(),
             shard_tx,
             task,
         );
         (actor, rxs)
+    }
+
+    /// Shards must not see a clean stop of a session which lost its last logs.
+    #[tokio::test]
+    async fn a_failed_flush_is_not_reported_as_stopped() {
+        let logger = crate::leader::fixtures::FailingFlushLogger;
+        let (mut actor, mut rxs) = mk_logging_actor(1, logger);
+
+        let err = actor
+            .serve(
+                fsm::Head::Stop,
+                fsm::Tail::Done(Default::default()),
+                crate::leader::fixtures::UnreadSession,
+                vec![futures::stream::pending().boxed()],
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(err.to_string(), "journal not found");
+        assert!(rxs[0].try_recv().is_err());
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub use proto_flow::runtime as proto;
 
 mod tokio_context;
 
+mod journal_logger;
 pub mod leader;
 pub mod logger;
 pub mod patches;
@@ -39,6 +40,7 @@ pub mod publish;
 pub mod shard;
 mod task_service;
 
+pub use journal_logger::{JournalLogger, JournalLoggerFactory};
 pub use leader::{Service, ShuffleServiceFactory, ShuffleSession, ShuffleSessionFactory};
 pub use logger::{
     FnLogger, FnLoggerFactory, LogEvent, Logger, LoggerFactory, TracingLogger, TracingLoggerFactory,

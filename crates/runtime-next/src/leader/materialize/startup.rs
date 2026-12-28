@@ -1,5 +1,6 @@
 use super::super::frontier_mapping;
 use super::Task;
+use crate::Logger as _;
 use crate::proto;
 use anyhow::Context;
 use bytes::Bytes;
@@ -172,6 +173,8 @@ pub(super) async fn run<
         &logger,
     )
     .await?;
+    // A session may not log again, and would then not learn of a failure.
+    crate::leader::log_while_connected(logger.flush(), shard_tx).await?;
 
     // Open connectors across all shards.
     for (tx, shard) in shard_tx.iter().zip(shard_shuffles.iter()) {

@@ -70,6 +70,8 @@ src/
 │                       #   spec-update / inferred-schema — which flatten to logs via
 │                       #   LogEvent::to_log). Production shards install FnLoggerFactory
 │                       #   (→ task-log file); leaders & tests install TracingLogger
+├── journal_logger.rs  # JournalLogger: publishes the stream to the task's ops-logs
+│                       #   journal, back-pressuring the task if it stalls
 ├── patches.rs         # wire format for connector-state patch streams
 │
 ├── leader/            # sidecar Leader service

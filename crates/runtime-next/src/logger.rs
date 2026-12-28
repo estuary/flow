@@ -76,6 +76,12 @@ pub trait Logger: Clone + Send + Sync + 'static {
             }
         }
     }
+
+    /// Wait until everything logged so far is written, or has failed to be. A
+    /// session awaits this before it reports a clean stop.
+    fn flush(&self) -> impl Future<Output = anyhow::Result<()>> + Send {
+        std::future::ready(Ok(()))
+    }
 }
 
 /// A structured runtime event: an ops-log record that hasn't been flattened

@@ -112,3 +112,32 @@ pub(crate) fn producer_tags(f: &shuffle::Frontier) -> Vec<u8> {
         .flat_map(|jf| jf.producers.iter().map(|p| p.producer.as_bytes()[1]))
         .collect()
 }
+
+/// Session of a Leader which stops before it reads a checkpoint.
+pub(crate) struct UnreadSession;
+
+impl crate::ShuffleSession for UnreadSession {
+    fn request_checkpoint(&self) {}
+
+    async fn recv_checkpoint(&mut self) -> anyhow::Result<shuffle::Frontier> {
+        std::future::pending().await
+    }
+
+    async fn close(self) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+/// Logger whose last logs can't be appended.
+#[derive(Clone)]
+pub(crate) struct FailingFlushLogger;
+
+impl crate::Logger for FailingFlushLogger {
+    async fn log(&self, _log: ops::Log) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    async fn flush(&self) -> anyhow::Result<()> {
+        anyhow::bail!("journal not found")
+    }
+}
