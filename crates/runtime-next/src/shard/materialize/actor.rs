@@ -1054,9 +1054,10 @@ mod tests {
     #[test]
     fn scan_keeps_invalid_doc_error() -> anyhow::Result<()> {
         let (_, validation_error, out) = scan_block(&backfill_task(), [42.into(), "z".into()])?;
-        let err = validation_error.expect("scan keeps the error");
-        let failed = err.downcast_ref::<doc::FailedValidation>().unwrap();
-        assert_eq!(failed.document, serde_json::json!({ "key": 42 }));
+        let mut err = validation_error.expect("scan keeps the error");
+        let failed = err.downcast_mut::<doc::FailedValidation>().unwrap();
+        let values = failed.take_values().unwrap();
+        assert_eq!(values.document, serde_json::json!({ "key": 42 }));
         assert!(
             out.is_empty(),
             "documents after the invalid one aren't loaded: {out:?}"

@@ -11,6 +11,7 @@ expression: errors
               "absoluteKeywordLocation": "test://example/int-string.schema",
               "detail": "Missing required property: str",
               "instanceLocation": "/str_whoops",
+              "instanceType": "string",
               "instanceValue": "string A"
             }
           ],
@@ -29,6 +30,7 @@ expression: errors
               "absoluteKeywordLocation": "test://example/int-string.schema",
               "detail": "Missing required property: str",
               "instanceLocation": "/str_whoops",
+              "instanceType": "string",
               "instanceValue": "string B"
             }
           ],

@@ -221,12 +221,11 @@ impl Shape {
                             validator.validate(schema, &**value, crate::validation::error_filter);
 
                         let validation_err = if !valid {
-                            Some(crate::FailedValidation {
-                                document: *value.clone(),
-                                basic_output: json::validator::build_basic_output(
-                                    &**value, &outcomes,
-                                ),
-                            })
+                            // Show values, as the default is a part of the schema.
+                            let mut failed =
+                                crate::FailedValidation::from_unredacted(&**value, &outcomes);
+                            failed.merge_values();
+                            Some(failed)
                         } else {
                             None
                         };

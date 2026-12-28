@@ -270,7 +270,9 @@ impl Advanced {
             Command::Rpc(rpc) => do_rpc(ctx, rpc).await,
             Command::Build(build) => do_build(ctx, build).await,
             Command::Bundle(bundle) => do_bundle(ctx, bundle).await,
-            Command::Combine(combine) => do_combine(ctx, combine).await,
+            Command::Combine(combine) => do_combine(ctx, combine)
+                .await
+                .map_err(doc::combine::merge_validation_values),
             Command::MaterializeFixture(fixture) => {
                 materialize_fixture::do_materialize_fixture(ctx, fixture).await
             }

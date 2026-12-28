@@ -305,6 +305,7 @@ where
             db
         }
         Err(err) => {
+            let err = doc::combine::merge_validation_values(err);
             handler.finish_err(&format!("{err:#}"));
             return Err(err);
         }

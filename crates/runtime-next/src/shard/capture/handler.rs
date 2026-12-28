@@ -391,7 +391,8 @@ where
         token_restart_at,
     )
     .serve(connector_rx, controller_rx, head, tail)
-    .await?;
+    .await
+    .map_err(doc::combine::merge_validation_values)?;
     *disk = attached;
 
     *shapes_by_key = task.shapes_by_key(shapes);
