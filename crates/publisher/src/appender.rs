@@ -3,6 +3,7 @@ use proto_gazette::broker;
 use std::sync::Arc;
 
 /// An Appender manages a pipeline of sequential appends directed to a single journal.
+/// Dropping it cancels an append which is in flight, so `flush()` first.
 pub struct Appender {
     /// A buffer of data which is to be appended. Clients directly mutate `buffer`,
     /// encoding data as they see fit, and call `checkpoint()` at message boundaries.
@@ -40,7 +41,9 @@ enum AppendState {
     Idle(UpdateFn),
     /// An append RPC is running in the background. On completion it yields the
     /// UpdateFn plus its `(delayed_chunks, total_chunks)` counts.
-    InFlight(tokio::task::JoinHandle<(UpdateFn, i64, i64)>),
+    /// Transient errors are retried without limit, so the task must end with its
+    /// Appender: nothing else would stop appends to a journal that's stalled.
+    InFlight(tokio_util::task::AbortOnDropHandle<(UpdateFn, i64, i64)>),
     /// Transiently empty while `update` is held on the stack during `start_flush`.
     /// Must not be observed outside of that scope.
     Empty,
@@ -229,7 +232,7 @@ impl Appender {
                 }
             }
         });
-        self.state = AppendState::InFlight(handle);
+        self.state = AppendState::InFlight(tokio_util::task::AbortOnDropHandle::new(handle));
 
         Ok(())
     }
@@ -414,6 +417,35 @@ mod test {
             b"hello"
         );
         assert_eq!(group.active_set().count(), 1);
+    }
+
+    /// A broker which never answers leaves an append in flight. It must end with its
+    /// Appender, or it would retry for as long as the process runs.
+    #[tokio::test(start_paused = true)]
+    async fn test_drop_cancels_append_in_flight() {
+        // Its backlog completes connections, but nothing accepts them.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = gazette::journal::Client::new(
+            format!("http://{}", listener.local_addr().unwrap()),
+            gazette::journal::Client::new_fragment_client(),
+            proto_grpc::Metadata::new(),
+            gazette::Router::new("local"),
+        );
+        let mut appender = Appender::new(client, "a/journal".to_string());
+        appender.buffer.extend_from_slice(b"hello");
+        appender.start_flush().await.unwrap();
+
+        let AppendState::InFlight(handle) = &appender.state else {
+            panic!("append should be in flight");
+        };
+        let append = handle.abort_handle();
+
+        tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        assert!(!append.is_finished());
+
+        drop(appender);
+        tokio::task::yield_now().await;
+        assert!(append.is_finished());
     }
 
     // --- Throttle sample accounting ---
