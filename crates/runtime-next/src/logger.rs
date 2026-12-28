@@ -136,6 +136,25 @@ pub enum LogEvent<'a> {
         max_attempts: u32,
         error: &'a str,
     },
+
+    /// A capture connector said that it began to backfill a binding.
+    #[non_exhaustive]
+    BackfillBegin {
+        binding: u32,
+        collection_name: &'a str,
+    },
+
+    /// A capture connector said that it completed its backfill of a binding.
+    #[non_exhaustive]
+    BackfillComplete {
+        binding: u32,
+        collection_name: &'a str,
+    },
+
+    /// A capture connector emitted more than `limit_bytes` of documents without
+    /// a checkpoint. They commit ahead of the connector's state.
+    #[non_exhaustive]
+    OversizedCheckpoint { limit_bytes: u64 },
 }
 
 impl<'a> LogEvent<'a> {
@@ -228,6 +247,33 @@ impl<'a> LogEvent<'a> {
                 (
                     ops::LogLevel::Warn,
                     "trigger webhook delivery failed (will retry)",
+                )
+            }
+            LogEvent::BackfillBegin {
+                binding,
+                collection_name,
+                ..
+            } => {
+                fields.push(("binding", json_field(binding)));
+                fields.push(("collection", json_field(collection_name)));
+                (ops::LogLevel::Info, "connector began a backfill")
+            }
+            LogEvent::BackfillComplete {
+                binding,
+                collection_name,
+                ..
+            } => {
+                fields.push(("binding", json_field(binding)));
+                fields.push(("collection", json_field(collection_name)));
+                (ops::LogLevel::Info, "connector completed a backfill")
+            }
+            LogEvent::OversizedCheckpoint { limit_bytes, .. } => {
+                fields.push(("limitBytes", json_field(limit_bytes)));
+                (
+                    ops::LogLevel::Warn,
+                    "connector emitted too much data without a checkpoint, so documents \
+                     commit ahead of its state and may be captured again if the \
+                     task restarts (the connector should checkpoint more often)",
                 )
             }
         };
@@ -454,6 +500,17 @@ mod test {
                 max_attempts: 3,
                 error: "HTTP 503 Service Unavailable: try later",
             },
+            LogEvent::BackfillBegin {
+                binding: 3,
+                collection_name: "acmeCo/collection",
+            },
+            LogEvent::BackfillComplete {
+                binding: 3,
+                collection_name: "acmeCo/collection",
+            },
+            LogEvent::OversizedCheckpoint {
+                limit_bytes: 536870912,
+            },
         ]
         .iter()
         .map(|event| {
@@ -524,6 +581,29 @@ mod test {
             },
             "level": "warn",
             "message": "trigger webhook delivery failed (will retry)"
+          },
+          {
+            "fields": {
+              "binding": 3,
+              "collection": "acmeCo/collection"
+            },
+            "level": "info",
+            "message": "connector began a backfill"
+          },
+          {
+            "fields": {
+              "binding": 3,
+              "collection": "acmeCo/collection"
+            },
+            "level": "info",
+            "message": "connector completed a backfill"
+          },
+          {
+            "fields": {
+              "limitBytes": 536870912
+            },
+            "level": "warn",
+            "message": "connector emitted too much data without a checkpoint, so documents commit ahead of its state and may be captured again if the task restarts (the connector should checkpoint more often)"
           }
         ]
         "#);
