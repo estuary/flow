@@ -126,6 +126,16 @@ pub enum LogEvent<'a> {
         binding: Option<usize>,
         schema: &'a schemars::Schema,
     },
+
+    /// Delivery of a trigger's webhook failed, and will be attempted again.
+    /// `attempt` is the one which failed, counting from one.
+    #[non_exhaustive]
+    TriggerRetry {
+        trigger_index: usize,
+        attempt: u32,
+        max_attempts: u32,
+        error: &'a str,
+    },
 }
 
 impl<'a> LogEvent<'a> {
@@ -168,13 +178,10 @@ impl<'a> LogEvent<'a> {
                 if action_description.is_empty() {
                     return None;
                 }
-                // Action descriptions can be very long (e.g. a large DDL) and
-                // could overflow the maximum ops-log line without bounding.
-                let action = match action_description.char_indices().nth(1 << 18) {
-                    Some((idx, _)) => &action_description[..idx],
-                    None => *action_description,
-                };
-                fields.push(("actionDescription", json_field(&action)));
+                fields.push((
+                    "actionDescription",
+                    json_field(&bounded(action_description)),
+                ));
                 (ops::LogLevel::Info, "connector applied")
             }
             LogEvent::SpecUpdated {
@@ -207,6 +214,22 @@ impl<'a> LogEvent<'a> {
                 fields.push(("schema", json_field(schema)));
                 (ops::LogLevel::Info, "inferred schema updated")
             }
+            LogEvent::TriggerRetry {
+                trigger_index,
+                attempt,
+                max_attempts,
+                error,
+                ..
+            } => {
+                fields.push(("triggerIndex", json_field(trigger_index)));
+                fields.push(("attempt", json_field(attempt)));
+                fields.push(("maxAttempts", json_field(max_attempts)));
+                fields.push(("error", json_field(&bounded(error))));
+                (
+                    ops::LogLevel::Warn,
+                    "trigger webhook delivery failed (will retry)",
+                )
+            }
         };
 
         Some(ops::Log {
@@ -221,6 +244,15 @@ impl<'a> LogEvent<'a> {
                 .collect(),
             spans: Vec::new(),
         })
+    }
+}
+
+/// Bound text of external origin, such as a large DDL or HTTP response, which
+/// could otherwise overflow the maximum ops-log line.
+fn bounded(text: &str) -> &str {
+    match text.char_indices().nth(1 << 18) {
+        Some((idx, _)) => &text[..idx],
+        None => text,
     }
 }
 
@@ -419,6 +451,12 @@ mod test {
                 binding: None,
                 schema: &schema,
             },
+            LogEvent::TriggerRetry {
+                trigger_index: 1,
+                attempt: 2,
+                max_attempts: 3,
+                error: "HTTP 503 Service Unavailable: try later",
+            },
         ]
         .iter()
         .map(|event| {
@@ -479,6 +517,16 @@ mod test {
             },
             "level": "info",
             "message": "inferred schema updated"
+          },
+          {
+            "fields": {
+              "attempt": 2,
+              "error": "HTTP 503 Service Unavailable: try later",
+              "maxAttempts": 3,
+              "triggerIndex": 1
+            },
+            "level": "warn",
+            "message": "trigger webhook delivery failed (will retry)"
           }
         ]
         "#);

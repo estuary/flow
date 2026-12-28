@@ -58,6 +58,7 @@ pub async fn fire_pending_triggers(
     compiled: &CompiledTriggers,
     variables: &TriggerVariables,
     client: &reqwest::Client,
+    logger: &impl crate::Logger,
 ) -> anyhow::Result<()> {
     let started_at = std::time::Instant::now();
 
@@ -66,6 +67,7 @@ pub async fn fire_pending_triggers(
         variables,
         client,
         std::time::Duration::from_secs(1),
+        logger,
     )
     .await
     .context("trigger webhook delivery failed")?;
@@ -87,6 +89,7 @@ pub async fn send_webhooks(
     variables: &TriggerVariables,
     client: &reqwest::Client,
     base_backoff: std::time::Duration,
+    logger: &impl crate::Logger,
 ) -> anyhow::Result<()> {
     if compiled.configs.is_empty() {
         return Ok(());
@@ -108,7 +111,7 @@ pub async fn send_webhooks(
         .zip(rendered)
         .enumerate()
         .map(|(index, (trigger, body))| {
-            send_single_webhook(index, trigger, body, client, base_backoff)
+            send_single_webhook(index, trigger, body, client, base_backoff, logger)
         })
         .collect();
 
@@ -116,7 +119,7 @@ pub async fn send_webhooks(
 
     let errors: Vec<String> = results
         .into_iter()
-        .filter_map(|r| r.err().map(|e| e.to_string()))
+        .filter_map(|r| r.err().map(|e| format!("{e:#}")))
         .collect();
 
     if errors.is_empty() {
@@ -132,6 +135,7 @@ async fn send_single_webhook(
     body: String,
     client: &reqwest::Client,
     base_backoff: std::time::Duration,
+    logger: &impl crate::Logger,
 ) -> anyhow::Result<()> {
     let total_attempts = trigger.max_attempts.max(1);
 
@@ -193,31 +197,31 @@ async fn send_single_webhook(
                         trigger.url,
                     );
                 }
+            }
+            // A webhook's URL may hold its secret, and `last_err` is logged.
+            Err(err) => last_err = format!("{:#}", anyhow::Error::new(err.without_url())),
+        }
 
-                service_kit::event!(
-                    tracing::Level::WARN,
-                    "trigger",
-                    trigger_index = index,
-                    url = trigger.url.clone(),
-                    status = status.as_u16(),
-                    attempt,
-                    total_attempts,
-                    "trigger webhook received non-success response, will retry",
-                );
-            }
-            Err(err) => {
-                last_err = err.to_string();
-                service_kit::event!(
-                    tracing::Level::WARN,
-                    "trigger",
-                    trigger_index = index,
-                    url = trigger.url.clone(),
-                    error = service_kit::event::lazy(move || err.to_string()),
-                    attempt,
-                    total_attempts,
-                    "trigger webhook request failed, will retry",
-                );
-            }
+        // The last failure isn't retried. It fails the session instead.
+        if attempt + 1 < total_attempts {
+            service_kit::event!(
+                tracing::Level::WARN,
+                "trigger",
+                trigger_index = index,
+                url = trigger.url.clone(),
+                error = last_err.clone(),
+                attempt = attempt + 1,
+                total_attempts,
+                "trigger webhook delivery failed (will retry)",
+            );
+            logger
+                .event(crate::LogEvent::TriggerRetry {
+                    trigger_index: index,
+                    attempt: attempt + 1,
+                    max_attempts: total_attempts,
+                    error: &last_err,
+                })
+                .await?;
         }
     }
 
@@ -370,11 +374,13 @@ mod test {
                 sops: None,
             })
             .unwrap();
+            let logger = crate::logger::RecordingLogger::default();
             let result = send_webhooks(
                 &compiled,
                 &TriggerVariables::placeholder(),
                 &reqwest::Client::new(),
                 std::time::Duration::ZERO,
+                &logger,
             )
             .await;
 
@@ -390,6 +396,61 @@ mod test {
                 "status {status}: expected {} calls",
                 case.expect_calls
             );
+            // Every call but the last was followed by a retry.
+            assert_eq!(
+                logger.logs.lock().unwrap().len(),
+                case.expect_calls as usize - 1,
+                "status {status}"
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn retries_are_logged_without_the_url() {
+        // Bind and drop a listener, for a port which refuses connections.
+        let addr = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let compiled = CompiledTriggers::compile(models::Triggers {
+            interval: None,
+            config: vec![make_trigger_with_url(
+                &format!("http://{addr}/hook/s3cret"),
+                "{}",
+            )],
+            sops: None,
+        })
+        .unwrap();
+
+        let logger = crate::logger::RecordingLogger::default();
+        send_webhooks(
+            &compiled,
+            &TriggerVariables::placeholder(),
+            &reqwest::Client::new(),
+            std::time::Duration::ZERO,
+            &logger,
+        )
+        .await
+        .unwrap_err();
+
+        let logs = logger.logs.lock().unwrap();
+        let fields: Vec<_> = logs.iter().map(|log| &log.fields_json_map).collect();
+        insta::assert_debug_snapshot!(fields, @r##"
+        [
+            {
+                "attempt": b"1",
+                "error": b"\"error sending request: client error (Connect): tcp connect error: Connection refused (os error 111)\"",
+                "maxAttempts": b"3",
+                "triggerIndex": b"0",
+            },
+            {
+                "attempt": b"2",
+                "error": b"\"error sending request: client error (Connect): tcp connect error: Connection refused (os error 111)\"",
+                "maxAttempts": b"3",
+                "triggerIndex": b"0",
+            },
+        ]
+        "##);
     }
 }

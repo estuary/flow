@@ -648,11 +648,14 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                     serde_json::from_slice(&trigger_params)
                         .context("decoding trigger_variables JSON")?;
                 let client = self.http_client.clone();
+                let logger = self.logger.clone();
 
                 self.trigger_fut = Some(
                     async move {
-                        // TODO(johnny): Periodic writes into task ops logs if it takes a while.
-                        super::triggers::fire_pending_triggers(&triggers, &variables, &client).await
+                        super::triggers::fire_pending_triggers(
+                            &triggers, &variables, &client, &logger,
+                        )
+                        .await
                     }
                     .boxed(),
                 );
