@@ -1,0 +1,20 @@
+---
+source: crates/runtime-next/src/shard/invalid_document.rs
+expression: "merged[\"fields\"]"
+---
+{
+  "encryptedOverlay": "<sealed>",
+  "error": "",
+  "validation": {
+    "basic_output": [
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/count",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/count",
+        "instanceType": "string",
+        "instanceValue": "many"
+      }
+    ],
+    "document": "<omitted because it is too large to log>"
+  }
+}

@@ -115,6 +115,16 @@ pub enum LogEvent<'a> {
         binding: Option<usize>,
         schema: &'a schemars::Schema,
     },
+
+    /// A document failed validation, which fails the session.
+    #[non_exhaustive]
+    InvalidDocument {
+        /// The error, without its description of the validation failure.
+        error: &'a str,
+        failed: &'a doc::FailedValidation,
+        /// Sealed overlay which holds the document's values, if there is one.
+        overlay: Option<&'a str>,
+    },
 }
 
 impl<'a> LogEvent<'a> {
@@ -192,6 +202,19 @@ impl<'a> LogEvent<'a> {
                 fields.push(("schema", json_field(schema)));
                 (ops::LogLevel::Info, "inferred schema updated")
             }
+            LogEvent::InvalidDocument {
+                error,
+                failed,
+                overlay,
+                ..
+            } => {
+                fields.push(("error", json_field(error)));
+                fields.push((INVALID_DOCUMENT_FIELD, json_field(failed)));
+                if let Some(overlay) = overlay {
+                    fields.push((::overlay::FIELD, json_field(overlay)));
+                }
+                (ops::LogLevel::Error, "document failed schema validation")
+            }
         };
 
         Some(ops::Log {
@@ -208,6 +231,10 @@ impl<'a> LogEvent<'a> {
         })
     }
 }
+
+/// Field of a [`LogEvent::InvalidDocument`] log which describes the failure,
+/// and into which the document's values merge.
+pub(crate) const INVALID_DOCUMENT_FIELD: &str = "validation";
 
 fn json_field(value: &impl serde::Serialize) -> bytes::Bytes {
     serde_json::to_vec(value)

@@ -247,6 +247,8 @@ where
 
     let logger = service.logger_factory.open(&service.task_name);
     let metrics = super::Metrics::new(&shard_id);
+    let invalid_documents =
+        crate::shard::invalid_document::Handler::new(service.overlay_sealer.as_ref(), &labeling);
 
     service_kit::event!(
         tracing::Level::INFO,
@@ -360,7 +362,7 @@ where
             db
         }
         Err(err) => {
-            let err = doc::combine::merge_validation_values(err);
+            let err = invalid_documents.on_error(&logger, err);
             handler.finish_err(&format!("{err:#}"));
             return Err(err);
         }

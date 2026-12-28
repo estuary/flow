@@ -2,6 +2,7 @@ pub mod capture;
 pub(crate) mod connector;
 pub mod derive;
 pub mod disk;
+pub(crate) mod invalid_document;
 pub mod materialize;
 pub(crate) mod recovery;
 pub mod rocksdb;

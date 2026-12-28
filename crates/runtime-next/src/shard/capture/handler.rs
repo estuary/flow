@@ -189,6 +189,8 @@ where
 
     let logger = service.logger_factory.open(&service.task_name);
     let metrics = super::Metrics::new(&shard_id);
+    let invalid_documents =
+        crate::shard::invalid_document::Handler::new(service.overlay_sealer.as_ref(), &labeling);
 
     _ = controller_tx.send(Ok(proto::Capture {
         joined: Some(proto::Joined {
@@ -384,7 +386,7 @@ where
         disk.take(),
         is_shard_zero,
         metrics,
-        logger,
+        logger.clone(),
         publisher,
         shapes,
         task.clone(),
@@ -392,7 +394,7 @@ where
     )
     .serve(connector_rx, controller_rx, head, tail)
     .await
-    .map_err(doc::combine::merge_validation_values)?;
+    .map_err(|err| invalid_documents.on_error(&logger, err))?;
     *disk = attached;
 
     *shapes_by_key = task.shapes_by_key(shapes);

@@ -1,0 +1,42 @@
+---
+source: crates/runtime-next/src/shard/invalid_document.rs
+expression: "errors[..2].join(\"\\n---\\n\")"
+---
+scanning: source document of binding 0 is invalid: {
+  "basic_output": [
+    {
+      "absoluteKeywordLocation": "schema://bundle#/properties/count",
+      "detail": "Type mismatch: expected a integer",
+      "instanceLocation": "/count",
+      "instanceType": "string",
+      "instanceValue": "many"
+    },
+    {
+      "absoluteKeywordLocation": "schema://bundle#/properties/hashed",
+      "detail": "Type mismatch: expected a integer",
+      "instanceLocation": "/hashed",
+      "instanceType": "string",
+      "instanceValue": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  ],
+  "document": {
+    "count": "many",
+    "hashed": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "id": 1
+  }
+}
+---
+draining: acmeCo/collection (binding 0) document failed validation against its collection JSON Schema: {
+  "basic_output": [
+    {
+      "absoluteKeywordLocation": "schema://bundle#/properties/count",
+      "detail": "Type mismatch: expected a integer",
+      "instanceLocation": "/count",
+      "instanceType": "string",
+      "instanceValue": "many"
+    }
+  ],
+  "document": {
+    "count": "many"
+  }
+}

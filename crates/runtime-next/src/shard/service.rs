@@ -35,6 +35,7 @@ pub struct Service<P: crate::PublisherFactory, L: crate::LoggerFactory> {
     pub registry: service_kit::Registry,
     pub data_plane_signer: Option<proto_grpc::Signer>,
     pub disks: crate::shard::disk::Disks,
+    pub overlay_sealer: Option<overlay::Sealer>,
 }
 
 impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
@@ -68,7 +69,15 @@ impl<P: crate::PublisherFactory, L: crate::LoggerFactory> Service<P, L> {
             registry,
             data_plane_signer,
             disks,
+            overlay_sealer: None,
         }
+    }
+
+    /// Seal the document values of validation errors using `sealer`, so that the
+    /// data plane can open them. If it's None then errors show their values.
+    pub fn with_overlay_sealer(mut self, sealer: Option<overlay::Sealer>) -> Self {
+        self.overlay_sealer = sealer;
+        self
     }
 
     /// Wrap this service in its typed tonic server, for composition

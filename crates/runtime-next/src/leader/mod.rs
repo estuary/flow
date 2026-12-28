@@ -68,7 +68,7 @@ const DROP_V1_ROLLBACK_FLAG: &str = "drop-runtime-v1-rollback";
 
 /// Reports whether `flags` (an `ops::ShardLabeling.flags` map) sets `flag` to
 /// `"true"`, mirroring the Go runtime's feature-flag convention.
-fn flag_enabled(flags: &std::collections::BTreeMap<String, String>, flag: &str) -> bool {
+pub(crate) fn flag_enabled(flags: &std::collections::BTreeMap<String, String>, flag: &str) -> bool {
     flags.get(flag).map(String::as_str) == Some("true")
 }
 
