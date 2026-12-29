@@ -1603,21 +1603,8 @@ mod tests {
         task.sync_seed = 0; // No jitter.
 
         let t0 = uuid::Clock::from_unix(1_700_000_000, 0);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_010, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.now = uuid::Clock::from_unix(1_700_000_010, 0);
 
         let mut tail = Tail::Done(TailDone::default());
         let mut head = Head::Idle(HeadIdle {
@@ -1788,6 +1775,24 @@ mod tests {
         );
     }
 
+    fn mk_ctx(task: Task) -> Ctx {
+        Ctx {
+            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
+            close_requested: false,
+            debounce: TriggerDebounce::default(),
+            intents_idle: true,
+            legacy_checkpoint: None,
+            now: uuid::Clock::from_unix(1_700_000_000, 0),
+            pending_ack_intents: BTreeMap::new(),
+            ready_frontier: None,
+            shard_rx: None,
+            stats_idle: false,
+            stopping: false,
+            task,
+            trigger_running: false,
+        }
+    }
+
     fn mk_loaded(shard: usize) -> (usize, proto::Materialize) {
         (
             shard,
@@ -1924,21 +1929,7 @@ mod tests {
     #[test]
     fn happy_path_two_transactions_then_stop() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -2281,21 +2272,9 @@ mod tests {
     /// route must. Pins `Tail::resolves_on_done` against the shortcut.
     #[test]
     fn stopping_shortcut_does_not_resolve_acknowledgement() {
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: true,
-            stopping: true,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
+        ctx.stats_idle = true;
+        ctx.stopping = true;
 
         // The shortcut: under `stopping`, Begin steps directly to Done.
         let tail = Tail::Begin(TailBegin {
@@ -2328,21 +2307,7 @@ mod tests {
     /// the hinted frontier, to the next session.
     #[test]
     fn idempotent_replay_commits_then_stops() {
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
         // As `handler::serve` builds a recovery session: Tail resumes the
         // committed-but-unacknowledged transaction, Head replays the prepared
         // one with empty extents.
@@ -2447,21 +2412,7 @@ mod tests {
         let recovered = models::TriggerVariables::placeholder();
         let serialized = serde_json::to_vec(&recovered).unwrap();
 
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
 
         // Recovery injects the persisted accumulator as the Tail's to_fire set.
         let mut tail = Tail::Begin(TailBegin {
@@ -2520,21 +2471,8 @@ mod tests {
         ));
 
         let t0 = uuid::Clock::from_unix(1_700_000_000, 0);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: t0,
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.now = t0;
 
         // Seed: triggers last fired at t0, and a window accumulated since.
         ctx.debounce.last_fire = Some(t0);
@@ -2596,21 +2534,7 @@ mod tests {
     #[test]
     fn loaded_max_key_delta_reduction() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -2839,21 +2763,9 @@ mod tests {
             task.close_policy.read_bytes = 0..500;
             task.close_policy.read_docs = 0..20;
 
-            let mut ctx = Ctx {
-                binding_bytes_behind: vec![0; 3],
-                close_requested: false,
-                debounce: TriggerDebounce::default(),
-                intents_idle: false,
-                legacy_checkpoint: None,
-                now: uuid::Clock::from_unix(1_700_000_000, 0),
-                pending_ack_intents: BTreeMap::new(),
-                ready_frontier: None,
-                shard_rx: None,
-                stats_idle: false,
-                stopping: false,
-                task,
-                trigger_running: false,
-            };
+            let mut ctx = mk_ctx(task);
+            ctx.binding_bytes_behind = vec![0; 3];
+            ctx.intents_idle = false;
             let mut head = Head::Idle(HeadIdle::default());
             let mut tail = Tail::Done(TailDone::default());
 

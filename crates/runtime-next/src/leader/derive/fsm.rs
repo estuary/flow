@@ -1000,6 +1000,22 @@ mod tests {
         }
     }
 
+    fn mk_ctx(task: Task) -> Ctx {
+        Ctx {
+            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
+            close_requested: false,
+            intents_idle: true,
+            legacy_checkpoint: None,
+            now: uuid::Clock::from_unix(1_700_000_000, 0),
+            pending_ack_intents: BTreeMap::new(),
+            ready_frontier: None,
+            shard_rx: None,
+            stats_idle: false,
+            stopping: false,
+            task,
+        }
+    }
+
     fn mk_loaded(shard: usize) -> (usize, proto::Derive) {
         (
             shard,
@@ -1082,19 +1098,7 @@ mod tests {
     #[test]
     fn recovery_replay() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
 
         let recovered: BTreeMap<String, Bytes> = BTreeMap::from([(
             "ops/recovered".to_string(),
@@ -1134,19 +1138,7 @@ mod tests {
     #[test]
     fn happy_path_two_transactions_then_stop() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -1410,19 +1402,7 @@ mod tests {
     #[test]
     fn flush_loop_aggregates_patches() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         let mut tail = Tail::Done(TailDone::default());
 
         let mut head = Head::Flush(HeadFlush {
@@ -1483,19 +1463,7 @@ mod tests {
     #[test]
     fn remote_authoritative_commit_and_holdback() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         ctx.task.remote_authoritative = true;
         // Remote-authoritative tasks retain V1 rollback, so a legacy checkpoint
         // is always present (and supplies the StartCommit connector_checkpoint).
@@ -1564,19 +1532,8 @@ mod tests {
     #[test]
     fn disk_holdback() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: Some(shuffle::Frontier::default()),
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.ready_frontier = Some(shuffle::Frontier::default());
         ctx.task.has_disk = true;
 
         let mut tail = Tail::WriteStats(TailWriteStats {
