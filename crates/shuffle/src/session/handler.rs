@@ -137,6 +137,7 @@ where
         &bindings,
         priorities.clone(),
         shards.len(),
+        crate::service::DEFAULT_TARGET_TXN_BYTES,
     );
     let topology = super::state::Topology {
         session_id,

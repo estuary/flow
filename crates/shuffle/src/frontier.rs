@@ -918,13 +918,13 @@ impl Frontier {
     ///   anyway, as it caps `last_commit` at `hinted_commit`. A hint up to
     ///   either is already within the pending checkpoint's causal extent.
     /// - At-or-below a promoted commit, a commit belongs to a checkpoint
-    ///   already taken, and a re-read sequences as a duplicate. Deltas report
+    ///   already promoted, and a re-read sequences as a duplicate. Deltas report
     ///   these routinely: a producer beginning a span carries its prior
     ///   `last_commit`.
     /// - At-or-below the prune floor, a commit of a forgotten producer is no
     ///   newer than the `last_commit` pruning forgot
     ///   ([`JournalFrontier::prune_stale_producers`]), so it belongs to a
-    ///   checkpoint already taken. [`crate::PRODUCER_STALENESS_HORIZON`] keeps
+    ///   checkpoint already promoted. [`crate::PRODUCER_STALENESS_HORIZON`] keeps
     ///   the floor below the unread commits of other producers.
     /// - Below the gap floor, a hint's ACK is unreachable, so holding the
     ///   checkpoint for it gains nothing and may stall forever. A byte gap says
@@ -1214,6 +1214,12 @@ impl Frontier {
             latest_backfill_complete: self.latest_backfill_complete.clone(),
             unresolved_hints,
         }
+    }
+
+    /// Bytes read by the progress of this Frontier: journal bytes, inclusive of
+    /// transaction ACKs and of documents which are then filtered.
+    pub fn bytes_read(&self) -> i64 {
+        self.journals.iter().map(|jf| jf.bytes_read_delta).sum()
     }
 
     /// Return high-level measures of this Frontier for logging / diagnostics:

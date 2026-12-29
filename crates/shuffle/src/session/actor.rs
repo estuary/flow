@@ -369,6 +369,7 @@ mod test {
             &bindings,
             priorities.clone(),
             shard_count,
+            u64::MAX,
         );
         let slice_count = priorities.len() * shard_count;
         let topology = super::super::state::Topology {
