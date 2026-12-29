@@ -117,7 +117,7 @@ jobs:
 
       - name: Upload release assets
         if: ${{ github.ref == 'refs/heads/master' }}
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           body: |
             This is the latest development build, which gets updated on every successful build of the master branch.
