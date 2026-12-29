@@ -460,8 +460,8 @@ promotes progress through `progressed` → `unresolved` → `ready`.
 Causal hints resolve only within a cohort, and a cohort is of one priority, so
 hints resolve independently within each pipeline.
 
-`CheckpointState` answers the coordinator's requests by reducing across the
-per-priority pipelines (see "Anchoring", below).
+All pipelines promote into one `ready` of `CheckpointState`, which answers the
+coordinator's requests (see "Anchoring", below).
 
 **Causal hints** gate promotion. When a producer writes to journals
 spanning multiple bindings within a single transaction, the ACK document
@@ -554,9 +554,9 @@ and durably on a resolved `ready` — but plays no part in classification.
 A priority is *anchored* once a peek surfaces its `unresolved` to the
 coordinator, whose open transaction then can't close until those hints
 resolve. While any priority is anchored, requests are answered by peeks, which
-carry other priorities' `ready` (it holds no hints) but never their
-`unresolved`. Once none is anchored, every priority's `ready` is taken together
-as a resolved checkpoint. A recovery session starts with its resumed hints
+also carry `ready` (it holds no hints) but never other priorities'
+`unresolved`. Once none is anchored, `ready` is taken as a resolved
+checkpoint. A recovery session starts with its resumed hints
 already anchored. `CheckpointState` documents the exact rules.
 
 ### 12. Coordinator Receives Checkpoint
