@@ -10,12 +10,12 @@ workflows:
     '.github/workflows/dekaf-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
         - 'mozilla-actions/sccache-action@v0.0.11'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/dependency-scan.yaml':
         - 'actions/checkout@v5.1.0'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
     '.github/workflows/deploy-agent-api.yaml':
         - 'actions/checkout@v4.4.0'
         - 'google-github-actions/auth@v2.1.13'
@@ -39,13 +39,13 @@ workflows:
     '.github/workflows/disk-daemon-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
         - 'mozilla-actions/sccache-action@v0.0.11'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/flowctl-release.yaml':
         - 'actions/checkout@v2.8.0'
         - 'dtolnay/rust-toolchain@stable'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
     '.github/workflows/label-deploy-scope.yaml':
         - 'actions/checkout@v5.1.0'
         - 'actions/create-github-app-token@v3.5.0'
@@ -55,14 +55,14 @@ workflows:
         - 'actions/checkout@v5.1.0'
         - 'actions/download-artifact@v4.3.0'
         - 'actions/upload-artifact@v4.6.2'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
         - 'mozilla-actions/sccache-action@v0.0.11'
         - 'softprops/action-gh-release@v1'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/platform-test.yaml':
         - 'actions/cache@v4.3.0'
         - 'actions/checkout@v5.1.0'
-        - 'jdx/mise-action@v3.4.1'
+        - 'jdx/mise-action@v5.7.0'
         - 'mozilla-actions/sccache-action@v0.0.11'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/site-docs-moved.yaml': []
@@ -139,9 +139,9 @@ dependencies:
         commit: 'sha1-2028e2d7d30a78c6910e0632e48dd561b064884d'
         owner_id: 71461757
         repo_id: 308778047
-    'jdx/mise-action@v3.4.1':
-        ref: 'v3.4.1'
-        commit: 'sha1-9dc7d5dd454262207dea3ab5a06a3df6afc8ff26'
+    'jdx/mise-action@v5.7.0':
+        ref: 'v5.7.0'
+        commit: 'sha1-c722c743dbd892aaee8cd40b27c07c71f159aa28'
         owner_id: 216188
         repo_id: 738284564
     'mozilla-actions/sccache-action@v0.0.11':

@@ -35,7 +35,7 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install flock
       - name: Install build tools
-        uses: jdx/mise-action@v3.4.1
+        uses: jdx/mise-action@v5.7.0
         with:
           # Of mise's tools, a release needs only Go, which builds sops.
           install_args: go

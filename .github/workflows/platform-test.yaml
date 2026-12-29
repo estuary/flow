@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v5.1.0
 
       - name: Install build tools
-        uses: jdx/mise-action@v3.4.1
+        uses: jdx/mise-action@v5.7.0
       - run: rustup upgrade
 
       - run: mise run ci:format-check
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v5.1.0
 
       - name: Install build tools
-        uses: jdx/mise-action@v3.4.1
+        uses: jdx/mise-action@v5.7.0
       - run: rustup upgrade
 
       - run: mise run local:supabase --no-block
@@ -99,7 +99,7 @@ jobs:
           lfs: true # Test fixtures.
 
       - name: Install build tools
-        uses: jdx/mise-action@v3.4.1
+        uses: jdx/mise-action@v5.7.0
       - run: rustup upgrade
 
       - name: Cache Rust workspace

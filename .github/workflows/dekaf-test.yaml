@@ -31,7 +31,7 @@ jobs:
                   lfs: true # Test fixtures.
 
             - name: Install build tools
-              uses: jdx/mise-action@v3.4.1
+              uses: jdx/mise-action@v5.7.0
             - run: rustup upgrade
 
             - name: Cache Rust workspace
