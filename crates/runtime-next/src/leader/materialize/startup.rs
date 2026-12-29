@@ -100,9 +100,14 @@ pub(super) async fn run<
 
     let spec = flow::MaterializationSpec::decode(spec_bytes.as_ref())
         .context("invalid Task materialization")?;
-    let task = Task::new(build, &spec, max_transactions, peers)
+    let mut task = Task::new(build, &spec, max_transactions, peers)
         .await
         .context("building task definition")?;
+    // The task's shard template sets one target for all of its shards. If unset,
+    // bytes read don't close a transaction.
+    if let target @ 1.. = shard_shuffles[0].target_txn_bytes {
+        task.close_policy.read_bytes.end = target;
+    }
 
     // Open a Logger for runtime events, bound to the task.
     let logger = service.logger_factory.open(&task.shard_ref.name);

@@ -75,6 +75,14 @@ func ParseShardLabels(set pf.LabelSet) (ops.ShardLabeling, error) {
 		}
 	}
 
+	if v, err := maybeOne(set, TargetTxnBytes); err != nil {
+		return out, err
+	} else if v != "" {
+		if out.TargetTxnBytes, err = strconv.ParseUint(v, 10, 64); err != nil {
+			return out, fmt.Errorf("invalid target transaction bytes %q: %w", v, err)
+		}
+	}
+
 	out.Flags = make(map[string]string)
 	for _, l := range set.Labels {
 		if name, ok := strings.CutPrefix(l.Name, FlagPrefix); ok {

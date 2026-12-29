@@ -75,7 +75,7 @@ src/
 ├── leader/            # sidecar Leader service
 │   ├── service.rs       # gRPC entry, per-task Join rendezvous
 │   ├── join.rs          # protocol primitives for joining shards into a session
-│   ├── close_policy.rs  # when a transaction closes (min / max txn duration)
+│   ├── close_policy.rs  # when a transaction closes (txn duration, target bytes read)
 │   ├── frontier_mapping.rs  # consumer.Checkpoint <-> shuffle::Frontier
 │   ├── shuffle.rs       # ShuffleSession / ShuffleSessionFactory traits + ShuffleServiceFactory
 │   │                     #   (journal-reading Session) impl; leader is monomorphized over the

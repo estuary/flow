@@ -329,12 +329,13 @@ impl HeadIdle {
             uuid::Clock::delta(now, self.extents.open)
         };
         let combiner_bytes = self.combiner_usage_bytes.iter().copied().max().unwrap_or(0);
-        let (read_docs, read_bytes) = self
+        let read_bytes = self.extents.frontier.bytes_read().max(0) as u64;
+        let read_docs = self
             .extents
             .bindings
             .values()
-            .map(|e| (e.sourced.docs_total, e.sourced.bytes_total))
-            .fold((0, 0), |(a1, a2), (b1, b2)| (a1 + b1, a2 + b2));
+            .map(|e| e.sourced.docs_total)
+            .sum();
 
         let close_policy::Decision {
             may_extend,
@@ -1683,6 +1684,44 @@ mod tests {
         );
     }
 
+    // A transaction takes ready frontiers until the bytes they read reach the
+    // ceiling. It then closes, and leaves the next frontier as ready.
+    #[test]
+    fn read_bytes_ceiling_closes_despite_a_ready_frontier() {
+        // Each frontier reads 310 bytes, of which `mk_loaded` sources 300.
+        let frontier = || shuffle::Frontier {
+            journals: vec![shuffle::JournalFrontier {
+                bytes_read_delta: 310,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        for (ceiling, expect_loads) in [(1, 1), (310, 1), (311, 2), (620, 2), (621, 3)] {
+            let mut ctx = mk_ctx(mk_task(1));
+            let mut head = Head::Idle(HeadIdle::default());
+            let mut tail = Tail::Done(TailDone::default());
+            ctx.task.close_policy.read_bytes.end = ceiling;
+            let mut loads = 0;
+
+            loop {
+                ctx.ready_frontier = Some(frontier());
+                let (action, next) = ctx.step_head(head, &mut tail);
+                head = next;
+
+                if matches!(action, Action::Flush { .. }) {
+                    break;
+                }
+                assert!(matches!(action, Action::Load { .. }), "{action:?}");
+                loads += 1;
+                ctx.shard_rx = Some(mk_loaded(0));
+                (_, head) = ctx.step_head(head, &mut tail);
+            }
+            assert_eq!(loads, expect_loads, "ceiling {ceiling}");
+            assert!(ctx.ready_frontier.is_some(), "ceiling {ceiling}");
+        }
+    }
+
     // A graceful stop (Stop from a shard, e.g. on a spec update) arrives while
     // the sync schedule holds an open transaction, well before the commit
     // instant. The hold must release so the task drains and restarts promptly,
@@ -2706,18 +2745,28 @@ mod tests {
                 ctx.trigger_running = !ctx.trigger_running;
             }
 
-            // Inject a Frontier with a randomized `unresolved_hints` so we
-            // cover the unresolved-hints branch of the close policy. Journals
-            // are kept empty to avoid Frontier validation invariants.
+            // Inject a Frontier with a randomized number of hinted producers, so
+            // we cover the unresolved-hints branch of the close policy. Its bytes
+            // count towards the policy's ceiling.
             if rng.random_bool(0.30) {
-                ctx.ready_frontier = Some(shuffle::Frontier {
-                    unresolved_hints: if rng.random_bool(0.7) {
-                        0
-                    } else {
-                        rng.random_range(1..3)
-                    },
+                let hints = if rng.random_bool(0.7) {
+                    0
+                } else {
+                    rng.random_range(1..3)
+                };
+                let producers = (0..hints)
+                    .map(|tag| {
+                        let hinted_commit = crate::leader::fixtures::clk(1);
+                        crate::leader::fixtures::pf(tag, uuid::Clock::zero(), hinted_commit, 0)
+                    })
+                    .collect();
+
+                let journal = shuffle::JournalFrontier {
+                    bytes_read_delta: rng.random_range(0..1_000),
+                    producers,
                     ..Default::default()
-                });
+                };
+                ctx.ready_frontier = Some(shuffle::Frontier::new(vec![journal], vec![]).unwrap());
             }
 
             // Inject a shard response. Allow shard index up to n_shards

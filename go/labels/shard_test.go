@@ -31,6 +31,7 @@ func TestParsingShardLabels(t *testing.T) {
 		LogsJournal, "logs/journal",
 		StatsJournal, "stats/journal",
 		ShuffleDiskLimit, "134217728",
+		TargetTxnBytes, "67108864",
 	)
 	var out, err = ParseShardLabels(set)
 	require.NoError(t, err)
@@ -52,6 +53,7 @@ func TestParsingShardLabels(t *testing.T) {
 		LogsJournal:           "logs/journal",
 		StatsJournal:          "stats/journal",
 		ShuffleDiskLimitBytes: 134217728,
+		TargetTxnBytes:        67108864,
 		Flags: map[string]string{
 			"buffer-size":      "1024",
 			"enable-new-thing": "true",
@@ -130,6 +132,13 @@ func TestParsingShardLabels(t *testing.T) {
 	require.EqualError(t, err,
 		"invalid shuffle disk limit \"not-a-number\": strconv.ParseUint: parsing \"not-a-number\": invalid syntax")
 	set.Remove(ShuffleDiskLimit)
+
+	// Case: invalid target transaction bytes.
+	set.SetValue(TargetTxnBytes, "not-a-number")
+	_, err = ParseShardLabels(set)
+	require.EqualError(t, err,
+		"invalid target transaction bytes \"not-a-number\": strconv.ParseUint: parsing \"not-a-number\": invalid syntax")
+	set.Remove(TargetTxnBytes)
 
 	// Case: range parse error is passed through.
 	set.SetValue(KeyBegin, "whoops")

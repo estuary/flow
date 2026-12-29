@@ -42,6 +42,9 @@ struct TestCase {
     rounds: Vec<Round>,
     /// Window of a second binding of the collection, if any.
     window: Option<Window>,
+    /// Target bytes of checkpoints, or zero for the default. A target of one
+    /// divides progress the most, and the default never divides so little data.
+    target_txn_bytes: u64,
 }
 
 /// A `notBefore` / `notAfter` window of a second binding of the fuzzed
@@ -204,6 +207,7 @@ impl Arbitrary for TestCase {
             num_producers,
             rounds,
             window,
+            target_txn_bytes: bool::arbitrary(g) as u64,
         }
     }
 
@@ -395,6 +399,7 @@ fn build_shards(
     count: u32,
     endpoint: &str,
     directory: &std::path::Path,
+    target_txn_bytes: u64,
 ) -> Vec<shuffle::proto::Shard> {
     labels::shard::even_splits("scenario-fuzz", count, 1)
         .into_iter()
@@ -403,6 +408,7 @@ fn build_shards(
             range: Some(split.range),
             endpoint: endpoint.to_string(),
             directory: directory.to_str().unwrap().to_string(),
+            target_txn_bytes,
             ..Default::default()
         })
         .collect()
@@ -1067,6 +1073,7 @@ async fn run_test_case_inner(
         test_case.num_shards as u32,
         service.peer_endpoint(),
         log_dir,
+        test_case.target_txn_bytes,
     );
 
     let mut recovery = shuffle::Frontier::default();
@@ -1399,6 +1406,7 @@ fn regression_cases() -> Vec<TestCase> {
             num_shards: 3,
             num_producers: 3,
             window: None,
+            target_txn_bytes: 0,
             rounds: vec![round(
                 vec![
                     (0, Action::OutsideTxn { partition: 2 }),
@@ -1419,6 +1427,7 @@ fn regression_cases() -> Vec<TestCase> {
             num_shards: 2,
             num_producers: 1,
             window: None,
+            target_txn_bytes: 0,
             rounds: vec![
                 round(
                     vec![(
@@ -1442,6 +1451,7 @@ fn regression_cases() -> Vec<TestCase> {
             num_shards: 2,
             num_producers: 4,
             window: None,
+            target_txn_bytes: 0,
             rounds: vec![
                 round(vec![], false),
                 round(

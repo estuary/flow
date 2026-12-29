@@ -39,6 +39,13 @@ pub fn encode_labeling(mut set: LabelSet, labeling: &ops::ShardLabeling) -> Labe
             &labeling.shuffle_disk_limit_bytes.to_string(),
         );
     }
+    if labeling.target_txn_bytes != 0 {
+        set = set_value(
+            set,
+            crate::TARGET_TXN_BYTES,
+            &labeling.target_txn_bytes.to_string(),
+        );
+    }
 
     set
 }
@@ -87,6 +94,11 @@ pub fn decode_labeling(set: &LabelSet) -> Result<ops::ShardLabeling, Error> {
         value => value.parse()?,
     };
 
+    let target_txn_bytes = match maybe_one(set, crate::TARGET_TXN_BYTES)? {
+        "" => 0,
+        value => value.parse()?,
+    };
+
     let mut flags = std::collections::BTreeMap::new();
     for label in &set.labels {
         if let Some(name) = label.name.strip_prefix(crate::FLAG_PREFIX) {
@@ -114,6 +126,7 @@ pub fn decode_labeling(set: &LabelSet) -> Result<ops::ShardLabeling, Error> {
         stats_journal,
         flags,
         shuffle_disk_limit_bytes,
+        target_txn_bytes,
     })
 }
 
@@ -271,6 +284,7 @@ mod test {
             logs_journal: "logs/journal".to_string(),
             stats_journal: "stats/journal".to_string(),
             shuffle_disk_limit_bytes: 134217728,
+            target_txn_bytes: 67108864,
         };
 
         let set = encode_labeling(LabelSet::default(), &labeling);
@@ -333,6 +347,10 @@ mod test {
             {
               "name": "estuary.dev/stats-journal",
               "value": "stats/journal"
+            },
+            {
+              "name": "estuary.dev/target-txn-bytes",
+              "value": "67108864"
             },
             {
               "name": "estuary.dev/task-name",

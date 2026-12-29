@@ -55,6 +55,7 @@ expression: "(selections, errors)"
                         ring_buffer_size: None,
                         read_channel_size: None,
                         shuffle_disk_limit: None,
+                        target_txn_bytes: None,
                         log_level: None,
                         flags: {},
                     },

@@ -24,6 +24,11 @@ pub struct Shard {
     /// unset, in which case the shuffle Service's default limit is used.
     #[prost(uint64, tag = "5")]
     pub shuffle_disk_limit_bytes: u64,
+    /// Target size in bytes read of the session's checkpoints. Zero means unset,
+    /// in which case a built-in target is used. It's a setting of the task, and is
+    /// the same for all shards of a session.
+    #[prost(uint64, tag = "6")]
+    pub target_txn_bytes: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CollectionPartitions {

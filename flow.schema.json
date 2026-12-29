@@ -1658,6 +1658,13 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 67108864
+        },
+        "targetTxnBytes": {
+          "title": "Target size of transactions, in bytes read.",
+          "description": "Counts bytes which the task reads from its source collections, and not\nbytes which it writes to its destination.\nA smaller target commits more often, which can help an endpoint that is\nslow to apply large transactions. It also reduces throughput.\nThe target is best-effort. A transaction closes once it reaches the\ntarget, so it usually ends somewhat over. Transactions of the source\ncollections are never divided, and ones which span many journals are\noften committed together, so these can exceed the target by far more.\nA task also commits together what it reads at once. That's often a few\nmegabytes, and a target below it has no further effect.\nIf not set, bytes read do not cause a transaction to commit.\nApplies to derivations and materializations.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 1
         }
       },
       "additionalProperties": false,

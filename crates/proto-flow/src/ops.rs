@@ -45,6 +45,12 @@ pub struct ShardLabeling {
     /// which case the data-plane default is used.
     #[prost(uint64, tag = "13")]
     pub shuffle_disk_limit_bytes: u64,
+    /// Target size in bytes read of the task's transactions. It's a best-effort
+    /// target and not a limit. Zero means unset, in which case the shuffle's
+    /// built-in target sizes its checkpoints, and bytes read don't close a
+    /// transaction.
+    #[prost(uint64, tag = "14")]
+    pub target_txn_bytes: u64,
 }
 /// Common `shard` sub-document logged by Stats and Log.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

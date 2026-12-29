@@ -1101,6 +1101,7 @@ fn ex_shard_labeling() -> ops::ShardLabeling {
         logs_journal: "ops/logs/one=capture/two=the%2Ftask%2Fname".to_string(),
         stats_journal: "ops/stats/one=capture/two=the%2Ftask%2Fname".to_string(),
         shuffle_disk_limit_bytes: 134_217_728,
+        target_txn_bytes: 67_108_864,
     }
 }
 
