@@ -85,13 +85,20 @@ func TestQueryAtHead(t *testing.T) {
 	var ind = NewIndex(context.Background())
 	ind.SpoolCommit(buildSet(t, 100, 200)[0])
 
-	var resp, _, err = ind.Query(context.Background(), &pb.ReadRequest{Offset: -1, Block: false})
+	var req = &pb.ReadRequest{Offset: -1}
+	var resp, _, err = ind.Query(context.Background(), req)
+	require.NoError(t, err)
+	require.Equal(t, pb.Status_INDEX_NOT_YET_LOADED, resp.Status)
+	require.Equal(t, int64(-1), resp.Offset)
+
+	ind.ReplaceRemote(CoverSet{})
+	resp, _, err = ind.Query(context.Background(), req)
+	require.NoError(t, err)
 	require.Equal(t, &pb.ReadResponse{
 		Status:    pb.Status_OFFSET_NOT_YET_AVAILABLE,
 		Offset:    200,
 		WriteHead: 200,
 	}, resp)
-	require.NoError(t, err)
 
 	go ind.SpoolCommit(buildSet(t, 200, 250)[0])
 
@@ -110,6 +117,7 @@ func TestQueryAtMissingByteZero(t *testing.T) {
 
 	// Establish local fragment fixtures.
 	var set = buildSet(t, 100, 200, 200, 300)
+	ind.ReplaceRemote(CoverSet{})
 	ind.SpoolCommit(set[0])
 
 	// A read from byte zero cannot proceed.
@@ -142,15 +150,13 @@ func TestQueryAtMissingMiddle(t *testing.T) {
 	ind.SpoolCommit(set[0])
 	ind.SpoolCommit(set[1])
 
-	// Expect before and after the missing span are queryable, but the missing middle is not available.
 	var resp, _, _ = ind.Query(context.Background(), &pb.ReadRequest{Offset: 110, Block: false})
 	require.Equal(t, pb.Status_OK, resp.Status)
 	resp, _, _ = ind.Query(context.Background(), &pb.ReadRequest{Offset: 210, Block: false})
-	require.Equal(t, pb.Status_OFFSET_NOT_YET_AVAILABLE, resp.Status)
+	require.Equal(t, pb.Status_INDEX_NOT_YET_LOADED, resp.Status)
 	resp, _, _ = ind.Query(context.Background(), &pb.ReadRequest{Offset: 310, Block: false})
 	require.Equal(t, pb.Status_OK, resp.Status)
 
-	// Update ModTime to |baseTime|. Queries still fail (as we haven't passed the time horizon).
 	set[0].ModTime, set[1].ModTime = baseTime.Unix(), baseTime.Unix()
 	ind.ReplaceRemote(set)
 

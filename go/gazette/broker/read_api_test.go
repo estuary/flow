@@ -188,6 +188,7 @@ func TestReadMetadataAndNonBlocking(t *testing.T) {
 
 	var broker = newTestBroker(t, etcd, pb.ProcessSpec_ID{Zone: "local", Suffix: "broker"})
 	setTestJournal(broker, pb.JournalSpec{Name: "a/journal", Replication: 1}, broker.id)
+	broker.initialFragmentLoad()
 
 	// Grab the spool so we can apply fixtures we'll expect to read.
 	var spool = <-broker.replica("a/journal").spoolCh

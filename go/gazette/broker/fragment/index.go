@@ -100,7 +100,13 @@ func (fi *Index) Query(ctx context.Context, req *pb.ReadRequest) (*pb.ReadRespon
 		}
 
 		if !req.Block {
-			resp.Status = pb.Status_OFFSET_NOT_YET_AVAILABLE
+			select {
+			case <-fi.firstRefreshCh:
+				resp.Status = pb.Status_OFFSET_NOT_YET_AVAILABLE
+			default:
+				resp.Status = pb.Status_INDEX_NOT_YET_LOADED
+				resp.Offset = req.Offset // Keep -1 as-is: we don't know the write head yet.
+			}
 			resp.WriteHead = fi.set.EndOffset()
 
 			addTrace(ctx, "Index.Query(%s) => %s", req, resp)
