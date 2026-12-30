@@ -21,6 +21,7 @@ json = { path = "../json" }
 labels = { path = "../labels" }
 models = { path = "../models" }
 ops = { path = "../ops" }
+overlay = { path = "../overlay" }
 proto-flow = { path = "../proto-flow" }
 proto-gazette = { path = "../proto-gazette" }
 proto-grpc = { path = "../proto-grpc", features = [

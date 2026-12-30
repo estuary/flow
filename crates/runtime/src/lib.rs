@@ -102,7 +102,7 @@ pub fn status_to_anyhow(status: tonic::Status) -> anyhow::Error {
 fn stream_error_to_status<T, S: futures::Stream<Item = anyhow::Result<T>>>(
     s: S,
 ) -> impl futures::Stream<Item = tonic::Result<T>> {
-    s.map_err(anyhow_to_status)
+    s.map_err(|err| anyhow_to_status(doc::combine::merge_validation_values(err)))
 }
 
 fn stream_status_to_error<T, S: futures::Stream<Item = tonic::Result<T>>>(
@@ -307,6 +307,9 @@ fn truncate_chars(s: &str, max_chars: usize) -> &str {
 
 #[cfg(test)]
 mod test {
+    use anyhow::Context;
+    use futures::StreamExt;
+
     #[test]
     fn test_truncate_chars() {
         use super::truncate_chars;
@@ -314,5 +317,31 @@ mod test {
         assert_eq!(truncate_chars(s, 0), "");
         assert_eq!(truncate_chars(s, 6), "ボAルBテッ");
         assert_eq!(truncate_chars(s, 100), s);
+    }
+
+    #[tokio::test]
+    async fn statuses_show_values_of_invalid_documents() {
+        let mut validator =
+            doc::Validator::new(doc::validation::build_bundle(br#"{"type": "integer"}"#).unwrap())
+                .unwrap();
+        let failed = validator
+            .validate(&serde_json::json!("many"), |_| None)
+            .unwrap_err();
+
+        let errors = [
+            anyhow::Error::new(failed.clone()).context("reading"),
+            Err::<(), _>(doc::combine::Error::FailedValidation("name".into(), failed))
+                .context("draining")
+                .unwrap_err(),
+        ];
+        let statuses: Vec<_> =
+            super::stream_error_to_status(futures::stream::iter(errors.map(Err::<(), _>)))
+                .collect()
+                .await;
+
+        for status in statuses {
+            let message = status.unwrap_err().message().to_string();
+            assert!(message.contains(r#""document": "many""#), "{message}");
+        }
     }
 }

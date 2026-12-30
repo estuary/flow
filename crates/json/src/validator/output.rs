@@ -88,7 +88,66 @@ fn outcome_detail<'s, A: schema::Annotation>(outcome: &Outcome<'s, A>) -> String
     }
 }
 
+/// Describe each outcome by its schema keyword location, its instance location
+/// and the value found there.
 pub fn build_basic_output<'s, N, A>(doc: &N, outcomes: &[ScopedOutcome<'s, A>]) -> serde_json::Value
+where
+    N: crate::AsNode,
+    A: schema::Annotation,
+{
+    build_output(doc, outcomes, "instanceValue", instance_value)
+}
+
+/// Describe each outcome as [`build_basic_output`] does, but with the JSON type
+/// found at the instance location in place of its value.
+pub fn build_typed_output<'s, N, A>(doc: &N, outcomes: &[ScopedOutcome<'s, A>]) -> serde_json::Value
+where
+    N: crate::AsNode,
+    A: schema::Annotation,
+{
+    build_output(doc, outcomes, "instanceType", |node| {
+        json!(match node.as_node() {
+            Node::Array(_) => "array",
+            Node::Bool(_) => "boolean",
+            Node::Bytes(_) => "bytes",
+            Node::Float(_) => "number",
+            Node::NegInt(_) | Node::PosInt(_) => "integer",
+            Node::Null => "null",
+            Node::Object(_) => "object",
+            Node::String(_) => "string",
+        })
+    })
+}
+
+/// Render a scalar `node`, trimming a long string. Arrays, objects and bytes
+/// render as placeholders.
+pub fn instance_value<N: crate::AsNode>(node: &N) -> serde_json::Value {
+    match node.as_node() {
+        Node::Array(_) => json!("<array>"),
+        Node::Object(_) => json!("<object>"),
+        Node::Bool(b) => json!(b),
+        Node::Null => json!(null),
+        Node::Bytes(_) => json!("<bytes>"),
+        Node::String(s) => {
+            if s.len() < 256 {
+                json!(s)
+            } else {
+                let s = s.chars().take(256).collect::<String>();
+                json!(format!("{s} ... (trimmed)"))
+            }
+        }
+        Node::Float(f) => json!(f),
+        Node::NegInt(i) => json!(i),
+        Node::PosInt(i) => json!(i),
+    }
+}
+
+fn build_output<'s, N, A>(
+    doc: &N,
+    outcomes: &[ScopedOutcome<'s, A>],
+    property: &str,
+    describe: impl Fn(&N) -> serde_json::Value,
+) -> serde_json::Value
 where
     N: crate::AsNode,
     A: schema::Annotation,
@@ -103,44 +162,17 @@ where
              }| {
                 let schema_curi: &str = &**schema_curi;
 
-                let (instance_location, instance_value) =
+                let (instance_location, description) =
                     crate::location::find_tape_index(doc, *tape_index, |location, node| {
-                        let value = match node.as_node() {
-                            Node::Array(_) => json!("<array>"),
-                            Node::Object(_) => json!("<object>"),
-                            Node::Bool(b) => {
-                                if b {
-                                    json!(true)
-                                } else {
-                                    json!(false)
-                                }
-                            }
-                            Node::Null => json!(null),
-                            Node::Bytes(_) => json!("<bytes>"),
-                            Node::String(s) => {
-                                if s.len() < 256 {
-                                    json!(s)
-                                } else {
-                                    let s = s.chars().take(256).collect::<String>();
-                                    json!(format!("{s} ... (trimmed)"))
-                                }
-                            }
-                            Node::Float(f) => json!(f),
-                            Node::NegInt(i) => json!(i),
-                            Node::PosInt(i) => json!(i),
-                        };
-
-                        (location.pointer_str().to_string(), value)
+                        (location.pointer_str().to_string(), describe(node))
                     })
                     .unwrap_or_else(|| ("<unknown location>".to_string(), json!("<unknown>")));
-
-                let detail = outcome_detail(outcome);
 
                 serde_json::json!({
                     "absoluteKeywordLocation": schema_curi,
                     "instanceLocation": instance_location,
-                    "instanceValue": instance_value,
-                    "detail": detail,
+                    (property): description,
+                    "detail": outcome_detail(outcome),
                 })
             },
         )

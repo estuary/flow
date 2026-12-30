@@ -16,6 +16,7 @@ mod local_connector;
 pub mod local_specs;
 mod ops;
 mod output;
+mod overlay;
 mod poll;
 pub mod raw;
 mod secret;

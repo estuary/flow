@@ -142,29 +142,195 @@ impl Validator {
     fn build_failed_validation<N: json::AsNode>(&mut self, doc: &N) -> FailedValidation {
         // Validate again, collecting non-annotation error outcomes.
         let (_valid, outcomes) = self.inner.validate(self.schema_static, doc, error_filter);
-        let basic_output = json::validator::build_basic_output(doc, &outcomes);
+        let basic_output = json::validator::build_typed_output(doc, &outcomes);
 
         // Validate once more: this time, collect redact annotations.
         let (_valid, outcomes) = self.inner.validate(self.schema_static, doc, redact_filter);
 
         // Re-allocate and redact the document as per collected annotations.
+        // The salt is empty so that hashes are reproducible, and don't match
+        // hashes which a task writes using its own salt.
         let alloc = crate::Allocator::new();
-        let mut doc = crate::HeapNode::from_node(doc, &alloc);
-        let _result = crate::redact::redact(&mut doc, &outcomes, &alloc, &[]);
+        let mut redacted = crate::HeapNode::from_node(doc, &alloc);
 
+        let values = match crate::redact::redact(&mut redacted, &outcomes, &alloc, &[]) {
+            Ok(crate::redact::Outcome::Remove { .. }) | Err(_) => Values::Absent,
+            Ok(_) => Values::Apart(document_values(&basic_output, doc, &redacted)),
+        };
         FailedValidation {
-            // TODO: It might be a good idea to add a field on `FailedValidation` to indicate
-            // whether the document serialized here has been truncated.
-            document: serde_json::to_value(SerPolicy::debug().on(&doc)).unwrap(),
             basic_output,
+            values,
         }
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+/// Describes why a document is invalid.
+///
+/// As built, it tells where validation failed and the JSON type found there.
+/// It holds the document's values apart, and doesn't display or serialize them.
+/// A caller which wants to show them must merge them.
+#[derive(Clone, Eq, PartialEq)]
 pub struct FailedValidation {
     pub basic_output: serde_json::Value,
+    values: Values,
+}
+
+/// Where the values of an invalid document are.
+#[derive(Clone, Eq, PartialEq)]
+enum Values {
+    /// Held apart from `basic_output`, and not shown.
+    Apart(DocumentValues),
+    /// Shown: `basic_output` has each `instanceValue` which redaction kept.
+    Merged { document: serde_json::Value },
+    /// There are none. They couldn't be redacted, redaction removed the entire
+    /// document, or they were taken.
+    Absent,
+}
+
+/// Redacted values of an invalid document. Its serialization merges into that
+/// of the document's [`FailedValidation`].
+#[derive(Clone, Eq, PartialEq, serde::Serialize)]
+pub struct DocumentValues {
+    /// Objects which merge by position into the errors of `basic_output`.
+    /// Each has an `instanceValue`, or is empty if redaction removed it.
+    #[serde(rename = "basic_output")]
+    pub instance_values: Vec<serde_json::Value>,
     pub document: serde_json::Value,
+}
+
+impl FailedValidation {
+    /// Build from the error `outcomes` of validating `doc`, which has no `redact`
+    /// annotations to apply.
+    pub(crate) fn from_unredacted<N: json::AsNode>(
+        doc: &N,
+        outcomes: &[ScopedOutcome<'_>],
+    ) -> Self {
+        let alloc = crate::Allocator::new();
+        let node = crate::HeapNode::from_node(doc, &alloc);
+        let basic_output = json::validator::build_typed_output(doc, outcomes);
+        let values = document_values(&basic_output, doc, &node);
+
+        Self {
+            basic_output,
+            values: Values::Apart(values),
+        }
+    }
+
+    /// If values are held apart, merge them so that they're shown.
+    pub fn merge_values(&mut self) {
+        let Some(DocumentValues {
+            instance_values,
+            document,
+        }) = self.take_values()
+        else {
+            return;
+        };
+        json::merge(&mut self.basic_output, instance_values.into());
+        self.values = Values::Merged { document };
+    }
+
+    /// If values are held apart, take them. They can then no longer be merged.
+    pub fn take_values(&mut self) -> Option<DocumentValues> {
+        match std::mem::replace(&mut self.values, Values::Absent) {
+            Values::Apart(values) => Some(values),
+            other => {
+                self.values = other;
+                None
+            }
+        }
+    }
+
+    /// The invalid document, if its values are merged.
+    pub fn document(&self) -> Option<&serde_json::Value> {
+        match &self.values {
+            Values::Merged { document } => Some(document),
+            Values::Apart(_) | Values::Absent => None,
+        }
+    }
+}
+
+/// Collect the values of an invalid document.
+fn document_values<N: json::AsNode>(
+    basic_output: &serde_json::Value,
+    original: &N,
+    redacted: &crate::HeapNode<'_>,
+) -> DocumentValues {
+    let instance_values = basic_output
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|error| {
+            error["instanceLocation"]
+                .as_str()
+                .and_then(|location| redacted_value(original, redacted, location))
+                .map(|node| {
+                    serde_json::json!({
+                        "instanceValue": json::validator::instance_value(node),
+                    })
+                })
+                .unwrap_or_else(|| serde_json::json!({}))
+        })
+        .collect();
+
+    DocumentValues {
+        instance_values,
+        document: serde_json::json!(SerPolicy::debug().on(redacted)),
+    }
+}
+
+/// Fetch the redacted value at a `location` of the `original` document. There is
+/// none if redaction removed the value. There's also none if redaction removed
+/// any item of an array that holds it, because later items have then moved.
+fn redacted_value<'n, 'alloc, N: json::AsNode>(
+    original: &N,
+    redacted: &'n crate::HeapNode<'alloc>,
+    location: &str,
+) -> Option<&'n crate::HeapNode<'alloc>> {
+    fn array_len<N: json::AsNode>(node: &N) -> Option<usize> {
+        match node.as_node() {
+            json::Node::Array(items) => Some(items.len()),
+            _ => None,
+        }
+    }
+    let json::Pointer(tokens) = json::Pointer::from(location);
+
+    for depth in 0..tokens.len() {
+        let parent = json::Pointer(tokens[..depth].to_vec());
+        let original_len = array_len(parent.query(original)?);
+
+        if original_len.is_some() && original_len != array_len(parent.query(redacted)?) {
+            return None;
+        }
+    }
+    json::Pointer(tokens).query(redacted)
+}
+
+impl serde::Serialize for FailedValidation {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+
+        let document = self.document();
+        let len = 1 + document.is_some() as usize;
+        let mut s = serializer.serialize_struct("FailedValidation", len)?;
+        s.serialize_field("basic_output", &self.basic_output)?;
+
+        if let Some(document) = document {
+            s.serialize_field("document", document)?;
+        }
+        s.end()
+    }
+}
+
+impl std::fmt::Debug for FailedValidation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut f = f.debug_struct("FailedValidation");
+        f.field("basic_output", &self.basic_output);
+
+        if let Some(document) = self.document() {
+            f.field("document", document);
+        }
+        f.finish()
+    }
 }
 
 impl std::fmt::Display for FailedValidation {
@@ -200,6 +366,75 @@ pub fn error_filter<'s>(outcome: Outcome<'s>) -> Option<Outcome<'s>> {
 #[cfg(test)]
 mod tests {
     use crate::HeapNode;
+
+    #[test]
+    fn values_are_apart_until_merged() {
+        let schema = br#"{
+            "properties": {
+                "id": {"type": "string"},
+                "hashed": {"type": "integer", "redact": {"strategy": "sha256"}},
+                "blocked": {"type": "integer", "redact": {"strategy": "block"}},
+                "items": {"items": {"type": "integer"}},
+                "shifted": {
+                    "items": {"type": "integer"},
+                    "prefixItems": [{"redact": {"strategy": "block"}}]
+                },
+                "long": {"type": "integer"}
+            },
+            "required": ["missing"]
+        }"#;
+        let doc = serde_json::json!({
+            "id": 42,
+            "hashed": "hash me",
+            "blocked": "block me",
+            "items": [1, "two", null],
+            "shifted": [0, "moved", 2],
+            "long": "x".repeat(300),
+            "valid": {"other": true},
+        });
+        let mut validator = super::Validator::new(super::build_bundle(schema).unwrap()).unwrap();
+        let failed = validator.validate(&doc, |_| None).unwrap_err();
+
+        let rendered = format!("{failed} {failed:?}");
+        for value in ["42", "hash me", "block me", "two", "moved", "xxx", "true"] {
+            assert!(!rendered.contains(value), "{value} is in {rendered}");
+        }
+
+        let mut merged = failed.clone();
+        merged.merge_values();
+        assert!(merged.take_values().is_none());
+
+        insta::assert_json_snapshot!(serde_json::json!({
+            "as_built": failed,
+            "merged": merged,
+        }));
+    }
+
+    #[test]
+    fn null_document_is_merged() {
+        let schema = br#"{"type": "string"}"#;
+        let mut validator = super::Validator::new(super::build_bundle(schema).unwrap()).unwrap();
+        let mut failed = validator
+            .validate(&serde_json::Value::Null, |_| None)
+            .unwrap_err();
+
+        failed.merge_values();
+        assert_eq!(failed.document(), Some(&serde_json::Value::Null));
+    }
+
+    /// If redaction removes the whole document then there are no values.
+    #[test]
+    fn blocked_document_has_no_values() {
+        let schema = br#"{"type": "object", "redact": {"strategy": "block"}}"#;
+        let mut validator = super::Validator::new(super::build_bundle(schema).unwrap()).unwrap();
+        let mut failed = validator
+            .validate(&serde_json::json!("block me"), |_| None)
+            .unwrap_err();
+        assert!(failed.take_values().is_none());
+
+        failed.merge_values();
+        assert_eq!(failed.document(), None);
+    }
 
     #[test]
     fn only_applicable_root_reductions_authorize_deletion() {

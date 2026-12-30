@@ -138,9 +138,10 @@ impl cgo::Service for API {
                 if proto_gazette::message_flags::ACK_TXN & uuid.node != 0 {
                     // Transaction acknowledgements aren't expected to validate.
                 } else if let Some(validator) = &mut state.validator {
-                    validator
-                        .validate(&doc, |_| None)
-                        .map_err(|invalid| Error::FailedValidation(invalid))?;
+                    validator.validate(&doc, |_| None).map_err(|mut invalid| {
+                        invalid.merge_values();
+                        Error::FailedValidation(invalid)
+                    })?;
                 }
 
                 // Send extracted UUID.

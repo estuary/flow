@@ -323,6 +323,40 @@ tests:
           - { Key: a, Int: 999 }
 "#;
 
+/// Each fixture is valid but their reduction isn't, so verify can't read them.
+/// The failure shows the values of the reduced document.
+#[tokio::test]
+async fn failing_reduction_shows_values() {
+    let yaml = r#"
+collections:
+  acmeCo/sums:
+    schema:
+      type: object
+      properties:
+        id: { type: string }
+        total: { type: integer, maximum: 100, reduce: { strategy: sum } }
+      required: [id]
+      reduce: { strategy: merge }
+    key: [/id]
+tests:
+  acmeCo/test/reduces:
+    - ingest:
+        collection: acmeCo/sums
+        documents:
+          - { id: "a", total: 60 }
+          - { id: "a", total: 61 }
+    - verify:
+        collection: acmeCo/sums
+        documents:
+          - { id: "a" }
+"#;
+    let results = run(yaml).await;
+    let run::TestStatus::Failed { error } = &results.outcomes[0].status else {
+        panic!("expected a failure, got {:?}", results.outcomes[0].status);
+    };
+    assert!(error.contains(r#""instanceValue": 121"#), "{error}");
+}
+
 /// A deliberately wrong expectation must fail, with a readable diff and a scope
 /// pointing at the failing step — not pass silently.
 #[tokio::test]

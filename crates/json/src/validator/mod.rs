@@ -5,7 +5,7 @@ use crate::{
 mod output;
 mod validation;
 
-pub use output::build_basic_output;
+pub use output::{build_basic_output, build_typed_output, instance_value};
 
 /// Outcome is an error or annotation produced by the validation process.
 #[derive(Debug, Clone, Copy)]

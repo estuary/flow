@@ -2239,7 +2239,10 @@ mod test {
             }
 
             let failed = match memtable.compact() {
-                Err(Error::FailedValidation(_name, failed)) => failed,
+                Err(Error::FailedValidation(_name, mut failed)) => {
+                    failed.merge_values();
+                    failed
+                }
                 got => panic!("expected FailedValidation: {got:?}"),
             };
 
@@ -2250,6 +2253,7 @@ mod test {
                   "absoluteKeywordLocation": "http://example/schema#/properties/public",
                   "detail": "Type mismatch: expected a string",
                   "instanceLocation": "/public",
+                  "instanceType": "array",
                   "instanceValue": "<array>"
                 }
               ],
@@ -2280,7 +2284,10 @@ mod test {
             let mut drainer = memtable.try_into_drainer().unwrap();
 
             let failed = match drainer.drain_next() {
-                Err(Error::FailedValidation(_name, failed)) => failed,
+                Err(Error::FailedValidation(_name, mut failed)) => {
+                    failed.merge_values();
+                    failed
+                }
                 _ => panic!("expected FailedValidation"),
             };
 
@@ -2291,6 +2298,7 @@ mod test {
                   "absoluteKeywordLocation": "http://example/schema#/properties/public",
                   "detail": "Type mismatch: expected a string",
                   "instanceLocation": "/public",
+                  "instanceType": "array",
                   "instanceValue": "<array>"
                 }
               ],

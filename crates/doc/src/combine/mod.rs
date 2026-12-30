@@ -19,6 +19,26 @@ pub enum Error {
     SpillIO(#[from] io::Error),
 }
 
+/// The validation failure which caused `err`, if there is one. It's returned
+/// directly by a Validator, or within the Error of a combiner.
+pub fn failed_validation_mut(err: &mut anyhow::Error) -> Option<&mut FailedValidation> {
+    if err.is::<FailedValidation>() {
+        return err.downcast_mut();
+    }
+    match err.downcast_mut::<Error>()? {
+        Error::FailedValidation(_name, failed) => Some(failed),
+        _ => None,
+    }
+}
+
+/// If an invalid document caused `err`, then have it show the document's values.
+pub fn merge_validation_values(mut err: anyhow::Error) -> anyhow::Error {
+    if let Some(failed) = failed_validation_mut(&mut err) {
+        failed.merge_values();
+    }
+    err
+}
+
 /// Specification of how Combine operations are to be done over one or more
 /// bindings, each mapping to one or more validators.
 pub struct Spec {

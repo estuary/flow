@@ -187,10 +187,12 @@ pub fn walk_test_step<'a>(
 
         for (doc_index, doc) in documents.iter().enumerate() {
             for schema in [&mut read_schema, &mut write_schema] {
-                if let Some(invalid) = schema
+                if let Some(mut invalid) = schema
                     .as_mut()
                     .and_then(|s| s.validator.validate(doc, |_| None).err())
                 {
+                    // Show values, as the document is a part of the test's spec.
+                    invalid.merge_values();
                     Error::IngestDocInvalid(invalid)
                         .push(scope.push_prop("documents").push_item(doc_index), errors);
                 }

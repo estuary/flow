@@ -67,7 +67,7 @@ src/
 │                       #   crate is preview-agnostic); RecordingPublisher for tests.
 ├── logger.rs          # Logger / LoggerFactory traits: the task's log + event stream
 │                       #   (connector log sink + structured Events — persist / applied /
-│                       #   spec-update / inferred-schema — which flatten to logs via
+│                       #   spec-update / inferred-schema / invalid-document — which flatten to logs via
 │                       #   LogEvent::to_log). Production shards install FnLoggerFactory
 │                       #   (→ task-log file); leaders & tests install TracingLogger
 ├── patches.rs         # wire format for connector-state patch streams
@@ -106,6 +106,8 @@ src/
     │   ├── mod.rs           # Disks: which shards get a disk, and of what kind
     │   ├── attach.rs        # attach, format, and mount a disk; prepare and acknowledge deltas
     │   └── unsupported.rs   # attach.rs's stand-in elsewhere, where no disk attaches
+    ├── invalid_document.rs # logs the values of a document which fails validation in an
+    │                     #   encrypted overlay (crates/overlay), or merges them into the error
     ├── recovery.rs      # Persist <-> RocksDB WriteBatch encode/decode + scan-time FC: pruning
     ├── rocksdb.rs       # single Persist application path
     ├── split_policy.rs  # append-rate throttling which drives partition splits
@@ -145,7 +147,8 @@ types.
 
 - **`TaskService::new`** (`task_service.rs`) — CGO constructor invoked by Go
   on shard assignment. Wires the data-plane environment (FQDN, control API,
-  signing and verification keys, and the `CONNECTOR_VMM_*` VMM capability),
+  signing and verification keys, the overlay sealer built from those keys, and
+  the `CONNECTOR_VMM_*` VMM capability),
   constructs a `connector::Service` and the
   `shard::Service` which routes to it, and serves both over a per-shard Unix
   domain socket. Each shard gets its own tokio runtime of
@@ -487,5 +490,9 @@ controller must discard a target recorded under a session that ended.
   materialize,derive}_v2.go`); without the flag the legacy runtime is used.
   derive-sqlite threads its recorded SQLite VFS to the connector and runs on an
   ephemeral shard-zero RocksDB (SQLite is authoritative).
+- With the `estuary.dev/flag/encrypted-overlay` shard label, the shard seals the
+  values of an invalid document into an encrypted overlay of one task log, and
+  its error has no values. Without the label, or if the process has no auth key,
+  it merges the values into the error.
 - Every connector Apply and Open starts with its built spec's `execution`,
   which the connector service requires and admits (see `crates/connector`).

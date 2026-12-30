@@ -129,7 +129,8 @@ pub async fn do_oauth(
 
     validator
         .validate(endpoint_config, |_| None)
-        .map_err(|invalid| {
+        .map_err(|mut invalid| {
+            invalid.merge_values();
             anyhow::anyhow!("Provided endpoint config did not match schema: {invalid}")
         })?;
 

@@ -1,0 +1,133 @@
+---
+source: crates/doc/src/validation.rs
+expression: "serde_json::json!({ \"as_built\": failed, \"merged\": merged, })"
+---
+{
+  "as_built": {
+    "basic_output": [
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/blocked",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/blocked",
+        "instanceType": "string"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/hashed",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/hashed",
+        "instanceType": "string"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/id",
+        "detail": "Type mismatch: expected a string",
+        "instanceLocation": "/id",
+        "instanceType": "integer"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/items/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/items/1",
+        "instanceType": "string"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/items/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/items/2",
+        "instanceType": "null"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/long",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/long",
+        "instanceType": "string"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle",
+        "detail": "Missing required property: missing",
+        "instanceLocation": "/shifted",
+        "instanceType": "array"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/shifted/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/shifted/1",
+        "instanceType": "string"
+      }
+    ]
+  },
+  "merged": {
+    "basic_output": [
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/blocked",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/blocked",
+        "instanceType": "string"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/hashed",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/hashed",
+        "instanceType": "string",
+        "instanceValue": "sha256:eb201af5aaf0d60629d3d2a61e466cfc0fedb517add831ecac5235e1daa963d6"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/id",
+        "detail": "Type mismatch: expected a string",
+        "instanceLocation": "/id",
+        "instanceType": "integer",
+        "instanceValue": 42
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/items/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/items/1",
+        "instanceType": "string",
+        "instanceValue": "two"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/items/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/items/2",
+        "instanceType": "null",
+        "instanceValue": null
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/long",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/long",
+        "instanceType": "string",
+        "instanceValue": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ... (trimmed)"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle",
+        "detail": "Missing required property: missing",
+        "instanceLocation": "/shifted",
+        "instanceType": "array",
+        "instanceValue": "<array>"
+      },
+      {
+        "absoluteKeywordLocation": "schema://bundle#/properties/shifted/items",
+        "detail": "Type mismatch: expected a integer",
+        "instanceLocation": "/shifted/1",
+        "instanceType": "string"
+      }
+    ],
+    "document": {
+      "hashed": "sha256:eb201af5aaf0d60629d3d2a61e466cfc0fedb517add831ecac5235e1daa963d6",
+      "id": 42,
+      "items": [
+        1,
+        "two",
+        null
+      ],
+      "long": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "shifted": [
+        "moved",
+        2
+      ],
+      "valid": {
+        "other": true
+      }
+    }
+  }
+}

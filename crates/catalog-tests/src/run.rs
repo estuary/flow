@@ -517,6 +517,7 @@ impl Driver for LiveDriver<'_> {
             .get(&step.collection)
             .with_context(|| format!("unknown collection {}", step.collection))?;
         steps::ingest(&self.store, collection, &step.docs_json_vec)
+            .map_err(doc::combine::merge_validation_values)
     }
 
     async fn verify(
@@ -533,7 +534,8 @@ impl Driver for LiveDriver<'_> {
             .get(&step.collection)
             .with_context(|| format!("unknown collection {}", step.collection))?;
 
-        let failures = steps::verify(&self.store, collection, step, from, to)?;
+        let failures = steps::verify(&self.store, collection, step, from, to)
+            .map_err(doc::combine::merge_validation_values)?;
         if failures.is_empty() {
             return Ok(());
         }

@@ -46,6 +46,8 @@ impl TaskService {
         let (data_plane_signing_key, data_plane_verify_keys) =
             tokens::jwt::parse_base64_hmac_keys_str(&consumer_auth_keys)
                 .context("parsing CONSUMER_AUTH_KEYS")?;
+        let overlay_sealer = overlay::Sealer::from_base64_keys(&consumer_auth_keys)
+            .context("parsing CONSUMER_AUTH_KEYS")?;
 
         let log_handler = ::ops::new_encoded_json_write_handler(std::sync::Arc::new(
             std::sync::Mutex::new(log_file),
@@ -126,7 +128,8 @@ impl TaskService {
             shard::Disks::Persistent {
                 uds_path: disk_daemon_uds_path,
             },
-        );
+        )
+        .with_overlay_sealer(overlay_sealer);
 
         let uds = tokio_context
             .block_on(async move { tokio::net::UnixListener::bind(uds_path) })
