@@ -52,9 +52,8 @@ async-stripe = { version = "0", default-features = false, features = [
 ] }
 async-stream = "0.3"
 async-trait = "0"
-# TODO: Add "xz" feature after next apache-avro release (>0.20.0)
-# Current v0.20.0 has library conflict: xz2->lzma-sys vs zip->liblzma-sys
-apache-avro = { version = "0", default-features = false, features = [
+# Held until `avro` and `dekaf` adopt the schema-building API that 0.22 rewrites.
+apache-avro = { version = "0.21", default-features = false, features = [
     "snappy",
     "zstandard",
     "bzip",
@@ -117,7 +116,8 @@ kafka-protocol = "0.15"
 lazy_static = "1"
 libc = "0"
 libloading = "0"
-librocksdb-sys = { version = "0", default-features = false, features = [
+# Held with `rocksdb`.
+librocksdb-sys = { version = "0.17", default-features = false, features = [
     "bindgen-runtime",
     "snappy",
 ] }
@@ -166,7 +166,9 @@ reqwest = { version = "0", default-features = false, features = [
     "stream",
 ] }
 resend-rs = { version = "0.19" }
-rocksdb = { version = "0", default-features = false, features = [
+# Held until we've checked that RocksDB 11, which 0.25 moves to, can open our
+# existing state. 0.25.0 also doesn't compile with `bindgen-runtime`.
+rocksdb = { version = "0.24", default-features = false, features = [
     "bindgen-runtime",
     "rtti",
     "snappy",
@@ -287,8 +289,12 @@ aws-sdk-sts = { version = "1", default-features = false, features = [
 # Used for the agent http server
 axum = { version = "0", features = ["macros"] }
 axum-server = { version = "0.7.3", features = ["tls-rustls"] }
-axum-extra = { version = "0", features = ["typed-header", "query"] }
-async-graphql = { version = "7", features = [
+# Held until an `aide` release supports a later axum-extra. Our patched `aide`
+# implements its traits for the types of 0.10.
+axum-extra = { version = "0.10", features = ["typed-header", "query"] }
+# Held until we decide whether API clients can take a change in 7.2: it no longer
+# nulls a parent whose non-null child errors.
+async-graphql = { version = "~7.0", features = [
     "chrono",
     "dataloader",
     "raw_value",
@@ -296,7 +302,7 @@ async-graphql = { version = "7", features = [
     "url",
     "graphiql",
 ] }
-async-graphql-axum = "7"
+async-graphql-axum = "~7.0"
 
 # Used exclusively as dev-dependencies
 assert_cmd = "2"
@@ -304,7 +310,7 @@ criterion = "0"
 glob = "0"
 insta = { version = "1", features = ["redactions", "json", "yaml"] }
 rand = { version = "0.9", features = ["small_rng"] }
-rand_distr = { version = "0" }
+rand_distr = "0.5" # Held until `rand` moves to 0.10, which 0.6 requires.
 rdkafka = "0"
 schema_registry_converter = { version = "4", features = [
     "easy",

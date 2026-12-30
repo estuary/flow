@@ -7,7 +7,8 @@ pub mod shuffle_client {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::http::Uri;
     use tonic::codegen::*;
@@ -159,7 +160,8 @@ pub mod shuffle_server {
         dead_code,
         missing_docs,
         clippy::wildcard_imports,
-        clippy::let_unit_value
+        clippy::let_unit_value,
+        clippy::double_must_use
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ShuffleServer.

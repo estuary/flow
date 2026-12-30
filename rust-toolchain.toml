@@ -1,0 +1,5 @@
+# Builds use exactly this release, locally and in CI, so that a new Rust
+# arrives in a reviewed change. rustup installs it on first use.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
