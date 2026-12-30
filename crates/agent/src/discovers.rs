@@ -181,18 +181,8 @@ impl DiscoverExecutor {
         // Data-plane authorization: unlike the capture check above, resolving
         // the plane consults what exists in the Snapshot, so an unauthorized
         // plane and a missing one are deliberately indistinguishable.
-        //
-        // TODO: no capability bit means "may use this data plane", so this
-        // requires the `Viewer` bundle. Such a bit would authorize deploying
-        // tasks into the data plane, and operating on them there.
         let Some(data_plane) = snapshot
-            .is_user_authorized(
-                &subject,
-                &row.data_plane_name,
-                models::authz::CapabilityBundle::Viewer,
-            )
-            .then(|| snapshot.data_plane_by_catalog_name(&row.data_plane_name))
-            .flatten()
+            .usable_data_plane(row.user_id, &row.data_plane_name)
             .filter(|data_plane| data_plane.can_sign())
         else {
             // Request an early background refresh: the plane, its grant, or its
