@@ -30,9 +30,10 @@ pub(super) struct Startup<P: crate::Publisher, S: crate::leader::ShuffleSession,
     pub gap_floors: BTreeMap<u16, uuid::Clock>,
 }
 
+// An error is traced at `debug`. The controller logs it to the task.
 #[tracing::instrument(
     level = "debug",
-    err(Debug, level = "warn"),
+    err(Debug, level = "debug"),
     skip_all,
     fields(shard_zero = %shard_ids[0], shards = shard_ids.len())
 )]

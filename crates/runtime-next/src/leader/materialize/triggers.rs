@@ -198,7 +198,6 @@ async fn send_single_webhook(
                     tracing::Level::WARN,
                     "trigger",
                     trigger_index = index,
-                    url = trigger.url.clone(),
                     status = status.as_u16(),
                     attempt,
                     total_attempts,
@@ -206,12 +205,13 @@ async fn send_single_webhook(
                 );
             }
             Err(err) => {
+                // The trace below has the error without its URL.
+                let err = err.without_url();
                 last_err = err.to_string();
                 service_kit::event!(
                     tracing::Level::WARN,
                     "trigger",
                     trigger_index = index,
-                    url = trigger.url.clone(),
                     error = service_kit::event::lazy(move || err.to_string()),
                     attempt,
                     total_attempts,
@@ -391,5 +391,71 @@ mod test {
                 case.expect_calls
             );
         }
+    }
+
+    /// A retry is traced with its HTTP status or its request error, and without the
+    /// webhook's URL or response body.
+    #[tokio::test]
+    async fn retry_traces_omit_the_url_and_response() {
+        #[derive(Clone, Default)]
+        struct Buffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Buffer {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let app = axum::Router::new().route(
+            "/test-path",
+            axum::routing::post(|| async {
+                (axum::http::StatusCode::BAD_GATEWAY, "test-response")
+            }),
+        );
+        let (responds, _server) = start_mock_server(app).await;
+        // Bind and drop a listener, for a port which refuses connections.
+        let refuses = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+
+        let traced = Buffer::default();
+        let writer = traced.clone();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+        for addr in [responds, refuses] {
+            let compiled = CompiledTriggers::compile(models::Triggers {
+                interval: None,
+                config: vec![make_trigger_with_url(
+                    &format!("http://{addr}/test-path"),
+                    "{}",
+                )],
+                sops: None,
+            })
+            .unwrap();
+
+            send_webhooks(
+                &compiled,
+                &TriggerVariables::placeholder(),
+                &reqwest::Client::new(),
+                std::time::Duration::ZERO,
+            )
+            .await
+            .unwrap_err();
+        }
+
+        let traced = String::from_utf8(traced.0.lock().unwrap().clone()).unwrap();
+        assert!(traced.contains("502"), "{traced}");
+        assert!(traced.contains("request failed"), "{traced}");
+        assert!(!traced.contains("test-path"), "{traced}");
+        assert!(!traced.contains("test-response"), "{traced}");
     }
 }
