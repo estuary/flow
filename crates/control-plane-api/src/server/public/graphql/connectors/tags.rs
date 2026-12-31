@@ -39,6 +39,7 @@ impl async_graphql::dataloader::Loader<ConnectorSpecKey> for PgDataLoader {
     type Value = ConnectorSpec;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "ConnectorSpecKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[ConnectorSpecKey],

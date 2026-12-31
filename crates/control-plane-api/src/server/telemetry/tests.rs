@@ -16,11 +16,13 @@ fn export_filter_scopes_to_requests() {
 
     let _background = tracing::info_span!("background").entered();
     tracing::info!("outside a request");
+    tracing::debug!(target: "sqlx::query", "a query outside a request");
     {
         let _request = tracing::info_span!("request", otel.kind = "server").entered();
         let _child = tracing::info_span!("child").entered();
         tracing::debug_span!("verbose").in_scope(|| tracing::info!("inside a verbose span"));
         tracing::debug!("too verbose");
+        tracing::debug!(target: "sqlx::query", "a query");
         tracing::error!("inside a request");
     }
 
@@ -49,6 +51,7 @@ fn export_filter_scopes_to_requests() {
             ),
             [
                 "inside a verbose span",
+                "a query",
                 "inside a request",
             ],
         ),

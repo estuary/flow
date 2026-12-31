@@ -16,6 +16,7 @@ impl Loader<String> for CustomerDataLoader {
     type Value = stripe::Customer;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "CustomerDataLoader.load", skip_all, fields(keys = keys.len()))]
     async fn load(&self, keys: &[String]) -> Result<HashMap<String, Self::Value>> {
         fan_out_optional(keys, |tenant| {
             let pg_pool = self.pg_pool.clone();
@@ -39,6 +40,7 @@ impl Loader<stripe::InvoiceId> for StripeInvoiceLoader {
     type Value = stripe::Invoice;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "StripeInvoiceLoader.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[stripe::InvoiceId],
@@ -64,6 +66,7 @@ impl Loader<stripe::PaymentIntentId> for ChargeDataLoader {
     type Value = stripe::Charge;
     type Error = async_graphql::Error;
 
+    #[tracing::instrument(name = "ChargeDataLoader.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[stripe::PaymentIntentId],

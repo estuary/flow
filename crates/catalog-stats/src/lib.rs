@@ -290,6 +290,7 @@ impl Client {
 const STATS_READ_MAX_RETRIES: usize = 3;
 const STATS_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+#[tracing::instrument(name = "bigtable.read_rows", skip_all)]
 pub async fn collect_stats(
     stream: impl futures::Stream<Item = RetryResult<CatalogStats>>,
 ) -> anyhow::Result<Vec<CatalogStats>> {

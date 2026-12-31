@@ -84,6 +84,7 @@ impl async_graphql::dataloader::Loader<StatusKey> for PgDataLoader {
 
     type Error = String;
 
+    #[tracing::instrument(name = "StatusKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[StatusKey],

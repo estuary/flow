@@ -94,6 +94,7 @@ impl async_graphql::dataloader::Loader<DataPlanePrivateLinksKey> for super::PgDa
     type Value = Vec<DataPlanePrivateLink>;
     type Error = String;
 
+    #[tracing::instrument(name = "DataPlanePrivateLinksKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[DataPlanePrivateLinksKey],
@@ -380,6 +381,7 @@ impl async_graphql::dataloader::Loader<DataPlaneDetailsKey> for super::PgDataLoa
     type Value = DataPlaneDetails;
     type Error = String;
 
+    #[tracing::instrument(name = "DataPlaneDetailsKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[DataPlaneDetailsKey],

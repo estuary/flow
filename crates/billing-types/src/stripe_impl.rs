@@ -34,6 +34,7 @@ impl StripeBillingProvider {
 
 #[async_trait::async_trait]
 impl BillingProvider for StripeBillingProvider {
+    #[tracing::instrument(name = "stripe.retrieve_customer", skip_all, fields(%customer_id))]
     async fn retrieve_customer(
         &self,
         customer_id: &stripe::CustomerId,
@@ -41,6 +42,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(stripe::Customer::retrieve(&self.client, customer_id, &[]).await?)
     }
 
+    #[tracing::instrument(name = "stripe.create_customer", skip_all, fields(%tenant))]
     async fn create_customer(
         &self,
         tenant: &str,
@@ -74,6 +76,7 @@ impl BillingProvider for StripeBillingProvider {
         .await?)
     }
 
+    #[tracing::instrument(name = "stripe.update_customer_default_payment_method", skip_all, fields(%customer_id))]
     async fn update_customer_default_payment_method(
         &self,
         customer_id: &stripe::CustomerId,
@@ -94,6 +97,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(customer)
     }
 
+    #[tracing::instrument(name = "stripe.list_payment_methods", skip_all, fields(%customer_id))]
     async fn list_payment_methods(
         &self,
         customer_id: &stripe::CustomerId,
@@ -107,6 +111,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(list.data)
     }
 
+    #[tracing::instrument(name = "stripe.create_setup_intent", skip_all, fields(%customer_id))]
     async fn create_setup_intent(
         &self,
         customer_id: &stripe::CustomerId,
@@ -132,6 +137,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(si)
     }
 
+    #[tracing::instrument(name = "stripe.get_payment_method", skip_all, fields(%payment_method_id))]
     async fn get_payment_method(
         &self,
         payment_method_id: &stripe::PaymentMethodId,
@@ -140,6 +146,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(pm)
     }
 
+    #[tracing::instrument(name = "stripe.detach_payment_method", skip_all, fields(%payment_method_id))]
     async fn detach_payment_method(
         &self,
         payment_method_id: &stripe::PaymentMethodId,
@@ -148,6 +155,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(pm)
     }
 
+    #[tracing::instrument(name = "stripe.retrieve_invoice", skip_all, fields(%invoice_id))]
     async fn retrieve_invoice(
         &self,
         invoice_id: &stripe::InvoiceId,
@@ -159,6 +167,7 @@ impl BillingProvider for StripeBillingProvider {
         }
     }
 
+    #[tracing::instrument(name = "stripe.retrieve_payment_intent", skip_all, fields(payment_intent_id = %id))]
     async fn retrieve_payment_intent(
         &self,
         id: &stripe::PaymentIntentId,
@@ -167,6 +176,7 @@ impl BillingProvider for StripeBillingProvider {
         Ok(pi)
     }
 
+    #[tracing::instrument(name = "stripe.update_customer_billing_profile", skip_all, fields(%customer_id))]
     async fn update_customer_billing_profile(
         &self,
         customer_id: &stripe::CustomerId,

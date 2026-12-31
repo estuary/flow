@@ -50,6 +50,7 @@ impl async_graphql::dataloader::Loader<PublicationInfoKey> for PgDataLoader {
 
     type Error = String;
 
+    #[tracing::instrument(name = "PublicationInfoKey.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[PublicationInfoKey],

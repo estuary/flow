@@ -40,6 +40,7 @@ impl async_graphql::dataloader::Loader<ActiveAlerts> for super::PgDataLoader {
     type Value = Vec<Alert>;
     type Error = String;
 
+    #[tracing::instrument(name = "ActiveAlerts.load", skip_all, fields(keys = keys.len()))]
     async fn load(
         &self,
         keys: &[ActiveAlerts],
@@ -128,6 +129,7 @@ impl async_graphql::connection::CursorType for PaginatedAlertsCursor {
 
 const DEFAULT_PAGE_SIZE: usize = 20;
 
+#[tracing::instrument(skip_all, fields(prefix = %by.prefix, active = by.active, limit = first.or(last)))]
 async fn fetch_alert_history_by_prefix(
     ctx: &Context<'_>,
     by: AlertsBy,

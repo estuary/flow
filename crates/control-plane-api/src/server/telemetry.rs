@@ -1,7 +1,7 @@
 use opentelemetry::propagation::TextMapPropagator as _;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
-/// Selects the spans and events agent-api exports: entry-point spans, which declare `otel.kind`, and everything beneath one. Only INFO or above is exported, entry-point spans included.
+/// Selects the spans and events agent-api exports: entry-point spans, which declare `otel.kind`, and everything beneath one. Only INFO or above is exported, entry-point spans included, other than sqlx's timings of queries and connection waits.
 /// Work outside a request, such as controllers and automations, has no entry-point span above it and is not exported.
 pub fn export_filter<S>() -> impl tracing_subscriber::layer::Filter<S>
 where
@@ -10,11 +10,12 @@ where
     tracing_subscriber::filter::dynamic_filter_fn(
         |metadata, cx: &tracing_subscriber::layer::Context<'_, S>| {
             // This filter's context only sees spans the filter enabled.
-            *metadata.level() <= tracing::Level::INFO
+            (*metadata.level() <= tracing::Level::INFO
+                || matches!(metadata.target(), "sqlx::query" | "sqlx::pool::acquire"))
                 && (metadata.fields().field("otel.kind").is_some() || cx.lookup_current().is_some())
         },
     )
-    .with_max_level_hint(tracing_subscriber::filter::LevelFilter::INFO)
+    .with_max_level_hint(tracing_subscriber::filter::LevelFilter::DEBUG)
 }
 
 pub(super) fn http_span(request: &axum::http::Request<axum::body::Body>) -> tracing::Span {

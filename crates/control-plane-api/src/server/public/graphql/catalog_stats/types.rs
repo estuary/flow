@@ -340,6 +340,7 @@ fn is_aligned(grain: CatalogStatsGrain, ts: chrono::DateTime<chrono::Utc>) -> bo
 /// Collects the rows of a `ReadRows` stream into buckets. Returns an error if the number
 /// of rows in the stream exceeds the specified `max_buckets`. Will attempt to retry on
 /// transient error up to `max_attempts` times.
+#[tracing::instrument(name = "bigtable.read_rows", skip_all, fields(?grain))]
 pub async fn collect_buckets(
     stream: impl futures::Stream<Item = catalog_stats::RetryResult<ops::catalog_stats::CatalogStats>>,
     grain: CatalogStatsGrain,
