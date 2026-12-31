@@ -1481,15 +1481,22 @@ async fn launch(h: &mut Harness, Launch { stderr, peer, then }: Launch) -> Repor
     };
 
     command(&dir, "stderr");
-    // The engine reports it whatever the launch does meanwhile.
+    // Stderr's marker lets the launch go on to a command which hangs, so the
+    // engine may report the hang before it reports that stderr is written.
+    let expected: &[&str] = match then {
+        Then::Hang => &["written", "hung"],
+        _ => &["written"],
+    };
     if gate(
         start.as_mut(),
         &mut outcome,
-        next_event(&mut h.events, "written"),
+        next_events(&mut h.events, expected),
     )
     .await
     .is_none()
+        && !matches!(then, Then::Hang)
     {
+        // The engine reports it whatever the launch does meanwhile.
         next_event(&mut h.events, "written").await;
     }
     if matches!(peer, Peer::Preface)
@@ -1509,14 +1516,7 @@ async fn launch(h: &mut Harness, Launch { stderr, peer, then }: Launch) -> Repor
             tokio::time::resume();
         }
         Then::Hang => {
-            if gate(
-                start.as_mut(),
-                &mut outcome,
-                next_event(&mut h.events, "hung"),
-            )
-            .await
-            .is_some()
-            {
+            if outcome.is_none() {
                 tokio::time::pause();
                 tokio::time::advance(crate::vmm::release::COMMAND_TIMEOUT).await;
                 tokio::time::resume();
@@ -1684,12 +1684,24 @@ async fn gate<T>(
 }
 
 async fn next_event(events: &mut Events, want: &str) {
-    let event = events
-        .next_line()
-        .await
-        .unwrap()
-        .expect("the events FIFO stays open: this process holds its write end too");
-    assert_eq!(event, want, "the engine's next event");
+    next_events(events, &[want]).await;
+}
+
+/// Await every event of `want`, in any order.
+async fn next_events(events: &mut Events, want: &[&str]) {
+    let mut want = want.to_vec();
+
+    while !want.is_empty() {
+        let event = events
+            .next_line()
+            .await
+            .unwrap()
+            .expect("the events FIFO stays open: this process holds its write end too");
+        let Some(index) = want.iter().position(|want| *want == event) else {
+            panic!("the engine's next event is {event:?}, not one of {want:?}");
+        };
+        want.swap_remove(index);
+    }
 }
 
 /// Tell the engine's attached VMM `command`. The FIFO is opened read-write,
