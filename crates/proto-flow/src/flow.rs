@@ -1181,6 +1181,12 @@ pub struct SerPolicy {
     /// Truncate arrays with more items than this limit.
     #[prost(uint32, tag = "3")]
     pub array_truncate_after: u32,
+    /// Omit properties and array items below this depth, where the root is zero.
+    /// Objects and arrays at this depth are kept but emptied, so a limit of N
+    /// allows N+1 nested levels.
+    /// When zero, or larger than the runtime's own limit, that limit is used.
+    #[prost(uint32, tag = "4")]
+    pub max_depth: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExtractApi {}

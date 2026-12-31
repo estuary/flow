@@ -66,6 +66,9 @@ fn test_simd_and_fallback_results_are_equal() {
         {"\u{0}": "null char at start"},
         {"key\u{0}": "null char in middle"},
         {"key\u{0}\u{0}": "double null chars"},
+        // The deepest allowed: 1023 levels, plus an empty one that doesn't count.
+        (0..1023).fold(json!([]), |doc, _| json!([doc])),
+        (0..1023).fold(json!({}), |doc, _| json!({"a": doc})),
         "0123456789abcdef",
         "0123456789abcdef".repeat(11),
         "0123456789abcdef".repeat(111),
@@ -533,4 +536,18 @@ fn test_basic_parser_apis() {
       ]
     ]
     "###);
+}
+
+#[test]
+fn test_excessive_depth_errors() {
+    // The deepest must not overflow the stack.
+    for (open, levels) in [("[", 1025), (r#"{"a":"#, 1025), ("[", 100_000)] {
+        let err = Parser::new()
+            .parse_one(open.repeat(levels).as_bytes(), &doc::Allocator::new())
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("nested more than 1023 levels"),
+            "{err}"
+        );
+    }
 }

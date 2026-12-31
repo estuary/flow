@@ -91,19 +91,7 @@ fn build_binding(
     // in their Validated response and it's baked into the built binding spec.
     // Absent or zero-valued limits mean the connector doesn't require that kind
     // of truncation, and map to the no-op policy's unbounded limits.
-    let mut ser_policy = doc::SerPolicy::noop();
-    if let Some(binding_ser_policy) = binding_ser_policy {
-        if binding_ser_policy.str_truncate_after > 0 {
-            ser_policy.str_truncate_after = binding_ser_policy.str_truncate_after as usize;
-        }
-        if binding_ser_policy.nested_obj_truncate_after > 0 {
-            ser_policy.nested_obj_truncate_after =
-                binding_ser_policy.nested_obj_truncate_after as usize;
-        }
-        if binding_ser_policy.array_truncate_after > 0 {
-            ser_policy.array_truncate_after = binding_ser_policy.array_truncate_after as usize;
-        }
-    }
+    let ser_policy = extractors::map_policy(&binding_ser_policy.unwrap_or_default());
 
     // Keys are extracted with a no-op policy, never the binding's `ser_policy`:
     // a truncated key would collide distinct rows, and matching the shuffle

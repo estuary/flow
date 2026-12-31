@@ -861,6 +861,11 @@ message SerPolicy {
   uint32 nested_obj_truncate_after = 2;
   // Truncate arrays with more items than this limit.
   uint32 array_truncate_after = 3;
+  // Omit properties and array items below this depth, where the root is zero.
+  // Objects and arrays at this depth are kept but emptied, so a limit of N
+  // allows N+1 nested levels.
+  // When zero, or larger than the runtime's own limit, that limit is used.
+  uint32 max_depth = 4;
 }
 
 message ExtractAPI {

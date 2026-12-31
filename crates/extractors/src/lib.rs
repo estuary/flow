@@ -19,6 +19,7 @@ pub fn map_policy(policy: &flow::SerPolicy) -> doc::SerPolicy {
         str_truncate_after,
         nested_obj_truncate_after,
         array_truncate_after,
+        max_depth,
     } = policy;
 
     fn zero_to_max(i: u32) -> usize {
@@ -29,6 +30,7 @@ pub fn map_policy(policy: &flow::SerPolicy) -> doc::SerPolicy {
         str_truncate_after: zero_to_max(*str_truncate_after),
         array_truncate_after: zero_to_max(*array_truncate_after),
         nested_obj_truncate_after: zero_to_max(*nested_obj_truncate_after),
+        max_depth: zero_to_max(*max_depth).min(doc::SerPolicy::noop().max_depth),
     }
 }
 
@@ -150,6 +152,7 @@ mod test {
                     str_truncate_after: 1234,
                     array_truncate_after: 18446744073709551615,
                     nested_obj_truncate_after: 18446744073709551615,
+                    max_depth: 1023,
                 },
                 default: String("user_key"),
                 magic: None,
@@ -169,6 +172,7 @@ mod test {
                     str_truncate_after: 1234,
                     array_truncate_after: 18446744073709551615,
                     nested_obj_truncate_after: 18446744073709551615,
+                    max_depth: 1023,
                 },
                 default: Null,
                 magic: None,
@@ -193,6 +197,7 @@ mod test {
                     str_truncate_after: 1234,
                     array_truncate_after: 18446744073709551615,
                     nested_obj_truncate_after: 18446744073709551615,
+                    max_depth: 1023,
                 },
                 default: Null,
                 magic: None,
@@ -209,6 +214,7 @@ mod test {
                     str_truncate_after: 1234,
                     array_truncate_after: 18446744073709551615,
                     nested_obj_truncate_after: 18446744073709551615,
+                    max_depth: 1023,
                 },
                 default: Number(32),
                 magic: None,
@@ -228,6 +234,7 @@ mod test {
                     str_truncate_after: 18446744073709551615,
                     array_truncate_after: 18446744073709551615,
                     nested_obj_truncate_after: 18446744073709551615,
+                    max_depth: 1023,
                 },
                 default: Null,
                 magic: Some(

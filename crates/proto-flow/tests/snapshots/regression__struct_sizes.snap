@@ -65,7 +65,7 @@ expression: "sizes_table!(capture::Request, capture::request::Spec,\ncapture::re
    896  flow::CaptureSpec
     96  flow::capture_spec::Binding
    928  flow::MaterializationSpec
-   408  flow::materialization_spec::Binding
+   416  flow::materialization_spec::Binding
    416  flow::Projection
    360  flow::Inference
     16  flow::RangeSpec

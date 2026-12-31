@@ -146,7 +146,8 @@ expression: json_test(msg)
       "serPolicy": {
         "strTruncateAfter": 65536,
         "nestedObjTruncateAfter": 1000,
-        "arrayTruncateAfter": 1000
+        "arrayTruncateAfter": 1000,
+        "maxDepth": 500
       }
     }
   ],

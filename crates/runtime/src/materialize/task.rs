@@ -183,18 +183,7 @@ impl Binding {
         // just default to doc::SerPolicy::noop() with overrides from the
         // specific binding serialization policy.
         let ser_policy = if let Some(binding_ser_policy) = binding_ser_policy {
-            let mut base = doc::SerPolicy::noop();
-            if binding_ser_policy.str_truncate_after > 0 {
-                base.str_truncate_after = binding_ser_policy.str_truncate_after as usize;
-            };
-            if binding_ser_policy.nested_obj_truncate_after > 0 {
-                base.nested_obj_truncate_after =
-                    binding_ser_policy.nested_obj_truncate_after as usize;
-            };
-            if binding_ser_policy.array_truncate_after > 0 {
-                base.array_truncate_after = binding_ser_policy.array_truncate_after as usize;
-            };
-            base
+            extractors::map_policy(binding_ser_policy)
         } else {
             default_ser_policy.clone()
         };

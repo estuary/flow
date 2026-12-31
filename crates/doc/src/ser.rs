@@ -20,20 +20,17 @@ pub struct SerPolicy {
     /// We generally use sorted maps, which works for this.
     /// The root object is never truncated.
     pub nested_obj_truncate_after: usize,
+    /// Omit properties and array items below this depth.
+    pub max_depth: usize,
 }
 
 impl SerPolicy {
-    /// Maximum node depth which SerPolicy will serialize.
-    /// Properties and array items below this depth will be omitted.
-    // This depth is effectively constrained by serde_json, which has a generous
-    // but hard limit. We follow their lead.
-    const MAX_DEPTH: usize = 126;
-
     pub const fn noop() -> Self {
         Self {
             str_truncate_after: usize::MAX,
             array_truncate_after: usize::MAX,
             nested_obj_truncate_after: usize::MAX,
+            max_depth: crate::heap_de::MAX_DEPTH,
         }
     }
 
@@ -102,6 +99,7 @@ impl SerPolicy {
             str_truncate_after: 512,
             array_truncate_after: 200,
             nested_obj_truncate_after: 100,
+            max_depth: 126,
         }
     }
 
@@ -160,7 +158,7 @@ impl<'p, 'n, 's, N: json::AsNode> serde::Serialize for SerNode<'p, 'n, 's, N> {
         use json::Node;
         match self.node.as_node() {
             Node::Array(arr) => {
-                let item_limit = if self.depth < SerPolicy::MAX_DEPTH {
+                let item_limit = if self.depth < self.policy.max_depth {
                     self.policy.array_truncate_after
                 } else {
                     0
@@ -195,7 +193,7 @@ impl<'p, 'n, 's, N: json::AsNode> serde::Serialize for SerNode<'p, 'n, 's, N> {
             Node::Object(fields) => {
                 let key_limit = if self.depth == 0 {
                     usize::MAX
-                } else if self.depth < SerPolicy::MAX_DEPTH {
+                } else if self.depth < self.policy.max_depth {
                     self.policy.nested_obj_truncate_after
                 } else {
                     0
@@ -332,6 +330,7 @@ mod test {
             str_truncate_after: 80,
             array_truncate_after: 80,
             nested_obj_truncate_after: 40,
+            ..SerPolicy::noop()
         };
 
         let was_pruned = AtomicBool::new(false);
@@ -446,7 +445,7 @@ mod test {
     #[test]
     fn test_ser_policy_deep_nesting() {
         let (mut arr, mut obj) = (json!(1234), json!(1234));
-        for _ in 0..SerPolicy::MAX_DEPTH + 20 {
+        for _ in 0..1043 {
             arr = json!([arr]);
             obj = json!({"p": obj});
         }
@@ -458,9 +457,18 @@ mod test {
         let indicator = AtomicBool::new(false);
 
         // Expect that our overly nested `input` document is truncated and
-        // is able to be parsed by serde_json.
-        let _result = round_trip_serde(&policy, input, &indicator);
+        // is able to be parsed by HeapNode::from_serde.
+        let output =
+            serde_json::to_string(&policy.with_truncation_indicator(&input, &indicator)).unwrap();
         assert!(indicator.load(Ordering::SeqCst));
+        assert_eq!(output.matches('[').count(), 1023);
+
+        let mut de = serde_json::Deserializer::from_str(&output);
+        de.disable_recursion_limit();
+        crate::HeapNode::from_serde(&mut de, &crate::Allocator::new()).unwrap();
+
+        let output = serde_json::to_string(&SerPolicy::debug().on(&input)).unwrap();
+        assert_eq!(output.matches('[').count(), 126);
     }
 
     fn round_trip_serde(policy: &SerPolicy, input: Value, indicator: &AtomicBool) -> Value {

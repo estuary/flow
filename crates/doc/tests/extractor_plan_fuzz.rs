@@ -135,6 +135,7 @@ impl PlanSpec {
                 str_truncate_after: 8,
                 array_truncate_after: 2,
                 nested_obj_truncate_after: 2,
+                ..SerPolicy::noop()
             },
         };
 

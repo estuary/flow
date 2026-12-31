@@ -213,10 +213,7 @@ pub fn parse_one<'a>(
         output.clear(); // Clear a partial simd parsing.
         tracing::debug!(%err, "simdjson JSON parse-one failed; using fallback");
 
-        let mut de = serde_json::Deserializer::from_slice(input);
-        let node = doc::HeapNode::from_serde(&mut de, &alloc)?;
-        () = de.end()?;
-        output.push((node, 0));
+        output.push((parse_serde(input, alloc)?, 0));
     }
 
     if output.len() != 1 {
@@ -378,6 +375,17 @@ fn transcode_simd(
     parser.0.pin_mut().transcode(input, output)
 }
 
+fn parse_serde<'a>(
+    input: &[u8],
+    alloc: &'a doc::Allocator,
+) -> serde_json::Result<doc::HeapNode<'a>> {
+    let mut de = serde_json::Deserializer::from_slice(input);
+    de.disable_recursion_limit(); // HeapNode::from_serde has its own, larger limit
+    let node = doc::HeapNode::from_serde(&mut de, alloc)?;
+    () = de.end()?;
+    Ok(node)
+}
+
 fn parse_fallback<'a>(
     mut input: &[u8],
     offset: i64,
@@ -389,11 +397,7 @@ fn parse_fallback<'a>(
     while !input.is_empty() {
         let pivot = memchr::memchr(b'\n', &input).expect("input always ends with newline") + 1;
 
-        let mut de = serde_json::Deserializer::from_slice(&input[..pivot]);
-        match doc::HeapNode::from_serde(&mut de, &alloc).and_then(|node| {
-            () = de.end()?;
-            Ok(node)
-        }) {
+        match parse_serde(&input[..pivot], alloc) {
             Ok(node) => {
                 input = &input[pivot..];
                 consumed += pivot;
@@ -428,11 +432,7 @@ fn transcode_fallback(
     while !input.is_empty() {
         let pivot = memchr::memchr(b'\n', &input).expect("input always ends with newline") + 1;
 
-        let mut de = serde_json::Deserializer::from_slice(&input[..pivot]);
-        match doc::HeapNode::from_serde(&mut de, &alloc).and_then(|node| {
-            () = de.end()?;
-            Ok(node)
-        }) {
+        match parse_serde(&input[..pivot], &alloc) {
             Ok(node) => {
                 input = &input[pivot..];
                 consumed += pivot;

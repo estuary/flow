@@ -1,6 +1,5 @@
 ---
 source: crates/proto-flow/tests/regression.rs
-assertion_line: 1582
 expression: json_catalogue(ex_materialize_responses())
 ---
 // spec
@@ -51,7 +50,8 @@ expression: json_catalogue(ex_materialize_responses())
         "serPolicy": {
           "strTruncateAfter": 65536,
           "nestedObjTruncateAfter": 1000,
-          "arrayTruncateAfter": 1000
+          "arrayTruncateAfter": 1000,
+          "maxDepth": 500
         },
         "projectionConstraints": [
           {
