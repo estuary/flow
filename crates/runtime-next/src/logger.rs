@@ -33,11 +33,11 @@
 //!   encoded-JSON log writer: connector logs and flattened events both land in
 //!   the task-log file, which the Go runtime forwards to the task's ops-log
 //!   journal.
-//! - Leaders and unit tests install [`TracingLoggerFactory`], which renders
-//!   logs as tracing events (sidecar stderr / journald). The leader sidecar's
-//!   tracing is *not* yet forwarded to task ops-logs; bridging that gap is an
-//!   Logger whose [`log`](Logger::log) publishes to the task's ops journal
-//!   asynchronously — a later change that needs only that one method.
+//! - The sidecar's leaders install a
+//!   [`JournalLoggerFactory`](crate::JournalLoggerFactory), which publishes to the
+//!   task's ops-log journal. The sidecar's own tracing isn't part of that stream.
+//! - Unit tests install [`TracingLoggerFactory`], which renders logs as tracing
+//!   events.
 //! - `flowctl preview` installs a Logger that intercepts the events it
 //!   renders to stdout ([`LogEvent::Persist`], [`LogEvent::Applied`]) and flattens
 //!   the rest to its chosen log handler.
@@ -53,23 +53,34 @@ use std::sync::atomic::{AtomicI32, Ordering};
 /// leader and shards obtain one from a [`LoggerFactory`] at the start of
 /// each session. Cheap to clone (the connector log pump holds its own handle).
 ///
-/// Every method is synchronous and off the hot path; any async publication is
-/// the implementation's internal concern (a background drain), never an `await`
-/// at the call site.
+/// Logging waits when its sink can't keep up, which back-pressures the task. An
+/// error is terminal, and fails the session. So no log is lost without the
+/// session failing.
 pub trait Logger: Clone + Send + Sync + 'static {
     /// Sink one log of the task's log stream: a connector log line, or a
     /// runtime [`LogEvent`] flattened through [`LogEvent::to_log`]. Required (no
     /// default) so no installer silently drops the stream.
-    fn log(&self, log: &ops::Log);
+    fn log(&self, log: ops::Log) -> impl Future<Output = anyhow::Result<()>> + Send;
 
     /// Report a structured runtime [`LogEvent`]. The default flattens it into its
     /// canonical log record and sinks it through [`log`](Logger::log) —
     /// override only to intercept events structurally, and delegate unhandled
     /// events to [`LogEvent::to_log`] to preserve their log-line rendering.
-    fn event(&self, event: LogEvent<'_>) {
-        if let Some(log) = event.to_log() {
-            self.log(&log);
+    fn event(&self, event: LogEvent<'_>) -> impl Future<Output = anyhow::Result<()>> + Send {
+        let log = event.to_log();
+
+        async move {
+            match log {
+                Some(log) => self.log(log).await,
+                None => Ok(()),
+            }
         }
+    }
+
+    /// Wait until everything logged so far is written, or has failed to be. A
+    /// session awaits this before it reports a clean stop.
+    fn flush(&self) -> impl Future<Output = anyhow::Result<()>> + Send {
+        std::future::ready(Ok(()))
     }
 }
 
@@ -115,6 +126,16 @@ pub enum LogEvent<'a> {
         binding: Option<usize>,
         schema: &'a schemars::Schema,
     },
+
+    /// Delivery of a trigger's webhook failed, and will be attempted again.
+    /// `attempt` is the one which failed, counting from one.
+    #[non_exhaustive]
+    TriggerRetry {
+        trigger_index: usize,
+        attempt: u32,
+        max_attempts: u32,
+        error: &'a str,
+    },
 }
 
 impl<'a> LogEvent<'a> {
@@ -134,9 +155,10 @@ impl<'a> LogEvent<'a> {
 
     /// Flatten this event into its canonical [`ops::Log`] — the single place
     /// events render as task-log lines.
-    /// Returns `None` when the event surfaces nothing (a [`LogEvent::Persist`]
-    /// carrying no connector-state delta: idempotent replays, ACK-only
-    /// persists, startup checkpoint reconciliation).
+    /// Returns `None` when the event surfaces nothing: a [`LogEvent::Persist`]
+    /// carrying no connector-state delta (idempotent replays, ACK-only
+    /// persists, startup checkpoint reconciliation), or a
+    /// [`LogEvent::Applied`] which took no action.
     pub fn to_log(&self) -> Option<ops::Log> {
         let mut fields: Vec<(&str, bytes::Bytes)> = Vec::new();
 
@@ -153,13 +175,13 @@ impl<'a> LogEvent<'a> {
             LogEvent::Applied {
                 action_description, ..
             } => {
-                // Action descriptions can be very long (e.g. a large DDL) and
-                // could overflow the maximum ops-log line without bounding.
-                let action = match action_description.char_indices().nth(1 << 18) {
-                    Some((idx, _)) => &action_description[..idx],
-                    None => *action_description,
-                };
-                fields.push(("actionDescription", json_field(&action)));
+                if action_description.is_empty() {
+                    return None;
+                }
+                fields.push((
+                    "actionDescription",
+                    json_field(&bounded(action_description)),
+                ));
                 (ops::LogLevel::Info, "connector applied")
             }
             LogEvent::SpecUpdated {
@@ -192,6 +214,22 @@ impl<'a> LogEvent<'a> {
                 fields.push(("schema", json_field(schema)));
                 (ops::LogLevel::Info, "inferred schema updated")
             }
+            LogEvent::TriggerRetry {
+                trigger_index,
+                attempt,
+                max_attempts,
+                error,
+                ..
+            } => {
+                fields.push(("triggerIndex", json_field(trigger_index)));
+                fields.push(("attempt", json_field(attempt)));
+                fields.push(("maxAttempts", json_field(max_attempts)));
+                fields.push(("error", json_field(&bounded(error))));
+                (
+                    ops::LogLevel::Warn,
+                    "trigger webhook delivery failed (will retry)",
+                )
+            }
         };
 
         Some(ops::Log {
@@ -209,6 +247,15 @@ impl<'a> LogEvent<'a> {
     }
 }
 
+/// Bound text of external origin, such as a large DDL or HTTP response, which
+/// could otherwise overflow the maximum ops-log line.
+fn bounded(text: &str) -> &str {
+    match text.char_indices().nth(1 << 18) {
+        Some((idx, _)) => &text[..idx],
+        None => text,
+    }
+}
+
 fn json_field(value: &impl serde::Serialize) -> bytes::Bytes {
     serde_json::to_vec(value)
         .expect("event field always serializes")
@@ -222,10 +269,10 @@ pub trait LoggerFactory: Clone + Send + Sync + 'static {
     /// Concrete per-session logger this factory produces.
     type Logger: Logger;
 
-    /// Open a [`Logger`] bound to the given task. `task_name` identifies the
-    /// task whose logs (and, in the future, ops-log journal) the logger
-    /// sinks; the `Fn` and tracing loggers ignore it.
-    fn open(&self, task_name: &str) -> Self::Logger;
+    /// Open a [`Logger`] of a session. `labeling` is of the shard `shard_id`,
+    /// and names the task, its log level, and its ops-logs journal. The shard
+    /// is authorized to append to that journal.
+    fn open(&self, shard_id: &str, labeling: &ops::ShardLabeling) -> Self::Logger;
 }
 
 /// [`Logger`] whose [`log`](Logger::log) forwards to a `Fn(&ops::Log)`.
@@ -244,10 +291,11 @@ pub struct FnLogger<F> {
 }
 
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> Logger for FnLogger<F> {
-    fn log(&self, log: &ops::Log) {
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
         if log.level <= self.log_level.load(Ordering::Relaxed) {
-            (self.log_handler)(log)
+            (self.log_handler)(&log)
         }
+        Ok(())
     }
 }
 
@@ -272,7 +320,7 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> FnLoggerFactory<F> {
 impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLoggerFactory<F> {
     type Logger = FnLogger<F>;
 
-    fn open(&self, _task_name: &str) -> FnLogger<F> {
+    fn open(&self, _shard_id: &str, _labeling: &ops::ShardLabeling) -> FnLogger<F> {
         FnLogger {
             log_handler: self.log_handler.clone(),
             log_level: self.log_level.clone(),
@@ -281,27 +329,25 @@ impl<F: Fn(&ops::Log) + Clone + Send + Sync + 'static> LoggerFactory for FnLogge
 }
 
 /// [`Logger`] rendering the log stream as tracing events
-/// ([`ops::tracing_log_handler`]). Installed by leaders — whose logs surface on
-/// sidecar stderr until the async ops-log publishing Logger exists — and by
-/// unit tests.
+/// ([`ops::tracing_log_handler`]), for tests and local harnesses.
 #[derive(Clone)]
 pub struct TracingLogger;
 
 impl Logger for TracingLogger {
-    fn log(&self, log: &ops::Log) {
-        ops::tracing_log_handler(log);
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
+        ops::tracing_log_handler(&log);
+        Ok(())
     }
 }
 
-/// [`LoggerFactory`] opening [`TracingLogger`]s. The default install for
-/// the leader `Service`.
+/// [`LoggerFactory`] opening [`TracingLogger`]s.
 #[derive(Clone)]
 pub struct TracingLoggerFactory;
 
 impl LoggerFactory for TracingLoggerFactory {
     type Logger = TracingLogger;
 
-    fn open(&self, _task_name: &str) -> TracingLogger {
+    fn open(&self, _shard_id: &str, _labeling: &ops::ShardLabeling) -> TracingLogger {
         TracingLogger
     }
 }
@@ -326,11 +372,12 @@ impl RecordingLogger {
 
 #[cfg(test)]
 impl Logger for RecordingLogger {
-    fn log(&self, log: &ops::Log) {
-        self.logs.lock().unwrap().push(log.clone());
+    async fn log(&self, log: ops::Log) -> anyhow::Result<()> {
+        self.logs.lock().unwrap().push(log);
+        Ok(())
     }
 
-    fn event(&self, event: LogEvent<'_>) {
+    async fn event(&self, event: LogEvent<'_>) -> anyhow::Result<()> {
         if let LogEvent::InferredSchema {
             collection_name,
             binding,
@@ -344,8 +391,9 @@ impl Logger for RecordingLogger {
                 serde_json::to_string(schema).unwrap(),
             ));
         }
-        if let Some(log) = event.to_log() {
-            self.log(&log);
+        match event.to_log() {
+            Some(log) => self.log(log).await,
+            None => Ok(()),
         }
     }
 }
@@ -360,6 +408,14 @@ mod test {
         assert!(
             LogEvent::Persist {
                 persist: &proto::Persist::default()
+            }
+            .to_log()
+            .is_none()
+        );
+        // Nor does an Apply which took no action.
+        assert!(
+            LogEvent::Applied {
+                action_description: ""
             }
             .to_log()
             .is_none()
@@ -391,6 +447,12 @@ mod test {
                 collection_name: "acmeCo/collection",
                 binding: None,
                 schema: &schema,
+            },
+            LogEvent::TriggerRetry {
+                trigger_index: 1,
+                attempt: 2,
+                max_attempts: 3,
+                error: "HTTP 503 Service Unavailable: try later",
             },
         ]
         .iter()
@@ -452,13 +514,23 @@ mod test {
             },
             "level": "info",
             "message": "inferred schema updated"
+          },
+          {
+            "fields": {
+              "attempt": 2,
+              "error": "HTTP 503 Service Unavailable: try later",
+              "maxAttempts": 3,
+              "triggerIndex": 1
+            },
+            "level": "warn",
+            "message": "trigger webhook delivery failed (will retry)"
           }
         ]
         "#);
     }
 
-    #[test]
-    fn fn_logger_filters_by_level() {
+    #[tokio::test]
+    async fn fn_logger_filters_by_level() {
         let sink = Arc::new(std::sync::Mutex::new(Vec::<(i32, String)>::new()));
         let level = Arc::new(AtomicI32::new(ops::LogLevel::Info as i32));
 
@@ -469,7 +541,7 @@ mod test {
                 level.clone(),
             )
         };
-        let logger = factory.open("acmeCo/task");
+        let logger = factory.open("", &Default::default());
 
         let record = |lvl: ops::LogLevel, msg: &str| ops::Log {
             meta: None,
@@ -482,21 +554,39 @@ mod test {
         };
 
         // At Info: Warn and Info surface; Debug and Trace are dropped.
-        logger.log(&record(ops::LogLevel::Warn, "warn"));
-        logger.log(&record(ops::LogLevel::Info, "info"));
-        logger.log(&record(ops::LogLevel::Debug, "debug"));
-        logger.log(&record(ops::LogLevel::Trace, "trace"));
+        logger
+            .log(record(ops::LogLevel::Warn, "warn"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Info, "info"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Debug, "debug"))
+            .await
+            .unwrap();
+        logger
+            .log(record(ops::LogLevel::Trace, "trace"))
+            .await
+            .unwrap();
 
         // A Debug Persist event flows through `event()`, likewise dropped at Info.
         let persist = proto::Persist {
             connector_patches_json: b"[{\"cursor\":\"abc\"}\t]".as_slice().into(),
             ..Default::default()
         };
-        logger.event(LogEvent::Persist { persist: &persist });
+        logger
+            .event(LogEvent::Persist { persist: &persist })
+            .await
+            .unwrap();
 
         // Lowering the level to Debug surfaces the same Persist event.
         level.store(ops::LogLevel::Debug as i32, Ordering::Relaxed);
-        logger.event(LogEvent::Persist { persist: &persist });
+        logger
+            .event(LogEvent::Persist { persist: &persist })
+            .await
+            .unwrap();
 
         let got = sink.lock().unwrap().clone();
         assert_eq!(

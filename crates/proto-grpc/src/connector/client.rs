@@ -21,11 +21,26 @@ pub fn is_execution_refused(status: &tonic::Status) -> bool {
     status.metadata().contains_key(EXECUTION_REFUSED)
 }
 
+/// Sink of the logs which a connector interleaves with its responses. Logging may
+/// wait, and the connector's stream isn't read further until it resolves.
+///
+/// An `Fn(&ops::Log)` is a sink which never waits or fails.
+pub trait LogSink: Sync {
+    fn log(&self, log: ops::Log) -> futures::future::BoxFuture<'static, tonic::Result<()>>;
+}
+
+impl<F: Fn(&ops::Log) + Sync> LogSink for F {
+    fn log(&self, log: ops::Log) -> futures::future::BoxFuture<'static, tonic::Result<()>> {
+        self(&log);
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
 /// Open `first` through `router`, sink logs until the connector reports
 /// `Started`, and return the sender, remaining response receiver, and `Started`.
 pub async fn start(
     router: &dyn super::Router,
-    logger: &(dyn Fn(&ops::Log) + Sync),
+    logger: &dyn LogSink,
     task_name: &str,
     first: connector::Request,
 ) -> anyhow::Result<(
@@ -58,7 +73,7 @@ pub async fn start(
                 connector::Response {
                     kind: Some(connector::response::Kind::Log(log)),
                     ..
-                } => logger(&log),
+                } => logger.log(log).await.map_err(crate::status_to_anyhow)?,
                 response => return Err(verify.fail_msg(response)),
             },
         }
@@ -71,7 +86,7 @@ pub async fn start(
 /// carry a `tokio::time::error::Elapsed` source so callers can add context.
 pub async fn unary(
     router: &dyn super::Router,
-    logger: &(dyn Fn(&ops::Log) + Sync),
+    logger: &dyn LogSink,
     request: connector::Request,
     start_timeout: std::time::Duration,
     completion_timeout: std::time::Duration,
@@ -118,7 +133,7 @@ pub async fn unary(
         ),
     };
 
-    let (request_tx, mut response_rx, started) =
+    let (request_tx, response_rx, started) =
         tokio::time::timeout(start_timeout, start(router, logger, &task_name, request))
             .await
             .map_err(|elapsed| {
@@ -135,9 +150,11 @@ pub async fn unary(
     });
     let mut unary = None;
 
+    let mut responses = Responses::new(response_rx);
+
     // Drain through EOF so that a protocol error is preferred over a timeout.
     let completed = async {
-        while let Some(item) = next(&mut response_rx, logger, unwrap).await {
+        while let Some(item) = responses.next(logger, unwrap).await {
             let err = match item {
                 Err(status) => crate::status_to_anyhow(status),
                 Ok(_) if unary.is_some() => {
@@ -167,29 +184,75 @@ pub async fn unary(
     Ok((started, response))
 }
 
-/// Read the next protocol response while sinking interleaved logs. Returns
-/// `None` at EOF and rejects a response of another protocol. Cancel-safe.
-pub async fn next<R>(
-    connector_rx: &mut mpsc::Receiver<tonic::Result<connector::Response>>,
-    logger: &(dyn Fn(&ops::Log) + Sync),
-    unwrap: fn(connector::response::Kind) -> Option<R>,
-) -> Option<tonic::Result<R>> {
-    loop {
-        match connector_rx.recv().await {
-            None => return None,
-            Some(Err(status)) => return Some(Err(status)),
-            Some(Ok(connector::Response {
-                kind: Some(connector::response::Kind::Log(log)),
-                ..
-            })) => logger(&log),
-            Some(Ok(response)) => {
-                return Some(response.kind.and_then(unwrap).ok_or_else(|| {
-                    crate::bounded_unknown_status(
-                        "connector response is not of this stream's protocol".to_string(),
-                    )
-                }));
+/// Responses of a started connector.
+pub struct Responses {
+    rx: mpsc::Receiver<tonic::Result<connector::Response>>,
+    /// The last received log, while its sink is still waiting. It's held here so
+    /// that a cancelled `next` doesn't lose it.
+    logging: Option<futures::future::BoxFuture<'static, tonic::Result<()>>>,
+}
+
+impl Responses {
+    pub fn new(rx: mpsc::Receiver<tonic::Result<connector::Response>>) -> Self {
+        Self { rx, logging: None }
+    }
+
+    /// Read the next protocol response while sinking interleaved logs. Returns
+    /// `None` at EOF. Fails if a log does, or upon a response of another protocol.
+    /// Cancel-safe.
+    pub async fn next<R>(
+        &mut self,
+        logger: &dyn LogSink,
+        unwrap: fn(connector::response::Kind) -> Option<R>,
+    ) -> Option<tonic::Result<R>> {
+        loop {
+            if let Err(status) = self.logged().await {
+                return Some(Err(status));
+            }
+            match self.rx.recv().await {
+                None => return None,
+                Some(Err(status)) => return Some(Err(status)),
+                Some(Ok(connector::Response {
+                    kind: Some(connector::response::Kind::Log(log)),
+                    ..
+                })) => self.logging = Some(logger.log(log)),
+                Some(Ok(response)) => {
+                    return Some(response.kind.and_then(unwrap).ok_or_else(|| {
+                        crate::bounded_unknown_status(
+                            "connector response is not of this stream's protocol".to_string(),
+                        )
+                    }));
+                }
             }
         }
+    }
+
+    /// Return a ready terminal error, sinking the logs which precede it. It waits
+    /// only on `logger`, and not for a next response. A ready response is discarded.
+    pub async fn ready_error(&mut self, logger: &dyn LogSink) -> Option<tonic::Status> {
+        loop {
+            if let Err(status) = self.logged().await {
+                return Some(status);
+            }
+            match self.rx.try_recv() {
+                Ok(Err(status)) => return Some(status),
+                Ok(Ok(connector::Response {
+                    kind: Some(connector::response::Kind::Log(log)),
+                    ..
+                })) => self.logging = Some(logger.log(log)),
+                _ => return None,
+            }
+        }
+    }
+
+    /// Wait for the last received log to be sunk. Cancel-safe.
+    pub async fn logged(&mut self) -> tonic::Result<()> {
+        let Some(logging) = &mut self.logging else {
+            return Ok(());
+        };
+        let result = logging.await;
+        self.logging = None;
+        result
     }
 }
 
@@ -356,13 +419,82 @@ mod test {
         assert_eq!(logs.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
+    /// Sink which waits for a permit per log, and fails once closed.
+    struct GatedSink(std::sync::Arc<tokio::sync::Semaphore>);
+
+    impl super::LogSink for GatedSink {
+        fn log(&self, _log: ops::Log) -> futures::future::BoxFuture<'static, tonic::Result<()>> {
+            let permits = self.0.clone();
+            Box::pin(async move {
+                match permits.acquire().await {
+                    Ok(permit) => Ok(permit.forget()),
+                    Err(_closed) => Err(tonic::Status::not_found("no journal")),
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn responses_wait_for_logs_and_survive_cancellation() {
+        let log = || {
+            Ok(connector::Response {
+                kind: Some(connector::response::Kind::Log(Default::default())),
+                ..Default::default()
+            })
+        };
+        let (tx, rx) = mpsc::channel(8);
+        for response in [log(), Ok(validated()), log(), Ok(validated())] {
+            tx.try_send(response).unwrap();
+        }
+        let mut responses = super::Responses::new(rx);
+        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        let sink = GatedSink(permits.clone());
+
+        // The response which follows a waiting log isn't read, and cancelling
+        // the read loses neither.
+        for _ in 0..2 {
+            let next = responses.next(&sink, super::unwrap_capture);
+            assert!(futures::FutureExt::now_or_never(next).is_none());
+        }
+        permits.add_permits(1);
+        let next = responses.next(&sink, super::unwrap_capture).await;
+        assert!(next.unwrap().is_ok());
+        assert_eq!(permits.available_permits(), 0, "the log was sunk once");
+
+        // A failure to log is returned in place of the response.
+        permits.close();
+        let next = responses.next(&sink, super::unwrap_capture).await;
+        assert_eq!(next.unwrap().unwrap_err().code(), tonic::Code::NotFound);
+    }
+
+    #[tokio::test]
+    async fn a_ready_error_is_found_behind_a_waiting_log() {
+        let (tx, rx) = mpsc::channel(8);
+        tx.try_send(Ok(connector::Response {
+            kind: Some(connector::response::Kind::Log(Default::default())),
+            ..Default::default()
+        }))
+        .unwrap();
+        tx.try_send(Err(tonic::Status::unknown("connector failed")))
+            .unwrap();
+        let mut responses = super::Responses::new(rx);
+        let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+        let sink = GatedSink(permits.clone());
+
+        let mut error = Box::pin(responses.ready_error(&sink));
+        assert!(futures::poll!(&mut error).is_pending());
+        permits.add_permits(1);
+        assert_eq!(error.await.unwrap().message(), "connector failed");
+        assert!(responses.ready_error(&sink).await.is_none());
+    }
+
     #[tokio::test]
     async fn unary_preserves_a_protocol_error_when_drain_times_out() {
         let router = TestRouter::new([Ok(started()), Ok(validated()), Ok(validated())], true);
 
         let err = super::unary(
             &router,
-            &|_| {},
+            &|_: &ops::Log| {},
             request(),
             std::time::Duration::from_secs(1),
             std::time::Duration::from_millis(1),
@@ -379,7 +511,7 @@ mod test {
 
         let err = super::unary(
             &router,
-            &|_| {},
+            &|_: &ops::Log| {},
             request(),
             std::time::Duration::from_millis(1),
             std::time::Duration::from_secs(1),
@@ -412,9 +544,14 @@ mod test {
             egress: Some(Default::default()),
         };
 
-        let err = super::start(&router, &|_| {}, "acmeCo/capture", request_with(Some(vmm)))
-            .await
-            .unwrap_err();
+        let err = super::start(
+            &router,
+            &|_: &ops::Log| {},
+            "acmeCo/capture",
+            request_with(Some(vmm)),
+        )
+        .await
+        .unwrap_err();
 
         let status = err.downcast_ref::<crate::StatusError>().unwrap();
         assert!(super::is_execution_refused(status));

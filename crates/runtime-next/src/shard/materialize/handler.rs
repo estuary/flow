@@ -1,5 +1,4 @@
 use super::startup;
-use crate::Logger as _;
 use crate::shard::connector;
 use crate::{patches, proto};
 use anyhow::Context;
@@ -47,17 +46,17 @@ where
 /// outside the session's long-lived connector stream.
 pub async fn serve_apply<P: crate::PublisherFactory, L: crate::LoggerFactory>(
     service: &crate::shard::Service<P, L>,
+    logger: &L::Logger,
     apply: materialize::request::Apply,
     start: connector::proto::request::Start,
 ) -> anyhow::Result<proto::Materialize> {
-    let logger = service.logger_factory.open(&service.task_name);
     let execution = apply
         .materialization
         .as_ref()
         .and_then(|m| m.execution.clone());
     let (_started, response) = proto_grpc::connector::unary(
         &*service.connector_router,
-        &|log| logger.log(log),
+        &connector::LogSink(logger),
         connector::proto::Request {
             start: Some(connector::proto::request::Start { execution, ..start }),
             kind: Some(connector::proto::request::Kind::Materialize(
@@ -245,7 +244,7 @@ where
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joining");
 
-    let logger = service.logger_factory.open(&service.task_name);
+    let logger = service.logger_factory.open(&shard_id, &labeling);
     let metrics = super::Metrics::new(&shard_id);
 
     service_kit::event!(
@@ -390,7 +389,6 @@ mod test {
         let service = crate::shard::Service::new(
             std::sync::Arc::new(connector_router),
             None,
-            "test/task".to_string(),
             crate::publish::RecordingPublisherFactory,
             crate::TracingLoggerFactory,
             registry,

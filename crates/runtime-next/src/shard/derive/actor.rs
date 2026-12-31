@@ -121,7 +121,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
     pub async fn serve<Ctrl, Ldr>(
         mut self,
         accumulator: crate::Accumulator,
-        connector_rx: &mut mpsc::Receiver<tonic::Result<connector::proto::Response>>,
+        connector_rx: &mut connector::Responses,
         controller_rx: &mut Ctrl,
         leader_rx: &mut Ldr,
         max_pinned_segments: usize,
@@ -238,9 +238,10 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 }
                 // Next, a leader message.
                 msg = leader_rx.next() => {
-                    let (next, stopped) = self
-                        .on_leader_message(phase, &mut accumulator, &mut accumulator_idle, msg)
-                        .map_err(|err| connector::prefer_error(connector_rx, &self.logger, "Derive", err))?;
+                    let (next, stopped) = match self.on_leader_message(phase, &mut accumulator, &mut accumulator_idle, msg) {
+                        Ok(ok) => ok,
+                        Err(err) => return Err(connector::prefer_error(connector_rx, &self.logger, "Derive", err).await),
+                    };
                     phase = next;
 
                     if stopped {
@@ -829,7 +830,7 @@ mod tests {
     async fn full_lifecycle_round_trip() {
         let (actor_to_conn_tx, mut actor_to_conn_rx) =
             mpsc::channel::<connector::proto::Request>(proto_grpc::CHANNEL_BUFFER);
-        let (conn_to_actor_tx, mut conn_to_actor_rx) =
+        let (conn_to_actor_tx, conn_to_actor_rx) =
             mpsc::channel::<tonic::Result<connector::proto::Response>>(proto_grpc::CHANNEL_BUFFER);
         let (actor_to_leader_tx, mut actor_to_leader_rx) =
             mpsc::unbounded_channel::<proto::Derive>();
@@ -867,7 +868,7 @@ mod tests {
             actor
                 .serve(
                     accumulator,
-                    &mut conn_to_actor_rx,
+                    &mut connector::Responses::new(conn_to_actor_rx),
                     &mut controller_stream,
                     &mut leader_stream,
                     crate::shard::max_pinned_segments(&Default::default()),

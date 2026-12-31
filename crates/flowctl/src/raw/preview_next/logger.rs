@@ -47,7 +47,7 @@ impl PreviewLoggerFactory {
 impl runtime_next::LoggerFactory for PreviewLoggerFactory {
     type Logger = PreviewLogger;
 
-    fn open(&self, _task_name: &str) -> PreviewLogger {
+    fn open(&self, _shard_id: &str, _labeling: &::ops::ShardLabeling) -> PreviewLogger {
         PreviewLogger {
             log_handler: self.log_handler,
             emit_state: self.emit_state,
@@ -66,11 +66,12 @@ pub struct PreviewLogger {
 }
 
 impl runtime_next::Logger for PreviewLogger {
-    fn log(&self, log: &::ops::Log) {
-        (self.log_handler)(log)
+    async fn log(&self, log: ::ops::Log) -> anyhow::Result<()> {
+        (self.log_handler)(&log);
+        Ok(())
     }
 
-    fn event(&self, event: runtime_next::LogEvent<'_>) {
+    async fn event(&self, event: runtime_next::LogEvent<'_>) -> anyhow::Result<()> {
         match event {
             runtime_next::LogEvent::Applied {
                 action_description, ..
@@ -86,10 +87,11 @@ impl runtime_next::Logger for PreviewLogger {
             // off — flattens to a log of the task's log stream.
             event => {
                 if let Some(log) = event.to_log() {
-                    self.log(&log);
+                    self.log(log).await?;
                 }
             }
         }
+        Ok(())
     }
 }
 

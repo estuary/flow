@@ -9,6 +9,11 @@ a fixed fleet-wide port:
   shard zero is on this machine.
 - **Shuffle** — `shuffle::Service`, the Session/Slice/Log RPCs.
 
+The Leader publishes to each task's ops-logs journal through
+`runtime_next::JournalLogger`. Everything else the sidecar logs goes to its own
+stderr. On a graceful stop it waits up to five seconds to append the last task
+logs.
+
 ## Listeners
 
 `--listen-port` binds a TCP listener at `[::]:<port>`. TLS is on if

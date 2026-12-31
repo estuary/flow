@@ -148,7 +148,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 );
             }
             self.merge_binding_clocks(&mut action);
-            let tail_wake_after = self.dispatch(action)?;
+            let tail_wake_after = self.dispatch(action).await?;
 
             let action: fsm::Action;
             let prev_kind = head.kind();
@@ -195,7 +195,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
                 }
                 mut action => {
                     self.merge_binding_clocks(&mut action);
-                    self.dispatch(action)?
+                    self.dispatch(action).await?
                 }
             };
             let wake_after = std::cmp::min(head_wake_after, tail_wake_after);
@@ -293,6 +293,8 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
         }
 
+        crate::leader::log_while_connected(self.logger.flush(), &self.shard_tx).await?;
+
         service_kit::event!(
             tracing::Level::INFO,
             "leader",
@@ -349,7 +351,7 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
 
     /// Execute the outgoing-IO primitive for an Action.
     #[tracing::instrument(level = "trace", fields(action = ?action), skip_all)]
-    fn dispatch(&mut self, action: fsm::Action) -> anyhow::Result<Duration> {
+    async fn dispatch(&mut self, action: fsm::Action) -> anyhow::Result<Duration> {
         match action {
             fsm::Action::Rotate { .. } => unreachable!("never dispatched"),
             fsm::Action::Error { error } => return Err(error),
@@ -409,8 +411,9 @@ impl<P: crate::Publisher, L: crate::Logger> Actor<P, L> {
             }
 
             fsm::Action::Persist { persist } => {
-                self.logger
-                    .event(crate::LogEvent::Persist { persist: &persist });
+                let event = crate::LogEvent::Persist { persist: &persist };
+                crate::leader::log_while_connected(self.logger.event(event), &self.shard_tx)
+                    .await?;
 
                 service_kit::event!(tracing::Level::DEBUG, "shard", "sending L:Persist");
                 let _ = self.shard_tx[0].send(Ok(proto::Derive {
@@ -596,6 +599,16 @@ mod tests {
         Actor<crate::publish::RecordingPublisher, crate::TracingLogger>,
         Vec<mpsc::UnboundedReceiver<tonic::Result<proto::Derive>>>,
     ) {
+        mk_logging_actor(n_shards, crate::TracingLogger)
+    }
+
+    fn mk_logging_actor<L: crate::Logger>(
+        n_shards: usize,
+        logger: L,
+    ) -> (
+        Actor<crate::publish::RecordingPublisher, L>,
+        Vec<mpsc::UnboundedReceiver<tonic::Result<proto::Derive>>>,
+    ) {
         let mut shard_tx = Vec::with_capacity(n_shards);
         let mut rxs = Vec::with_capacity(n_shards);
         for _ in 0..n_shards {
@@ -619,12 +632,32 @@ mod tests {
             BTreeMap::new(),
             None,
             super::super::Metrics::new("test/task/shard"),
-            crate::TracingLogger,
+            logger,
             crate::publish::RecordingPublisher::default(),
             shard_tx,
             task,
         );
         (actor, rxs)
+    }
+
+    /// Shards must not see a clean stop of a session which lost its last logs.
+    #[tokio::test]
+    async fn a_failed_flush_is_not_reported_as_stopped() {
+        let logger = crate::leader::fixtures::FailingFlushLogger;
+        let (mut actor, mut rxs) = mk_logging_actor(1, logger);
+
+        let err = actor
+            .serve(
+                fsm::Head::Stop,
+                fsm::Tail::Done(Default::default()),
+                crate::leader::fixtures::UnreadSession,
+                vec![futures::stream::pending().boxed()],
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(err.to_string(), "journal not found");
+        assert!(rxs[0].try_recv().is_err());
     }
 
     /// A journal of `binding` carrying only a gap floor at `clock`.

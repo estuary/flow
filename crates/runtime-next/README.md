@@ -67,9 +67,12 @@ src/
 │                       #   crate is preview-agnostic); RecordingPublisher for tests.
 ├── logger.rs          # Logger / LoggerFactory traits: the task's log + event stream
 │                       #   (connector log sink + structured Events — persist / applied /
-│                       #   spec-update / inferred-schema — which flatten to logs via
-│                       #   LogEvent::to_log). Production shards install FnLoggerFactory
-│                       #   (→ task-log file); leaders & tests install TracingLogger
+│                       #   spec-update / inferred-schema / trigger-retry — which flatten
+│                       #   to logs via LogEvent::to_log). Production shards install
+│                       #   FnLoggerFactory (→ task-log file); tests install TracingLogger
+├── journal_logger.rs  # JournalLogger: publishes the stream to the task's ops-logs
+│                       #   journal, back-pressuring the task if it stalls. Installed by
+│                       #   the sidecar for leaders
 ├── patches.rs         # wire format for connector-state patch streams
 │
 ├── leader/            # sidecar Leader service

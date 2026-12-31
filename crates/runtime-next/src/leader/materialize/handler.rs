@@ -136,9 +136,10 @@ where
         "consensus reached; starting session",
     );
 
-    let mut build = String::new();
-    let mut drop_v1_rollback = false;
-    let mut ops_stats_journal = String::new();
+    // Shard zero's labels speak for the task.
+    let labeling = slots[0].join.shards[0].labeling.clone().unwrap_or_default();
+    let drop_v1_rollback = leader::flag_enabled(&labeling.flags, leader::DROP_V1_ROLLBACK_FLAG);
+
     let mut reactors: Vec<String> = Vec::new();
     let mut shard_rx = Vec::with_capacity(slots.len());
     let mut shard_tx = Vec::with_capacity(slots.len());
@@ -180,11 +181,6 @@ where
             endpoint,
             shuffle_disk_limit_bytes: labeling.shuffle_disk_limit_bytes,
         });
-
-        // Labels are identical across shards (enforced by Join equality check).
-        build = labeling.build;
-        drop_v1_rollback = leader::flag_enabled(&labeling.flags, leader::DROP_V1_ROLLBACK_FLAG);
-        ops_stats_journal = labeling.stats_journal;
     }
 
     let error_tx = shard_tx.clone();
@@ -207,9 +203,8 @@ where
             backfill_begin,
             backfill_complete,
         } = startup::run(
-            build,
+            labeling,
             drop_v1_rollback,
-            ops_stats_journal,
             reactors,
             &mut shard_rx,
             &mut shard_tx,

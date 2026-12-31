@@ -1,0 +1,55 @@
+---
+source: crates/runtime-next/src/journal_logger.rs
+expression: encoded
+---
+[
+  [
+    "valid",
+    {
+      "fields": {
+        "n": 1
+      },
+      "level": "warn",
+      "message": "hello"
+    }
+  ],
+  [
+    "field",
+    {
+      "fields": {
+        "invalidLog": "field bad is required to be JSON but is not: Error(\"key must be a string\", line: 1, column: 2)"
+      },
+      "level": "warn",
+      "message": "hello"
+    }
+  ],
+  [
+    "span",
+    {
+      "fields": {
+        "invalidLog": "field bad is required to be JSON but is not: Error(\"key must be a string\", line: 1, column: 2)"
+      },
+      "level": "warn",
+      "message": "hello"
+    }
+  ],
+  [
+    "time",
+    {
+      "fields": {
+        "invalidLog": "invalid or out-of-range datetime"
+      },
+      "level": "warn",
+      "message": "hello"
+    }
+  ],
+  [
+    "level",
+    {
+      "fields": {
+        "invalidLog": "Invalid variant -7"
+      },
+      "message": "hello"
+    }
+  ]
+]

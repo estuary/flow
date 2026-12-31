@@ -187,7 +187,7 @@ where
     handler.set_field("etcd_mod_revision", join.etcd_mod_revision);
     handler.set_phase("joined");
 
-    let logger = service.logger_factory.open(&service.task_name);
+    let logger = service.logger_factory.open(&shard_id, &labeling);
     let metrics = super::Metrics::new(&shard_id);
 
     _ = controller_tx.send(Ok(proto::Capture {
@@ -448,7 +448,7 @@ async fn apply_loop<P: crate::PublisherFactory, L: crate::LoggerFactory>(
         .context("invalid current CaptureSpec for Apply")?;
 
     if let Some(event) = crate::LogEvent::spec_update(&last_version, next_version) {
-        logger.event(event);
+        logger.event(event).await?;
     }
 
     const MAX_APPLY_ITERATIONS: u64 = 3;
@@ -494,9 +494,11 @@ async fn apply_loop<P: crate::PublisherFactory, L: crate::LoggerFactory>(
         let next = connector::next(&mut connector_rx, logger, connector::unwrap_capture);
         verify.eof(next.await)?;
 
-        logger.event(crate::LogEvent::Applied {
-            action_description: &action_description,
-        });
+        logger
+            .event(crate::LogEvent::Applied {
+                action_description: &action_description,
+            })
+            .await?;
 
         service_kit::event!(
             tracing::Level::INFO,
@@ -533,7 +535,9 @@ async fn apply_loop<P: crate::PublisherFactory, L: crate::LoggerFactory>(
             connector_patches_json: applied_patches_json,
             ..Default::default()
         };
-        logger.event(crate::LogEvent::Persist { persist: &persist });
+        logger
+            .event(crate::LogEvent::Persist { persist: &persist })
+            .await?;
         db = db
             .persist(&persist, binding_state_keys)
             .await
@@ -575,7 +579,6 @@ mod test {
         let service = crate::shard::Service::new(
             std::sync::Arc::new(connector_router),
             None,
-            "test/task".to_string(),
             crate::publish::RecordingPublisherFactory,
             crate::TracingLoggerFactory,
             registry,

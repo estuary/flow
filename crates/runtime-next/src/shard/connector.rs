@@ -7,7 +7,8 @@ pub(crate) use ::connector::proto; // Re-export.
 use tokio::sync::mpsc;
 
 pub(crate) use proto_grpc::connector::{
-    unwrap_capture, unwrap_derive, unwrap_materialize, wrap_capture, wrap_derive, wrap_materialize,
+    Responses, unwrap_capture, unwrap_derive, unwrap_materialize, wrap_capture, wrap_derive,
+    wrap_materialize,
 };
 
 /// What the connector's `Started` told us, for the session which drives it.
@@ -15,6 +16,16 @@ pub(crate) struct Started {
     pub container: Option<crate::proto::Container>,
     pub codec: connector_init::Codec,
     pub token_restart_at: Option<std::time::SystemTime>,
+}
+
+/// Sinks a connector's logs into the task's [`Logger`](crate::Logger).
+pub(crate) struct LogSink<'l, L>(pub &'l L);
+
+impl<L: crate::Logger> proto_grpc::connector::LogSink for LogSink<'_, L> {
+    fn log(&self, log: ops::Log) -> futures::future::BoxFuture<'static, tonic::Result<()>> {
+        let logger = self.0.clone();
+        Box::pin(async move { logger.log(log).await.map_err(proto_grpc::anyhow_to_status) })
+    }
 }
 
 /// Route, open, and start a connector; returns once it's `Started`.
@@ -31,14 +42,10 @@ pub(crate) async fn start(
     task_name: &str,
     start: proto::request::Start,
     initial: proto::request::Kind,
-) -> anyhow::Result<(
-    mpsc::Sender<proto::Request>,
-    mpsc::Receiver<tonic::Result<proto::Response>>,
-    Started,
-)> {
+) -> anyhow::Result<(mpsc::Sender<proto::Request>, Responses, Started)> {
     let (connector_tx, connector_rx, started) = proto_grpc::connector::start(
         connector_router,
-        &|log| logger.log(log),
+        &LogSink(logger),
         task_name,
         proto::Request {
             start: Some(start),
@@ -67,7 +74,7 @@ pub(crate) async fn start(
 
     Ok((
         connector_tx,
-        connector_rx,
+        Responses::new(connector_rx),
         Started {
             container,
             codec,
@@ -76,14 +83,14 @@ pub(crate) async fn start(
     ))
 }
 
-/// Keep the logging closure here because inlining it creates a borrowed
-/// temporary that requires lifetime scaffolding at each call site.
+/// Read the next protocol response, sinking interleaved logs into `logger`.
+/// Cancel-safe.
 pub(crate) async fn next<R>(
-    connector_rx: &mut mpsc::Receiver<tonic::Result<proto::Response>>,
+    connector_rx: &mut Responses,
     logger: &impl crate::Logger,
     unwrap: fn(proto::response::Kind) -> Option<R>,
 ) -> Option<tonic::Result<R>> {
-    proto_grpc::connector::next(connector_rx, &|log| logger.log(log), unwrap).await
+    connector_rx.next(&LogSink(logger), unwrap).await
 }
 
 /// Replace a leader-stream failure with the connector's own terminal error,
@@ -98,26 +105,16 @@ pub(crate) async fn next<R>(
 ///
 /// A ready *response* is discarded rather than handled: the session is failing
 /// either way, and the only question is which error describes why.
-pub(crate) fn prefer_error(
-    connector_rx: &mut mpsc::Receiver<tonic::Result<proto::Response>>,
+pub(crate) async fn prefer_error(
+    connector_rx: &mut Responses,
     logger: &impl crate::Logger,
     source: &'static str,
     err: anyhow::Error,
 ) -> anyhow::Error {
-    // A ready log may precede a ready error, so sink logs as we look past them.
-    while let Ok(item) = connector_rx.try_recv() {
-        match item {
-            Err(status) => {
-                return crate::verify_connector(source, "connector response").fail_status(status);
-            }
-            Ok(proto::Response {
-                kind: Some(proto::response::Kind::Log(log)),
-                ..
-            }) => logger.log(&log),
-            _ => break,
-        }
+    match connector_rx.ready_error(&LogSink(logger)).await {
+        Some(status) => crate::verify_connector(source, "connector response").fail_status(status),
+        None => err,
     }
-    err
 }
 
 #[cfg(test)]
@@ -137,14 +134,15 @@ mod tests {
         )))
         .await
         .unwrap();
-        let mut connector_rx = rx;
+        let mut connector_rx = Responses::new(rx);
 
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
             "Materialize",
             leader_err(),
-        );
+        )
+        .await;
         assert_eq!(
             format!("{err:#}"),
             "commit failed: refusing to commit store table"
@@ -153,13 +151,14 @@ mod tests {
         // A healthy connector leaves the leader's error in place, as does a
         // connector which has merely reached EOF.
         let (_tx, rx) = mpsc::channel::<tonic::Result<proto::Response>>(1);
-        let mut connector_rx = rx;
+        let mut connector_rx = Responses::new(rx);
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
             "Materialize",
             leader_err(),
-        );
+        )
+        .await;
         assert_eq!(
             format!("{err:#}"),
             "leader session failed: some peer shard failed"
@@ -167,13 +166,14 @@ mod tests {
 
         let (tx, rx) = mpsc::channel::<tonic::Result<proto::Response>>(1);
         drop(tx);
-        let mut connector_rx = rx;
+        let mut connector_rx = Responses::new(rx);
         let err = prefer_error(
             &mut connector_rx,
             &crate::TracingLogger,
             "Materialize",
             leader_err(),
-        );
+        )
+        .await;
         assert_eq!(
             format!("{err:#}"),
             "leader session failed: some peer shard failed"

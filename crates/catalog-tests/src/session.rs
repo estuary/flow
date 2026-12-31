@@ -180,7 +180,6 @@ impl DerivationSession {
             let shard_svc = runtime_next::shard::Service::new(
                 run.connector_router.clone(),
                 None,
-                derivation.clone(),
                 publisher_factory.clone(),
                 logger_factory.clone(),
                 run.registry.clone(),

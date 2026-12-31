@@ -145,11 +145,13 @@ pub(super) async fn drain_and_publish<P: crate::Publisher, L: crate::Logger>(
         // `x-complexity-limit` set by `apply_sourced_schemas` or the
         // per-session default seeded by `Task::shapes_by_target`.
         let schema = doc::shape::schema::to_schema(shapes[*target].clone());
-        logger.event(crate::LogEvent::InferredSchema {
-            collection_name: &task.targets[*target].collection_name,
-            binding: Some(*binding as usize), // Diagnostic.
-            schema: &schema,
-        });
+        logger
+            .event(crate::LogEvent::InferredSchema {
+                collection_name: &task.targets[*target].collection_name,
+                binding: Some(*binding as usize), // Diagnostic.
+                schema: &schema,
+            })
+            .await?;
         metrics.inferred_schema_updates.increment(1);
     }
 

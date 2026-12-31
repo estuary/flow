@@ -1,5 +1,6 @@
 use super::super::frontier_mapping;
 use super::Task;
+use crate::Logger as _;
 use crate::proto;
 use anyhow::Context;
 use bytes::Bytes;
@@ -49,9 +50,8 @@ pub(super) async fn run<
     P: crate::PublisherFactory,
     L: crate::LoggerFactory,
 >(
-    build: String,
+    labeling: ops::ShardLabeling,
     drop_v1_rollback: bool,
-    ops_stats_journal: String,
     reactors: Vec<String>,
     shard_rx: &mut Vec<BoxStream<'static, tonic::Result<proto::Materialize>>>,
     shard_tx: &Vec<mpsc::UnboundedSender<tonic::Result<proto::Materialize>>>,
@@ -100,12 +100,12 @@ pub(super) async fn run<
 
     let spec = flow::MaterializationSpec::decode(spec_bytes.as_ref())
         .context("invalid Task materialization")?;
-    let task = Task::new(build, &spec, max_transactions, peers)
+    let task = Task::new(labeling.build.clone(), &spec, max_transactions, peers)
         .await
         .context("building task definition")?;
 
     // Open a Logger for runtime events, bound to the task.
-    let logger = service.logger_factory.open(&task.shard_ref.name);
+    let logger = service.logger_factory.open(&shard_ids[0], &labeling);
 
     // Open a publisher for stats and ACK intents (no collection bindings).
     let publisher = service
@@ -113,7 +113,7 @@ pub(super) async fn run<
         .open(
             shard_ids[0].clone(), // Shard zero is AuthZ subject.
             crate::publish::producer_from_bytes(&publisher_id)?,
-            &ops_stats_journal,
+            &labeling.stats_journal,
             &[],
             &[],
         )
@@ -164,7 +164,7 @@ pub(super) async fn run<
     // Run Apply on shard zero until convergence.
     apply_loop(
         &mut shard_rx[0],
-        &shard_tx[0],
+        shard_tx,
         &task.peers[0],
         &last_applied,
         &spec_bytes,
@@ -173,6 +173,8 @@ pub(super) async fn run<
         &logger,
     )
     .await?;
+    // A session may not log again, and would then not learn of a failure.
+    crate::leader::log_while_connected(logger.flush(), shard_tx).await?;
 
     // Open connectors across all shards.
     for (tx, shard) in shard_tx.iter().zip(shard_shuffles.iter()) {
@@ -676,7 +678,7 @@ async fn send_persist(
 // invocations of the same target spec.
 async fn apply_loop<L: crate::Logger>(
     rx: &mut BoxStream<'static, tonic::Result<proto::Materialize>>,
-    tx: &mpsc::UnboundedSender<tonic::Result<proto::Materialize>>,
+    shard_tx: &[mpsc::UnboundedSender<tonic::Result<proto::Materialize>>],
     peer: &str,
     last_applied: &Bytes,
     next_applied: &Bytes,
@@ -684,6 +686,7 @@ async fn apply_loop<L: crate::Logger>(
     connector_state_json: &mut Bytes,
     logger: &L,
 ) -> anyhow::Result<()> {
+    let tx = &shard_tx[0]; // Only shard zero applies.
     let verify_applied = crate::verify("Materialize", "Applied", peer);
     let last_version = if last_applied.is_empty() {
         String::new()
@@ -719,9 +722,10 @@ async fn apply_loop<L: crate::Logger>(
                     }),
                 ..
             } => {
-                logger.event(crate::LogEvent::Applied {
+                let event = crate::LogEvent::Applied {
                     action_description: &action_description,
-                });
+                };
+                crate::leader::log_while_connected(logger.event(event), shard_tx).await?;
 
                 service_kit::event!(
                     tracing::Level::INFO,
@@ -774,7 +778,8 @@ async fn apply_loop<L: crate::Logger>(
             connector_patches_json: applied_patches_json,
             ..Default::default()
         };
-        logger.event(crate::LogEvent::Persist { persist: &persist });
+        let event = crate::LogEvent::Persist { persist: &persist };
+        crate::leader::log_while_connected(logger.event(event), shard_tx).await?;
         send_persist(rx, tx, peer, persist).await?;
     }
 
@@ -896,7 +901,7 @@ mod tests {
         let mut state = Bytes::from_static(b"{\"k\":1}");
         apply_loop(
             &mut rx,
-            &leader_tx,
+            std::slice::from_ref(&leader_tx),
             "p",
             &same,
             &same,
@@ -931,7 +936,7 @@ mod tests {
         let mut state = Bytes::from_static(b"{}");
         apply_loop(
             &mut rx,
-            &leader_tx,
+            std::slice::from_ref(&leader_tx),
             "p",
             &last,
             &next,
@@ -979,7 +984,7 @@ mod tests {
         let mut state = Bytes::from_static(br#"{"nested":{"a":0},"keep":"v0","drop":"x"}"#);
         apply_loop(
             &mut rx,
-            &leader_tx,
+            std::slice::from_ref(&leader_tx),
             "p",
             &last,
             &next,
@@ -1095,7 +1100,7 @@ mod tests {
             let mut state = Bytes::from_static(b"{}");
             let err = apply_loop(
                 &mut rx,
-                &leader_tx,
+                std::slice::from_ref(&leader_tx),
                 "p",
                 &last,
                 &next,

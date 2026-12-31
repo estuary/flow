@@ -64,7 +64,7 @@ pub async fn dial_and_join(
 pub(super) struct Startup<P: crate::Publisher> {
     pub accumulator: crate::Accumulator,
     pub codec: connector_init::Codec,
-    pub connector_rx: mpsc::Receiver<tonic::Result<connector::proto::Response>>,
+    pub connector_rx: connector::Responses,
     pub connector_tx: mpsc::Sender<connector::proto::Request>,
     pub db: crate::shard::RocksDB,
     pub leader_rx: futures::stream::BoxStream<'static, tonic::Result<proto::Derive>>,

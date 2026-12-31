@@ -1,0 +1,62 @@
+---
+source: crates/runtime-next/tests/journal_logger_e2e.rs
+expression: rest
+---
+[
+  {
+    "fields": {
+      "invalidLog": "field bad is required to be JSON but is not: Error(\"key must be a string\", line: 1, column: 2)"
+    },
+    "level": "info",
+    "message": "invalid",
+    "shard": {
+      "build": "0011223344556677",
+      "keyBegin": "00000000",
+      "kind": "materialization",
+      "name": "acmeCo/b",
+      "rClockBegin": "00000000"
+    }
+  },
+  {
+    "fields": {
+      "n": 1
+    },
+    "level": "debug",
+    "message": "debug",
+    "shard": {
+      "build": "0011223344556677",
+      "keyBegin": "00000000",
+      "kind": "materialization",
+      "name": "acmeCo/b",
+      "rClockBegin": "00000000"
+    }
+  },
+  {
+    "fields": {
+      "n": 1
+    },
+    "level": "info",
+    "message": "info",
+    "shard": {
+      "build": "0011223344556677",
+      "keyBegin": "00000000",
+      "kind": "materialization",
+      "name": "acmeCo/a",
+      "rClockBegin": "00000000"
+    }
+  },
+  {
+    "fields": {
+      "n": 1
+    },
+    "level": "info",
+    "message": "info",
+    "shard": {
+      "build": "0011223344556677",
+      "keyBegin": "00000000",
+      "kind": "materialization",
+      "name": "acmeCo/b",
+      "rClockBegin": "00000000"
+    }
+  }
+]

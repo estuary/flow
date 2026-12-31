@@ -40,7 +40,6 @@ pub async fn run_sessions<P: PublisherFactory, L: LoggerFactory>(
             connector_router: run.connector_router.clone(),
             registry: run.registry.clone(),
         };
-        let task_name = spec.name.clone();
         let spec_bytes = spec_bytes.clone();
         let join_shards = join_shards.clone();
         let session_targets = session_targets.clone();
@@ -51,7 +50,6 @@ pub async fn run_sessions<P: PublisherFactory, L: LoggerFactory>(
         handles.push(tokio::spawn(async move {
             drive_one_shard(
                 run_handle,
-                task_name,
                 spec_bytes,
                 i,
                 join_shards,
@@ -78,7 +76,6 @@ struct RunHandle {
 
 async fn drive_one_shard<P: PublisherFactory, L: LoggerFactory>(
     run: RunHandle,
-    task_name: String,
     spec_bytes: bytes::Bytes,
     shard_index: u32,
     join_shards: Vec<proto::join::Shard>,
@@ -92,7 +89,6 @@ async fn drive_one_shard<P: PublisherFactory, L: LoggerFactory>(
     let shard_svc = runtime_next::shard::Service::new(
         run.connector_router,
         None,
-        task_name,
         controls.publisher_factory.clone(),
         controls.logger_factory.clone(),
         run.registry,
