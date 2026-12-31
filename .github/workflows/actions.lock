@@ -8,7 +8,7 @@ workflows:
         - 'denoland/setup-deno@v2.0.5'
         - 'supabase/setup-cli@v3.2.0'
     '.github/workflows/dekaf-test.yaml':
-        - 'actions/cache@v4.3.0'
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
         - 'mozilla-actions/sccache-action@v0.0.11'
@@ -37,7 +37,7 @@ workflows:
         - 'google-github-actions/auth@v2.1.13'
         - 'google-github-actions/deploy-cloudrun@v3.0.1'
     '.github/workflows/disk-daemon-test.yaml':
-        - 'actions/cache@v4.3.0'
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
         - 'mozilla-actions/sccache-action@v0.0.11'
@@ -51,7 +51,7 @@ workflows:
         - 'actions/create-github-app-token@v3.5.0'
         - 'actions/github-script@v9.0.0'
     '.github/workflows/platform-build.yaml':
-        - 'actions/cache@v4.3.0'
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v5.1.0'
         - 'actions/download-artifact@v4.3.0'
         - 'actions/upload-artifact@v4.6.2'
@@ -60,7 +60,7 @@ workflows:
         - 'softprops/action-gh-release@v1'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/platform-test.yaml':
-        - 'actions/cache@v4.3.0'
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v5.1.0'
         - 'jdx/mise-action@v3.4.1'
         - 'mozilla-actions/sccache-action@v0.0.11'
@@ -69,9 +69,9 @@ workflows:
     '.github/workflows/verify-actions-lock.yaml':
         - 'actions/checkout@v5.1.0'
 dependencies:
-    'actions/cache@v4.3.0':
-        ref: 'v4.3.0'
-        commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
+    'actions/cache@v6.1.0':
+        ref: 'v6.1.0'
+        commit: 'sha1-55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         owner_id: 44036562
         repo_id: 215566462
     'actions/checkout@v2.8.0':

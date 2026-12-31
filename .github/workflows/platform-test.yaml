@@ -61,7 +61,7 @@ jobs:
           cache-on-failure: true
 
       - name: Cache RocksDB
-        uses: actions/cache@v4.3.0
+        uses: actions/cache@v6.1.0
         with:
           key: rocksdb-${{ runner.os }}-${{ runner.arch }}-${{ env.ROCKSDB_VERSION }}
           path: |
@@ -76,7 +76,7 @@ jobs:
 
       - name: Cache sqlx-cli
         id: cache-sqlx
-        uses: actions/cache@v4.3.0
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cargo/bin/cargo-sqlx
           key: sqlx-cli-${{ runner.os }}-${{ runner.arch }}-0.9.0
@@ -111,7 +111,7 @@ jobs:
           cache-on-failure: true
 
       - name: Cache RocksDB
-        uses: actions/cache@v4.3.0
+        uses: actions/cache@v6.1.0
         with:
           key: rocksdb-${{ runner.os }}-${{ runner.arch }}-${{ env.ROCKSDB_VERSION }}
           path: |
@@ -119,7 +119,7 @@ jobs:
             ~/rocksdb-${{ env.ROCKSDB_VERSION }}/lib/
 
       - name: Cache/Restore Go workspace.
-        uses: actions/cache@v4.3.0
+        uses: actions/cache@v6.1.0
         with:
           path: ~/go/pkg/mod
           key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
