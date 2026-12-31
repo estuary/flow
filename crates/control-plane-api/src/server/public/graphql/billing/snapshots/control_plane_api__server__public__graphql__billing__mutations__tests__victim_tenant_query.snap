@@ -1,12 +1,12 @@
 ---
 source: crates/control-plane-api/src/server/public/graphql/billing/mutations.rs
-assertion_line: 356
 expression: victim_query_response
 ---
 {
   "data": {
     "tenant": {
       "billing": {
+        "creditBalance": 0,
         "paymentMethods": [
           {
             "id": "pm_v"

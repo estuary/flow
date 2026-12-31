@@ -1,39 +1,44 @@
 ---
 source: crates/control-plane-api/src/server/public/graphql/billing/invoices.rs
-assertion_line: 399
 expression: response
 ---
 {
   "data": {
     "tenant": {
       "billing": {
+        "creditBalance": 0,
         "invoices": {
           "edges": [
             {
               "node": {
                 "amountDue": null,
+                "appliedBalance": null,
                 "dateEnd": "2024-04-30",
                 "dateStart": "2024-04-01",
                 "hostedInvoiceUrl": null,
                 "invoicePdf": null,
                 "paymentDetails": null,
-                "status": null
+                "status": null,
+                "tax": null
               }
             },
             {
               "node": {
                 "amountDue": null,
+                "appliedBalance": null,
                 "dateEnd": "2024-03-31",
                 "dateStart": "2024-03-01",
                 "hostedInvoiceUrl": null,
                 "invoicePdf": null,
                 "paymentDetails": null,
-                "status": null
+                "status": null,
+                "tax": null
               }
             },
             {
               "node": {
-                "amountDue": 2600,
+                "amountDue": 150000,
+                "appliedBalance": -90000,
                 "dateEnd": "2024-02-29",
                 "dateStart": "2024-02-01",
                 "hostedInvoiceUrl": "https://example.test/hosted",
@@ -49,7 +54,8 @@ expression: response
                   "status": "SUCCEEDED",
                   "usBankAccount": null
                 },
-                "status": "paid"
+                "status": "paid",
+                "tax": 20000
               }
             }
           ]

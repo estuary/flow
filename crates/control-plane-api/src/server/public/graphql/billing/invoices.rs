@@ -159,6 +159,21 @@ impl Invoice {
             .and_then(|inv| inv.amount_due))
     }
 
+    /// Tax on this invoice, in cents. Null if Stripe added none or hasn't
+    /// finalized the invoice.
+    async fn tax(&self, ctx: &Context<'_>) -> Result<Option<i64>> {
+        Ok(self.stripe_invoice(ctx).await?.and_then(|inv| inv.tax))
+    }
+
+    /// Account balance applied to this invoice, in cents. Negative when credit
+    /// reduced `amountDue`. Null until Stripe finalizes the invoice.
+    async fn applied_balance(&self, ctx: &Context<'_>) -> Result<Option<i64>> {
+        Ok(self
+            .stripe_invoice(ctx)
+            .await?
+            .and_then(|inv| Some(inv.starting_balance? - inv.ending_balance?)))
+    }
+
     async fn status(&self, ctx: &Context<'_>) -> Result<Option<String>> {
         Ok(self
             .stripe_invoice(ctx)
@@ -343,7 +358,10 @@ mod tests {
         let mock = billing::InMemoryBillingProvider::new();
         mock.add_invoice(stripe::Invoice {
             id: "in_paid".parse().unwrap(),
-            amount_due: Some(2600),
+            tax: Some(20000),
+            starting_balance: Some(-90000),
+            ending_balance: Some(0),
+            amount_due: Some(150000),
             status: Some(stripe::InvoiceStatus::Paid),
             invoice_pdf: Some("https://example.test/invoice.pdf".to_string()),
             hosted_invoice_url: Some("https://example.test/hosted".to_string()),
@@ -383,6 +401,7 @@ mod tests {
                         query {
                           tenant(name: "invoicefields/") {
                             billing {
+                              creditBalance
                               invoices(
                                 first: 10
                                 filter: {
@@ -394,6 +413,8 @@ mod tests {
                                     dateStart
                                     dateEnd
                                     amountDue
+                                    tax
+                                    appliedBalance
                                     status
                                     invoicePdf
                                     hostedInvoiceUrl
@@ -668,7 +689,7 @@ mod tests {
           tenant(name: $tenant) { billing {
             invoices(first: $first, filter: $filter) {
               edges { node {
-                dateStart dateEnd invoiceType subtotal lineItems extra amountDue
+                dateStart dateEnd invoiceType subtotal lineItems extra amountDue tax appliedBalance
                 projection { subtotal days @include(if: $withDays) { date subtotal projected } }
               } }
             }
@@ -723,6 +744,8 @@ mod tests {
         let provider = billing::InMemoryBillingProvider::new();
         provider.add_invoice(stripe::Invoice {
             id: "in_preview_test".parse().unwrap(),
+            starting_balance: Some(0),
+            ending_balance: Some(0),
             amount_due: Some(2600),
             status: Some(stripe::InvoiceStatus::Open),
             ..Default::default()

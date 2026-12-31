@@ -1,5 +1,8 @@
 use super::BillingProvider;
-use crate::{customer_create_idempotency_key, tenant_metadata};
+use crate::{
+    coupon_code_claim_idempotency_key, coupon_code_credit_idempotency_key,
+    customer_create_idempotency_key, tenant_metadata,
+};
 use anyhow::Context;
 use std::collections::HashMap;
 
@@ -30,6 +33,12 @@ impl StripeBillingProvider {
     pub fn from_client(client: stripe::Client) -> Self {
         Self { client }
     }
+
+    fn idempotent_client(&self, key: String) -> stripe::Client {
+        self.client
+            .clone()
+            .with_strategy(stripe::RequestStrategy::Idempotent(key))
+    }
 }
 
 #[async_trait::async_trait]
@@ -54,12 +63,7 @@ impl BillingProvider for StripeBillingProvider {
         // no customer and both create one. Pinning a deterministic
         // Idempotency-Key per tenant collapses them, and retries, inside
         // Stripe's 24h idempotency window.
-        let client = self
-            .client
-            .clone()
-            .with_strategy(stripe::RequestStrategy::Idempotent(
-                customer_create_idempotency_key(tenant),
-            ));
+        let client = self.idempotent_client(customer_create_idempotency_key(tenant));
         Ok(stripe::Customer::create(
             &client,
             stripe::CreateCustomer {
@@ -196,5 +200,73 @@ impl BillingProvider for StripeBillingProvider {
         )
         .await?;
         Ok(customer)
+    }
+
+    async fn find_active_coupon_code(
+        &self,
+        code: &str,
+    ) -> anyhow::Result<Option<stripe::PromotionCode>> {
+        let list = stripe::PromotionCode::list(
+            &self.client,
+            &stripe::ListPromotionCodes {
+                active: Some(true),
+                code: Some(code),
+                limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .await?;
+        Ok(list.data.into_iter().next())
+    }
+
+    async fn claim_coupon_code(
+        &self,
+        id: &stripe::PromotionCodeId,
+        tenant: &str,
+    ) -> anyhow::Result<bool> {
+        let claimed = stripe::PromotionCode::update(
+            &self.idempotent_client(coupon_code_claim_idempotency_key(id)),
+            id,
+            stripe::UpdatePromotionCode {
+                active: Some(false),
+                metadata: Some(tenant_metadata(tenant)),
+                ..Default::default()
+            },
+        )
+        .await;
+        match claimed {
+            Ok(_) => Ok(true),
+            // The key was already used with another tenant's metadata. A 409
+            // means a claim is still in progress, so its outcome isn't known.
+            Err(stripe::StripeError::Stripe(err))
+                if err.error_type == stripe::ErrorType::IdempotencyError
+                    && err.http_status == 400 =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    async fn credit_coupon_code(
+        &self,
+        customer_id: &stripe::CustomerId,
+        id: &stripe::PromotionCodeId,
+        usd_cents: i64,
+    ) -> anyhow::Result<stripe::CustomerBalanceTransaction> {
+        let transaction = stripe::Customer::create_balance_transaction(
+            &self.idempotent_client(coupon_code_credit_idempotency_key(id)),
+            customer_id,
+            stripe::CreateCustomerBalanceTransaction {
+                metadata: Some(HashMap::from([(
+                    crate::COUPON_CODE_METADATA_KEY.to_string(),
+                    id.to_string(),
+                )])),
+                // Stripe's balance is negative when the customer has credit.
+                ..stripe::CreateCustomerBalanceTransaction::new(-usd_cents, stripe::Currency::USD)
+            },
+        )
+        .await?;
+        Ok(transaction)
     }
 }

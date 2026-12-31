@@ -6,6 +6,7 @@ expression: edges
   {
     "node": {
       "amountDue": 750,
+      "appliedBalance": null,
       "dateEnd": "2024-03-31",
       "dateStart": "2024-03-01",
       "extra": null,
@@ -19,12 +20,14 @@ expression: edges
         }
       ],
       "projection": null,
-      "subtotal": 700
+      "subtotal": 700,
+      "tax": null
     }
   },
   {
     "node": {
       "amountDue": null,
+      "appliedBalance": null,
       "dateEnd": "2024-03-31",
       "dateStart": "2024-03-01",
       "extra": {
@@ -91,12 +94,14 @@ expression: edges
       "projection": {
         "subtotal": 1128
       },
-      "subtotal": 1128
+      "subtotal": 1128,
+      "tax": null
     }
   },
   {
     "node": {
       "amountDue": 2600,
+      "appliedBalance": 0,
       "dateEnd": "2024-02-29",
       "dateStart": "2024-02-01",
       "extra": {
@@ -129,7 +134,8 @@ expression: edges
         }
       ],
       "projection": null,
-      "subtotal": 2500
+      "subtotal": 2500,
+      "tax": null
     }
   }
 ]

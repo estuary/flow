@@ -89,6 +89,15 @@ Today and future UTC dates are projected. `Invoice.subtotal` gives the
 recorded charges, including when the projection is null because the tenant
 had no usage 7 to 14 days ago.
 
+The GraphQL `redeemCoupon` mutation turns a coupon code, which Stripe calls a
+promotion code, into customer balance credit. Only codes whose coupon has an
+`amount_off`, which must be in USD, and the metadata
+`estuary.dev/account_credit=true` are redeemable. Any customer restriction on a
+code is ignored. Stripe holds all of the state: the tenant that claimed a coupon
+code is in its metadata, and the credit's balance transaction records its ID. If
+the credit fails after the claim, the code is used up, so add the credit by hand
+in Stripe.
+
 `server/telemetry.rs` defines `export_filter` and the HTTP span for
 `/api/graphql`; see the [agent README](../agent/README.md#tracing) for export
 configuration. The span records the route, method, response status, verified caller

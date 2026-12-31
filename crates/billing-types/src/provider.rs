@@ -77,6 +77,30 @@ pub trait BillingProvider: Send + Sync + std::fmt::Debug {
         name: Option<&str>,
         address: Option<stripe::Address>,
     ) -> anyhow::Result<stripe::Customer>;
+
+    /// Find the active coupon code with this case-insensitive text. Stripe
+    /// deactivates a code when it or its coupon expires.
+    async fn find_active_coupon_code(
+        &self,
+        code: &str,
+    ) -> anyhow::Result<Option<stripe::PromotionCode>>;
+
+    /// Deactivate a coupon code and stamp `tenant` into its metadata.
+    /// Returns false if another tenant claimed it first.
+    async fn claim_coupon_code(
+        &self,
+        id: &stripe::PromotionCodeId,
+        tenant: &str,
+    ) -> anyhow::Result<bool>;
+
+    /// Credit `usd_cents` to the customer's balance for a coupon code, whose
+    /// ID is recorded under `COUPON_CODE_METADATA_KEY`.
+    async fn credit_coupon_code(
+        &self,
+        customer_id: &stripe::CustomerId,
+        id: &stripe::PromotionCodeId,
+        usd_cents: i64,
+    ) -> anyhow::Result<stripe::CustomerBalanceTransaction>;
 }
 
 pub fn default_payment_method_id(customer: &stripe::Customer) -> Option<String> {

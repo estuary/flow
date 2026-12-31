@@ -18,6 +18,12 @@ pub const TENANT_METADATA_KEY: &str = "estuary.dev/tenant_name";
 // The human billing-contact name is stored under this customer-metadata key
 // rather than Stripe's `Customer.name`, which holds the tenant slug.
 pub const CUSTOMER_NAME_METADATA_KEY: &str = "estuary.dev/customer_name";
+/// Records, on a customer balance transaction, the ID of the coupon code it
+/// credited. A coupon code is what Stripe calls a promotion code.
+pub const COUPON_CODE_METADATA_KEY: &str = "estuary.dev/coupon_code_id";
+/// Set to `true` by hand on a Stripe coupon to let its codes be redeemed as
+/// account credit. Without it, an ordinary discount code could be redeemed.
+pub const ACCOUNT_CREDIT_METADATA_KEY: &str = "estuary.dev/account_credit";
 const INVOICE_TYPE_KEY: &str = "estuary.dev/invoice_type";
 const BILLING_PERIOD_START_KEY: &str = "estuary.dev/period_start";
 const BILLING_PERIOD_END_KEY: &str = "estuary.dev/period_end";
@@ -66,6 +72,17 @@ pub fn tenant_metadata(tenant: &str) -> HashMap<String, String> {
 /// Stripe's 24-hour idempotency window.
 pub fn customer_create_idempotency_key(tenant: &str) -> String {
     format!("flow-customer-create:{tenant}")
+}
+
+/// Stripe Idempotency-Key for claiming a coupon code. It leaves out the
+/// tenant so that of two tenants claiming one code, Stripe rejects the second.
+pub fn coupon_code_claim_idempotency_key(id: &stripe::PromotionCodeId) -> String {
+    format!("redeem-claim:{id}")
+}
+
+/// Stripe Idempotency-Key for crediting a claimed coupon code.
+pub fn coupon_code_credit_idempotency_key(id: &stripe::PromotionCodeId) -> String {
+    format!("redeem-credit:{id}")
 }
 
 /// Tenant, bill type, and billing period attached to a Flow invoice in Stripe.
