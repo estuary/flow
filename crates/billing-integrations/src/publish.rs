@@ -1,7 +1,7 @@
 use anyhow::{Context, bail};
 use billing_types::{
     BillingProvider, InvoiceMetadata, InvoiceType, PaymentProvider, PlanKind,
-    StripeBillingProvider, record_customer_id,
+    StripeBillingProvider, billing_email, create_and_record_customer,
 };
 use chrono::{Duration, Utc};
 use futures::{FutureExt, StreamExt, TryFutureExt, TryStreamExt};
@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::Postgres;
 use sqlx::{Pool, types::chrono::NaiveDate};
 use std::collections::HashMap;
-
-const CREATED_BY_BILLING_AUTOMATION: &str = "estuary.dev/created_by_automation";
 
 #[derive(Debug, clap::Args)]
 #[clap(rename_all = "kebab-case")]
@@ -1190,10 +1188,8 @@ fn manual_annotation(invoice: &Invoice) -> Option<String> {
 
 /// Ensures a Stripe customer exists for this tenant and is ready for invoicing.
 /// Uses `found` (the customer located during classification) when present,
-/// otherwise creates and records a new one (carrying the
-/// tenant's billing email and address from the control-plane DB), then ensures
-/// the customer has an email set (falling back to the earliest admin on the
-/// tenant if needed).
+/// otherwise creates and records a new one, then ensures the customer has an
+/// email set.
 #[tracing::instrument(skip(provider, db_client, found))]
 async fn ensure_customer_for_invoicing(
     provider: &dyn BillingProvider,
@@ -1201,62 +1197,18 @@ async fn ensure_customer_for_invoicing(
     tenant: &str,
     found: Option<stripe::Customer>,
 ) -> anyhow::Result<stripe::Customer> {
-    let customer = if let Some(customer) = found {
-        customer
-    } else {
-        tracing::debug!("Creating new customer");
-        let billing_row = tenant_billing_row(db_client, tenant).await?;
-        let billing_email = billing_row
-            .as_ref()
-            .and_then(|r| r.billing_email.as_deref());
-        let billing_address: Option<stripe::Address> = billing_row
-            .as_ref()
-            .and_then(|r| r.billing_address.as_ref())
-            .map(|v| serde_json::from_value::<stripe::Address>(v.clone()))
-            .transpose()
-            .context("deserializing billing_address")?;
-        let metadata = HashMap::from([(
-            CREATED_BY_BILLING_AUTOMATION.to_string(),
-            "true".to_string(),
-        )]);
-        let new_customer = provider
-            .create_customer(tenant, billing_email, billing_address, metadata)
-            .await?;
-
-        record_customer_id(db_client, tenant, &new_customer.id)
-            .await
-            .context("Recording created customer")?;
-
-        // No controller wake here: the customer is created with the DB's
-        // billing email and address, and the billing name (customer metadata)
-        // is reconciled by the tenant controller when the contact is edited.
-        // Waking it during an invoicing run would add a Stripe lookup per new
-        // customer for no contact change.
-        new_customer
+    let customer = match found {
+        Some(customer) => customer,
+        None => create_and_record_customer(db_client, provider, tenant).await?,
     };
 
     if customer.email.is_none() {
-        let db_email = tenant_billing_row(db_client, tenant)
-            .await?
-            .and_then(|r| r.billing_email);
-
-        let email = match db_email {
-            Some(email) => {
-                tracing::info!("Using billing_emails from tenants table: {email}");
-                email
-            }
-            None => match earliest_admin_email(db_client, tenant).await? {
-                Some(email) => {
-                    tracing::warn!(
-                        "Stripe customer object is missing an email. Going with {email}, an admin on that tenant."
-                    );
-                    email
-                }
-                None => bail!(
-                    "Stripe customer object is missing an email. No admins found for tenant {tenant}, unable to create invoice without email. Skipping"
-                ),
-            },
+        let Some(email) = billing_email(db_client, tenant).await? else {
+            bail!(
+                "Stripe customer object is missing an email. No admins found for tenant {tenant}, unable to create invoice without email. Skipping"
+            );
         };
+        tracing::warn!("Stripe customer object is missing an email. Going with {email}");
 
         provider
             .update_customer_billing_profile(&customer.id, Some(&email), None, None)
@@ -1265,79 +1217,17 @@ async fn ensure_customer_for_invoicing(
     Ok(customer)
 }
 
-/// A tenant's billing contact info from the control-plane DB.
-struct TenantBillingRow {
-    billing_email: Option<String>,
-    billing_address: Option<serde_json::Value>,
-}
-
-/// Read-only: the tenant's billing contact row, if the tenant exists.
-async fn tenant_billing_row(
-    db_client: &Pool<Postgres>,
-    tenant: &str,
-) -> anyhow::Result<Option<TenantBillingRow>> {
-    Ok(sqlx::query_as!(
-        TenantBillingRow,
-        r#"SELECT billing_emails[1] AS billing_email, billing_address FROM tenants WHERE tenant = $1"#,
-        tenant,
-    )
-    .fetch_optional(db_client)
-    .await?)
-}
-
-/// Read-only: the email of the earliest-created admin user on the tenant, if any.
-async fn earliest_admin_email(
-    db_client: &Pool<Postgres>,
-    tenant: &str,
-) -> anyhow::Result<Option<String>> {
-    // NOTE: the SQL text below is intentionally indented to stay byte-identical
-    // to the query this was extracted from, so it keeps hitting the same
-    // offline sqlx cache entry.
-    let responses = sqlx::query!(
-        r#"
-                    select users.email as email
-                    from user_grants
-                    join auth.users as users on user_grants.user_id = users.id
-                    where users.email is not null and user_grants.object_role = $1
-                    and user_grants.capability = 'admin'
-                    -- Exclude service accounts: their synthetic addresses must
-                    -- never be chosen as a tenant's Stripe billing contact.
-                    and not exists (
-                      select 1 from internal.service_accounts sa where sa.user_id = users.id
-                    )
-                    order by users.created_at asc
-                "#,
-        tenant
-    )
-    .fetch_all(db_client)
-    .await?;
-
-    Ok(responses.into_iter().find_map(|r| r.email))
-}
-
 /// Read-only mirror of the email requirement enforced by
-/// `ensure_customer_for_invoicing`: the classified customer's email, else
-/// the first of `tenants.billing_emails`, else the earliest tenant admin. Returns whether an
-/// email could be resolved without performing any writes, so --dry-run can
-/// report tenants that would fail to invoice rather than over-reporting success.
+/// `ensure_customer_for_invoicing`. Returns whether an email could be resolved
+/// without performing any writes, so --dry-run can report tenants that would
+/// fail to invoice rather than over-reporting success.
 async fn billing_email_available(
     db_client: &Pool<Postgres>,
     customer: Option<&stripe::Customer>,
     tenant: &str,
 ) -> anyhow::Result<bool> {
-    if customer.is_some_and(|c| c.email.is_some()) {
-        return Ok(true);
-    }
-
-    if tenant_billing_row(db_client, tenant)
-        .await?
-        .and_then(|r| r.billing_email)
-        .is_some()
-    {
-        return Ok(true);
-    }
-
-    Ok(earliest_admin_email(db_client, tenant).await?.is_some())
+    Ok(customer.is_some_and(|c| c.email.is_some())
+        || billing_email(db_client, tenant).await?.is_some())
 }
 
 #[cfg(test)]

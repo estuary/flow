@@ -46,41 +46,11 @@ impl BillingMutation {
         )
         .await?;
 
-        let claims = env.claims()?;
-        let user_email = claims
-            .email
-            .as_deref()
-            .context("authenticated user is missing an email claim")?;
-        let full_name: Option<String> = sqlx::query_scalar!(
-            "SELECT raw_user_meta_data->>'full_name' FROM auth.users WHERE id = $1",
-            claims.sub,
-        )
-        .fetch_optional(&env.pg_pool)
-        .await?
-        .flatten();
-
-        let billing_contact = contact::fetch_billing_contact(&env.pg_pool, tenant.as_str())
-            .await
-            .map_err(|err| async_graphql::Error::new(err.to_string()))?;
-
-        let customer_email = billing_contact
-            .emails
-            .first()
-            .map_or(user_email, String::as_str);
-        let stripe_address = billing_contact.address.map(stripe::Address::from);
-
         let provider = billing_provider(ctx)?;
-        let customer = billing::find_or_create_customer(
-            &env.pg_pool,
-            provider.as_ref(),
-            tenant.as_str(),
-            customer_email,
-            full_name.as_deref(),
-            billing_contact.name.as_deref(),
-            stripe_address,
-        )
-        .await
-        .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+        let customer =
+            billing::find_or_create_customer(&env.pg_pool, provider.as_ref(), tenant.as_str())
+                .await
+                .map_err(|err| async_graphql::Error::new(err.to_string()))?;
 
         let setup_intent = provider
             .create_setup_intent(&customer.id, tenant.as_str())
