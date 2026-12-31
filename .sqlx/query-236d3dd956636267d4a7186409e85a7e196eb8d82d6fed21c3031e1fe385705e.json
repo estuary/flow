@@ -1,0 +1,121 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select\n                args.key_index as \"key_index!: i64\",\n                ps.pub_id as \"publication_id!: models::Id\",\n                ps.spec_type as \"catalog_type: models::CatalogType\",\n                ps.published_at as \"published_at!: DateTime<Utc>\",\n                ps.user_id as \"user_id!: uuid::Uuid\",\n                u.email as \"user_email: String\",\n                u.raw_user_meta_data->>'picture' as \"user_avatar_url: String\",\n                u.raw_user_meta_data->>'full_name' as \"user_full_name: String\",\n                ps.detail as \"detail: String\",\n                case when args.include_model then ps.spec else null end as \"model: models::RawValue\"\n              from unnest($1::catalog_name[], $2::boolean[], $3::timestamptz[], $4::bigint[], $5::boolean[])\n                with ordinality as args(name, include_model, bound, max_rows, backward, key_index)\n              join live_specs ls on args.name = ls.catalog_name\n              cross join lateral (\n                (\n                  select pub_id, spec_type, published_at, user_id, detail, spec\n                  from publication_specs\n                  where live_spec_id = ls.id and not args.backward and published_at > args.bound\n                  order by published_at asc\n                  limit args.max_rows\n                )\n                union all\n                (\n                  select pub_id, spec_type, published_at, user_id, detail, spec\n                  from publication_specs\n                  where live_spec_id = ls.id and args.backward and published_at < args.bound\n                  order by published_at desc\n                  limit args.max_rows\n                )\n              ) ps\n              left outer join auth.users u on ps.user_id = u.id\n              order by args.key_index, ps.published_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key_index!: i64",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "publication_id!: models::Id",
+        "type_info": "Macaddr8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "catalog_type: models::CatalogType",
+        "type_info": {
+          "Custom": {
+            "name": "catalog_spec_type",
+            "kind": {
+              "Enum": [
+                "capture",
+                "collection",
+                "materialization",
+                "test"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "published_at!: DateTime<Utc>",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "user_id!: uuid::Uuid",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "user_email: String",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "auth.users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "user_avatar_url: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "user_full_name: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "detail: String",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "model: models::RawValue",
+        "type_info": "Json",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "catalog_name[]",
+            "kind": {
+              "Array": {
+                "Custom": {
+                  "name": "catalog_name",
+                  "kind": {
+                    "Domain": "Text"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "BoolArray",
+        "TimestamptzArray",
+        "Int8Array",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "236d3dd956636267d4a7186409e85a7e196eb8d82d6fed21c3031e1fe385705e"
+}

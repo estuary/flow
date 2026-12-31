@@ -136,7 +136,7 @@ pub async fn fetch_spec_history_no_authz(
 ) -> async_graphql::Result<SpecHistoryConnection> {
     const DEFAULT_PAGE_SIZE: usize = 10;
 
-    let env = ctx.data::<crate::Envelope>()?;
+    let loader = ctx.data::<async_graphql::dataloader::DataLoader<PgDataLoader>>()?;
 
     connection::query_with::<TimestampCursor, _, _, _, async_graphql::Error>(
         after,
@@ -144,33 +144,28 @@ pub async fn fetch_spec_history_no_authz(
         first,
         last,
         |after, before, first, last| async move {
-            let (nodes, has_prev, has_next) = if before.is_some() || last.is_some() {
-                let (rows, has_prev) = fetch_spec_history_before(
-                    catalog_name.as_str(),
-                    include_model,
-                    before
-                        .map(|c| c.0)
-                        .unwrap_or(tokens::now() + chrono::Duration::minutes(5)),
-                    last.unwrap_or(DEFAULT_PAGE_SIZE),
-                    &env.pg_pool,
-                )
-                .await
-                .map_err(async_graphql::Error::from)?;
-                (rows, has_prev, false)
+            let backward = before.is_some() || last.is_some();
+            let (cursor, limit) = if backward {
+                (before, last)
             } else {
-                let (rows, has_next) = fetch_spec_history_after(
-                    catalog_name.as_str(),
-                    include_model,
-                    after
-                        .map(|c| c.0)
-                        .unwrap_or_else(|| "2020-01-01T00:00:00Z".parse().unwrap()),
-                    first.unwrap_or(DEFAULT_PAGE_SIZE),
-                    &env.pg_pool,
-                )
-                .await
-                .map_err(async_graphql::Error::from)?;
-                (rows, false, has_next)
+                (after, first)
             };
+            let bound = match cursor {
+                Some(TimestampCursor(bound)) => bound,
+                None if backward => tokens::now() + chrono::Duration::minutes(5),
+                None => "2020-01-01T00:00:00Z".parse().unwrap(),
+            };
+
+            let (nodes, has_more) = loader
+                .load_one(SpecHistoryKey {
+                    catalog_name,
+                    include_model,
+                    bound,
+                    limit: limit.unwrap_or(DEFAULT_PAGE_SIZE),
+                    backward,
+                })
+                .await?
+                .unwrap_or_default();
 
             let edges = nodes
                 .into_iter()
@@ -178,7 +173,7 @@ pub async fn fetch_spec_history_no_authz(
                     async_graphql::connection::Edge::new(TimestampCursor(node.published_at), node)
                 })
                 .collect();
-            let mut conn = SpecHistoryConnection::new(has_prev, has_next);
+            let mut conn = SpecHistoryConnection::new(backward && has_more, !backward && has_more);
             conn.edges = edges;
             async_graphql::Result::Ok(conn)
         },
@@ -186,92 +181,107 @@ pub async fn fetch_spec_history_no_authz(
     .await
 }
 
-async fn fetch_spec_history_before(
-    catalog_name: &str,
+/// Key for loading one page of a spec's publication history.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SpecHistoryKey {
+    catalog_name: models::Name,
     include_model: bool,
-    before: DateTime<Utc>,
-    last: usize,
-    pool: &sqlx::PgPool,
-) -> sqlx::Result<(Vec<SpecPublicationHistoryItem>, bool)> {
-    let limit = last as i64 + 1;
-    let mut rows = sqlx::query_as!(
-        SpecPublicationHistoryItem,
-        r#"select
-            ps.pub_id as "publication_id: models::Id",
-            ps.spec_type as "catalog_type: models::CatalogType",
-            ps.published_at as "published_at: DateTime<Utc>",
-            ps.user_id as "user_id: uuid::Uuid",
-            u.email as "user_email: String",
-            u.raw_user_meta_data->>'picture' as "user_avatar_url: String",
-            u.raw_user_meta_data->>'full_name' as "user_full_name: String",
-            ps.detail as "detail: String",
-            case when $2::boolean then ps.spec else null end as "model: models::RawValue"
-          from live_specs ls
-          join publication_specs ps on ls.id = ps.live_spec_id
-          left outer join auth.users u on ps.user_id = u.id
-          where ls.catalog_name = $1::catalog_name
-            and ps.published_at < $3::timestamptz
-          order by ps.published_at desc
-          limit $4
-          "#,
-        catalog_name as &str,
-        include_model,
-        before,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-
-    let has_prev = rows.len() > last;
-    if has_prev {
-        rows.pop();
-    }
-    rows.reverse();
-    Ok((rows, has_prev))
+    /// Exclusive bound on `published_at`, from which the page extends.
+    bound: DateTime<Utc>,
+    limit: usize,
+    /// Whether the page holds publications before `bound`, rather than after it.
+    backward: bool,
 }
 
-async fn fetch_spec_history_after(
-    catalog_name: &str,
-    include_model: bool,
-    after: DateTime<Utc>,
-    first: usize,
-    pool: &sqlx::PgPool,
-) -> sqlx::Result<(Vec<SpecPublicationHistoryItem>, bool)> {
-    let limit = first as i64 + 1;
-    let mut rows = sqlx::query_as!(
-        SpecPublicationHistoryItem,
-        r#"select
-            ps.pub_id as "publication_id: models::Id",
-            ps.spec_type as "catalog_type: models::CatalogType",
-            ps.published_at as "published_at: DateTime<Utc>",
-            ps.user_id as "user_id: uuid::Uuid",
-            u.email as "user_email: String",
-            u.raw_user_meta_data->>'picture' as "user_avatar_url: String",
-            u.raw_user_meta_data->>'full_name' as "user_full_name: String",
-            ps.detail as "detail: String",
-            case when $2::boolean then ps.spec else null end as "model: models::RawValue"
-          from live_specs ls
-          join publication_specs ps on ls.id = ps.live_spec_id
-          left outer join auth.users u on ps.user_id = u.id
-          where ls.catalog_name = $1::catalog_name
-            and ps.published_at > $3::timestamptz
-          order by ps.published_at asc
-          limit $4
-          "#,
-        catalog_name as &str,
-        include_model,
-        after,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
+impl async_graphql::dataloader::Loader<SpecHistoryKey> for PgDataLoader {
+    /// Publications in ascending order, and whether more lie beyond the page.
+    type Value = (Vec<SpecPublicationHistoryItem>, bool);
 
-    let has_next = rows.len() > first;
-    if has_next {
-        rows.pop();
+    type Error = String;
+
+    #[tracing::instrument(name = "SpecHistoryKey.load", skip_all, fields(keys = keys.len()))]
+    async fn load(
+        &self,
+        keys: &[SpecHistoryKey],
+    ) -> Result<HashMap<SpecHistoryKey, Self::Value>, Self::Error> {
+        let names: Vec<&str> = keys.iter().map(|k| k.catalog_name.as_str()).collect();
+        let include_models: Vec<bool> = keys.iter().map(|k| k.include_model).collect();
+        let bounds: Vec<DateTime<Utc>> = keys.iter().map(|k| k.bound).collect();
+        // One more than the page, to learn whether there are more.
+        let limits: Vec<i64> = keys.iter().map(|k| k.limit as i64 + 1).collect();
+        let backwards: Vec<bool> = keys.iter().map(|k| k.backward).collect();
+
+        let rows = sqlx::query!(
+            r#"select
+                args.key_index as "key_index!: i64",
+                ps.pub_id as "publication_id!: models::Id",
+                ps.spec_type as "catalog_type: models::CatalogType",
+                ps.published_at as "published_at!: DateTime<Utc>",
+                ps.user_id as "user_id!: uuid::Uuid",
+                u.email as "user_email: String",
+                u.raw_user_meta_data->>'picture' as "user_avatar_url: String",
+                u.raw_user_meta_data->>'full_name' as "user_full_name: String",
+                ps.detail as "detail: String",
+                case when args.include_model then ps.spec else null end as "model: models::RawValue"
+              from unnest($1::catalog_name[], $2::boolean[], $3::timestamptz[], $4::bigint[], $5::boolean[])
+                with ordinality as args(name, include_model, bound, max_rows, backward, key_index)
+              join live_specs ls on args.name = ls.catalog_name
+              cross join lateral (
+                (
+                  select pub_id, spec_type, published_at, user_id, detail, spec
+                  from publication_specs
+                  where live_spec_id = ls.id and not args.backward and published_at > args.bound
+                  order by published_at asc
+                  limit args.max_rows
+                )
+                union all
+                (
+                  select pub_id, spec_type, published_at, user_id, detail, spec
+                  from publication_specs
+                  where live_spec_id = ls.id and args.backward and published_at < args.bound
+                  order by published_at desc
+                  limit args.max_rows
+                )
+              ) ps
+              left outer join auth.users u on ps.user_id = u.id
+              order by args.key_index, ps.published_at
+            "#,
+            &names as &[&str],
+            &include_models as &[bool],
+            &bounds as &[DateTime<Utc>],
+            &limits as &[i64],
+            &backwards as &[bool],
+        )
+        .fetch_all(&self.0)
+        .await
+        .map_err(|e| format!("failed to fetch publication history: {e}"))?;
+
+        let mut pages: HashMap<SpecHistoryKey, Self::Value> = HashMap::new();
+        for row in rows {
+            // Ordinality counts from one.
+            let key = &keys[row.key_index as usize - 1];
+            let (items, _) = pages.entry(key.clone()).or_default();
+            items.push(SpecPublicationHistoryItem {
+                publication_id: row.publication_id,
+                catalog_type: row.catalog_type,
+                published_at: row.published_at,
+                user_id: row.user_id,
+                user_email: row.user_email,
+                user_avatar_url: row.user_avatar_url,
+                user_full_name: row.user_full_name,
+                detail: row.detail,
+                model: row.model,
+            });
+        }
+        for (key, (items, has_more)) in pages.iter_mut() {
+            *has_more = items.len() > key.limit;
+            if *has_more {
+                // The extra row is the one furthest from `bound`.
+                items.remove(if key.backward { 0 } else { key.limit });
+            }
+        }
+        Ok(pages)
     }
-    // keep rows in ascending order
-    Ok((rows, has_next))
 }
 
 #[cfg(test)]
@@ -553,6 +563,100 @@ mod test {
             "userCapability": null
           }
         }
+        "#);
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(path = "../../../fixtures", scripts("data_planes", "alice"))
+    )]
+    async fn publication_history_pages_each_spec(pool: sqlx::PgPool) {
+        let alice = uuid::Uuid::from_bytes([0x11; 16]);
+
+        // Two specs with interleaved publications, and one without any.
+        sqlx::query(
+            "INSERT INTO publication_specs (live_spec_id, pub_id, published_at, spec, spec_type, user_id)
+             SELECT id, p.pub_id::flowid, p.ts::timestamptz, spec, spec_type, $1
+             FROM live_specs JOIN (VALUES
+                 ('aliceCo/data/foo', '0000000000000021', '2024-01-01'),
+                 ('aliceCo/in/capture-foo', '0000000000000031', '2024-01-02'),
+                 ('aliceCo/data/foo', '0000000000000022', '2024-01-03'),
+                 ('aliceCo/in/capture-foo', '0000000000000032', '2024-01-04'),
+                 ('aliceCo/data/foo', '0000000000000023', '2024-01-05')
+             ) p(name, pub_id, ts) ON catalog_name = p.name",
+        )
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let server = crate::test_server::TestServer::start(
+            pool.clone(),
+            crate::test_server::snapshot(pool, false).await,
+        )
+        .await;
+        let token = server.make_access_token(alice, None);
+
+        let response: serde_json::Value = server
+            .graphql(
+                &serde_json::json!({"query": r#"
+                    fragment page on SpecPublicationHistoryItemConnection {
+                        edges { node { publicationId } }
+                        pageInfo { hasPreviousPage hasNextPage }
+                    }
+                    query {
+                        liveSpecs(by: { prefix: "aliceCo/" }) { edges { node {
+                            catalogName
+                            all: publicationHistory { ...page }
+                            first: publicationHistory(first: 2) { ...page }
+                            last: publicationHistory(last: 2) { ...page }
+                            after: publicationHistory(first: 1, after: "2024-01-02T00:00:00Z") { ...page }
+                            before: publicationHistory(last: 1, before: "2024-01-04T00:00:00Z") { ...page }
+                        } } }
+                    }
+                "#}),
+                Some(&token),
+            )
+            .await;
+        assert!(response.get("errors").is_none(), "{response}");
+
+        let mut lines = Vec::new();
+        for edge in response["data"]["liveSpecs"]["edges"].as_array().unwrap() {
+            let node = &edge["node"];
+            lines.push(node["catalogName"].as_str().unwrap().to_string());
+            for page in ["all", "first", "last", "after", "before"] {
+                let ids: Vec<&str> = node[page]["edges"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|edge| &edge["node"]["publicationId"].as_str().unwrap()[14..])
+                    .collect();
+                lines.push(format!(
+                    "  {page}: {ids:?} previous={} next={}",
+                    node[page]["pageInfo"]["hasPreviousPage"],
+                    node[page]["pageInfo"]["hasNextPage"],
+                ));
+            }
+        }
+        insta::assert_snapshot!(lines.join("\n"), @r#"
+        aliceCo/data/foo
+          all: ["21", "22", "23"] previous=false next=false
+          first: ["21", "22"] previous=false next=true
+          last: ["22", "23"] previous=true next=false
+          after: ["22"] previous=false next=true
+          before: ["22"] previous=true next=false
+        aliceCo/in/capture-foo
+          all: ["31", "32"] previous=false next=false
+          first: ["31", "32"] previous=false next=false
+          last: ["31", "32"] previous=false next=false
+          after: ["32"] previous=false next=false
+          before: ["31"] previous=false next=false
+        aliceCo/out/materialize-bar
+          all: [] previous=false next=false
+          first: [] previous=false next=false
+          last: [] previous=false next=false
+          after: [] previous=false next=false
+          before: [] previous=false next=false
         "#);
     }
 }
