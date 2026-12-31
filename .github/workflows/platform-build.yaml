@@ -68,7 +68,7 @@ jobs:
       - run: mise run ci:wasm-opt
       - run: mise run ci:package
 
-      - uses: actions/upload-artifact@v4.6.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: platform-build-${{ runner.os }}-${{ runner.arch }}
           path: ~/flow-package/**/*
