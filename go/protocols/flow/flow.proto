@@ -706,11 +706,17 @@ message OAuth2 {
   // to access user B's account. With the state check, the state will not be
   // available in user B's session, and therefore the state check will fail,
   // preventing the attack.
+  // config: the endpoint configuration
+  // code_challenge: the PKCE code challenge, derived from the code verifier
+  // code_challenge_method: the PKCE code challenge method, which is S256
   //
   // Variables available in Access Token request:
   // code: the code resulting from the suthorization step used to fetch the
   // token
   // client_secret: OAuth2 provider client secret
+  // config: the endpoint configuration
+  // code_verifier: the PKCE code verifier, which the provider checks against
+  // the authorization request's code_challenge
   //
   // Variables available on Refresh Token request:
   // refresh_token: the refresh token
@@ -740,8 +746,8 @@ message OAuth2 {
   // A json map that maps the response from the OAuth provider for Access Token
   // request to keys in the connector endpoint configuration.
   // If the connector supports refresh tokens, must include `refresh_token` and
-  // `expires_in`. If this mapping is not provided, the keys from the response
-  // are passed as-is to the connector config.
+  // `expires_in`. If this mapping is not provided, the response sets no keys in
+  // the connector config.
   map<string, bytes> access_token_response_json_map = 6 [
     (gogoproto.castvalue) = "encoding/json.RawMessage",
     json_name = "accessTokenResponseMap"

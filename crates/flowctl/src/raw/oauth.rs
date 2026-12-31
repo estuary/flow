@@ -26,12 +26,18 @@ pub struct Oauth {
     client_secret: String,
     /// The endpoint config you want to test with. This is the config for a
     /// sample user account that will perform the end-to-end consent flow
-    #[clap(long)]
+    #[clap(long, value_parser = parse_json)]
     endpoint_config: serde_json::Value,
     /// If the connector's oauth spec required needs any other values injected.
     /// This will match the `connectors.oauth2_injected_values` column in the database.
-    #[clap(long)]
+    #[clap(long, value_parser = parse_json)]
     injected_values: Option<serde_json::Value>,
+}
+
+// Unless it's given a parser, clap builds a `serde_json::Value` flag with
+// `From<String>`, which makes a JSON string instead of parsing the text.
+fn parse_json(input: &str) -> Result<serde_json::Value, serde_json::Error> {
+    serde_json::from_str(input)
 }
 
 const OAUTH_CREDENTIALS_KEY: &str = "credentials";
@@ -152,6 +158,7 @@ pub async fn do_oauth(
     struct AuthorizeResponse {
         url: String,
         state: String,
+        code_verifier: String,
     }
 
     let authorize_response_bytes = reqwest::Client::new()
@@ -185,7 +192,9 @@ pub async fn do_oauth(
     );
     println!("Opening authorize URL {}", authorize_response.url);
 
-    open::that(authorize_response.url)?;
+    if let Err(error) = open::that(&authorize_response.url) {
+        tracing::warn!(%error, "Couldn't open a browser. Open the authorize URL above yourself");
+    }
 
     let redirect_params = get_single_request_query(([127, 0, 0, 1], port)).await?;
 
@@ -200,6 +209,7 @@ pub async fn do_oauth(
             "oauth2_spec": oauth_spec
         },
         "state": authorize_response.state,
+        "code_verifier": authorize_response.code_verifier,
         "config": endpoint_config,
         "redirect_uri": redirect_uri
     });
@@ -221,9 +231,30 @@ pub async fn do_oauth(
         .header("apikey", ctx.config.get_pg_public_token())
         .json(&code_request_body)
         .send()
-        .await?
-        .json::<serde_json::Value>()
         .await?;
+
+    let status = code_response.status();
+    let code_response_bytes = code_response.bytes().await?;
+
+    if !status.is_success() {
+        bail!(
+            "Access token request failed with status {status}: {}",
+            String::from_utf8_lossy(&code_response_bytes)
+        );
+    }
+
+    let code_response = serde_json::from_slice::<serde_json::Value>(&code_response_bytes)
+        .with_context(|| {
+            let str = String::from_utf8_lossy(&code_response_bytes);
+            format!("Unexpected access-token response body: {str}")
+        })?;
+
+    // Some providers reject a token request with a success status and an
+    // error body. The edge function then finds none of the fields that
+    // `accessTokenResponseMap` names, and returns an empty object.
+    if code_response == serde_json::json!({}) {
+        bail!("Access token response held none of the fields in accessTokenResponseMap");
+    }
 
     println!(
         "🎉 Got access token response: \n{}",
@@ -271,5 +302,38 @@ where
         resp = rx => {
             return Ok(resp?)
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::Oauth;
+
+    #[derive(clap::Parser)]
+    struct Cli {
+        #[clap(flatten)]
+        oauth: Oauth,
+    }
+
+    #[test]
+    fn json_flags_are_parsed_as_json() {
+        let cli = <Cli as clap::Parser>::try_parse_from([
+            "oauth",
+            "--source=flow.yaml",
+            "--client-id=id",
+            "--client-secret=secret",
+            r#"--endpoint-config={"host":"example.com"}"#,
+            r#"--injected-values={"tenant":"acmeCo"}"#,
+        ])
+        .unwrap();
+
+        assert_eq!(
+            cli.oauth.endpoint_config,
+            serde_json::json!({"host": "example.com"})
+        );
+        assert_eq!(
+            cli.oauth.injected_values,
+            Some(serde_json::json!({"tenant": "acmeCo"}))
+        );
     }
 }

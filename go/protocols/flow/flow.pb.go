@@ -1726,8 +1726,8 @@ type OAuth2 struct {
 	// A json map that maps the response from the OAuth provider for Access Token
 	// request to keys in the connector endpoint configuration.
 	// If the connector supports refresh tokens, must include `refresh_token` and
-	// `expires_in`. If this mapping is not provided, the keys from the response
-	// are passed as-is to the connector config.
+	// `expires_in`. If this mapping is not provided, the response sets no keys in
+	// the connector config.
 	AccessTokenResponseJsonMap map[string]encoding_json.RawMessage `protobuf:"bytes,6,rep,name=access_token_response_json_map,json=accessTokenResponseMap,proto3,castvalue=encoding/json.RawMessage" json:"access_token_response_json_map,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 	// Template for refresh token URL, some providers require that the access
 	// token be refreshed.

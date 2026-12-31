@@ -1024,8 +1024,8 @@ pub struct OAuth2 {
     /// A json map that maps the response from the OAuth provider for Access Token
     /// request to keys in the connector endpoint configuration.
     /// If the connector supports refresh tokens, must include `refresh_token` and
-    /// `expires_in`. If this mapping is not provided, the keys from the response
-    /// are passed as-is to the connector config.
+    /// `expires_in`. If this mapping is not provided, the response sets no keys in
+    /// the connector config.
     #[prost(btree_map = "string, bytes", tag = "6")]
     pub access_token_response_json_map: ::prost::alloc::collections::BTreeMap<
         ::prost::alloc::string::String,

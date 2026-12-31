@@ -1377,7 +1377,7 @@
       "additionalProperties": false
     },
     "OAuth2": {
-      "description": "OAuth2 provider of a connector, which mirrors the OAuth2 of a connector's\nSpec response (and the CDK's `OAuth2Spec`).\n\nHeader and response-map values are strings, as the CDK's `OAuth2Spec`\nrequires. Templates are mustache templates. Every template may use `client_id` and\n`redirect_uri`. The authorization URL may also use `state`, the access\ntoken request may use `code` and `client_secret`, and the refresh token\nrequest may use `refresh_token` and `client_secret`.",
+      "description": "OAuth2 provider of a connector, which mirrors the OAuth2 of a connector's\nSpec response (and the CDK's `OAuth2Spec`).\n\nHeader and response-map values are strings, as the CDK's `OAuth2Spec`\nrequires. Templates are mustache templates. Every template may use\n`client_id` and `redirect_uri`. The authorization URL may also use `state`,\nthe endpoint configuration as `config`, and the PKCE values `code_challenge`\nand `code_challenge_method`. The access token request may also use `code`,\n`client_secret`, `config`, and the PKCE `code_verifier`. The refresh token\nrequest may use `refresh_token` and `client_secret`.",
       "type": "object",
       "properties": {
         "accessTokenBody": {
@@ -1396,8 +1396,8 @@
           "type": "string"
         },
         "accessTokenResponseMap": {
-          "title": "Mapping of the access token response into standard names.",
-          "description": "Keys are the standard RFC 6749 names (`access_token`, `refresh_token`,\nand `access_token_expires_at`), and values locate them in the\nprovider's response. Without a mapping, response keys are used as-is.",
+          "title": "Mapping of the access token response into credential fields.",
+          "description": "Keys name the credential fields that the response fills in, such as\n`refresh_token`. Values are JSON pointers into the provider's response,\nor mustache templates rendered with it. Without a mapping, the response\nfills in no fields.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
