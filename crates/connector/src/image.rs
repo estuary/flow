@@ -87,6 +87,10 @@ impl Declarations {
             })
             .transpose()?;
 
+        // A container start can't surface this: `flow-connector-init` signals
+        // that it's ready before it reads the image's argv.
+        _ = inspected.get_argv()?;
+
         Ok(Self {
             runtime_protocol,
             advertised_ports,
@@ -258,6 +262,10 @@ mod test {
                 },
                 "Env": [],
                 "ExposedPorts": {"111/tcp": {}}
+            }}]),
+            json!([{"Id": "test-image-id", "Config": {
+                "Labels": {"FLOW_RUNTIME_PROTOCOL": "derive"},
+                "Env": []
             }}]),
         ];
         let outcomes: Vec<_> = fixtures

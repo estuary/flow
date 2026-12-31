@@ -21,7 +21,7 @@ case "$step" in
         if [ "${3:-}" = --format ]; then
             echo 00000000000000000000000000000000000000000000000000000000000000aa
         else
-            echo '[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive"}}}]'
+            echo '[{"Id":"synthetic-image","Created":"2026-01-01T00:00:00Z","Config":{"Entrypoint":["connector"],"Env":[],"Labels":{"FLOW_RUNTIME_PROTOCOL":"derive"}}}]'
         fi
         ;;
     "network create")
