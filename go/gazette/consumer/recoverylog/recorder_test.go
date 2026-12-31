@@ -12,6 +12,7 @@ import (
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/brokertest"
 	"github.com/estuary/flow/go/gazette/message"
+	log "github.com/sirupsen/logrus"
 	gc "gopkg.in/check.v1"
 )
 
@@ -424,6 +425,132 @@ func (s *RecorderSuite) TestUpdatingRecordedLog(c *gc.C) {
 				{Author: otherAuthor, FirstSeqNo: 3, FirstOffset: 0, FirstChecksum: 0x61669370, LastSeqNo: 3}}},
 		},
 	})
+}
+
+func (s *RecorderSuite) TestExport(c *gc.C) {
+	var broker, cleanup = newBrokerAndLog(c)
+	defer cleanup()
+	defer broker.Tasks.Cancel()
+
+	var ctx = context.Background()
+	var rjc = pb.NewRoutedJournalClient(broker.Client(), pb.NoopDispatchRouter{})
+	var ajc = client.NewAppendService(ctx, rjc)
+
+	var offset = fenceLog(c, ajc, aRecoveryLog, anAuthor)
+	var fsm, _ = NewFSM(FSMHints{Log: aRecoveryLog})
+	var rec = NewRecorder(aRecoveryLog, fsm, anAuthor, "/strip", ajc)
+
+	var one = rec.RecordCreate("/strip/one")
+	rec.RecordWriteAt(one, []byte("hello"), 0)
+	rec.RecordLink("/strip/one", "/strip/another")
+	rec.RecordCreate("/strip/removed")
+	rec.RecordRemove("/strip/removed")
+
+	var state, err = rec.Export()
+	c.Assert(err, gc.IsNil)
+
+	// All recorded operations have committed, and precede the exported WriteHead.
+	var r = client.NewReader(ctx, rjc, pb.ReadRequest{Journal: aRecoveryLog})
+	content, err := io.ReadAll(r)
+	c.Check(err, gc.Equals, client.ErrOffsetNotYetAvailable)
+	c.Check(state.WriteHead, gc.Equals, int64(len(content)))
+
+	c.Check(state, gc.DeepEquals, RecorderState{
+		Hints: FSMHints{
+			Log: aRecoveryLog,
+			LiveNodes: []FnodeSegments{
+				{Fnode: 1, Segments: []Segment{
+					{Author: anAuthor, FirstSeqNo: 1, FirstOffset: offset, LastSeqNo: 3}}},
+			},
+		},
+		Links:        map[Fnode][]string{1: {"/another", "/one"}},
+		NextSeqNo:    6,
+		NextChecksum: rec.fsm.NextChecksum,
+		Author:       anAuthor,
+		Fence:        *anAuthor.Fence(),
+		WriteHead:    state.WriteHead,
+	})
+
+	// BuildHints returns exported hints, until they're updated.
+	hints, err := rec.BuildHints()
+	c.Check(err, gc.IsNil)
+	c.Check(hints, gc.DeepEquals, state.Hints)
+
+	// Continue the recording using only the exported state.
+	var next = NewRecorder(aRecoveryLog, resumeFSM(state), state.Author, "/other", ajc)
+	next.RecordWriteAt(one, []byte(" world"), 5)
+	next.RecordRemove("/other/another")
+	next.RecordCreate("/other/two")
+	nextHints, err := next.BuildHints()
+	c.Assert(err, gc.IsNil)
+
+	c.Check(rec.UpdateExportedHints(nextHints), gc.IsNil)
+	hints, err = rec.BuildHints()
+	c.Check(err, gc.IsNil)
+	c.Check(hints, gc.DeepEquals, nextHints)
+
+	// Hints which aren't valid of the log are refused, and change nothing.
+	c.Check(rec.UpdateExportedHints(FSMHints{Log: otherLog}), gc.ErrorMatches, "hints are of log .*")
+	c.Check(rec.UpdateExportedHints(FSMHints{Log: aRecoveryLog, LiveNodes: []FnodeSegments{{Fnode: 1}}}),
+		gc.ErrorMatches, "invalid hints: .*")
+	hints, err = rec.BuildHints()
+	c.Check(err, gc.IsNil)
+	c.Check(hints, gc.DeepEquals, nextHints)
+
+	// The hints play back to the files of both recorders.
+	var player, dir = NewPlayer(), c.MkDir()
+	player.InjectHandoff(otherAuthor)
+	c.Assert(player.Play(ctx, hints, dir, ajc), gc.IsNil)
+	c.Assert(player.Resolved.FSM, gc.NotNil)
+	expectFileContent(c, dir+"/one", "hello world")
+	expectFileContent(c, dir+"/two", "")
+	_, err = os.Stat(dir + "/another")
+	c.Check(os.IsNotExist(err), gc.Equals, true)
+
+	// The log is now fenced, so its hints are no longer the Recorder's to store.
+	_, err = rec.BuildHints()
+	c.Check(err, gc.ErrorMatches, ".*REGISTER_MISMATCH.*")
+
+	// It records nothing more, and can't be exported again.
+	c.Check(panicMessage(func() { rec.RecordCreate("/strip/three") }), gc.Equals, "operation of an exported Recorder")
+	c.Check(panicMessage(func() { _, _ = rec.Export() }), gc.Equals, "Recorder was already exported")
+}
+
+// panicMessage returns the message of the logrus panic of |fn|.
+func panicMessage(fn func()) (msg string) {
+	defer func() { msg = recover().(*log.Entry).Message }()
+	fn()
+	return ""
+}
+
+// resumeFSM builds the FSM of a Recorder which continues from |state|.
+func resumeFSM(state RecorderState) *FSM {
+	var fsm = &FSM{
+		NextSeqNo:    state.NextSeqNo,
+		NextChecksum: state.NextChecksum,
+		LastLog:      state.Hints.Log,
+		Properties:   make(map[string]string),
+		LiveNodes:    make(map[Fnode]*fnodeState),
+		Links:        make(map[string]Fnode),
+	}
+	for _, p := range state.Hints.Properties {
+		fsm.Properties[p.Path] = p.Content
+	}
+	for _, n := range state.Hints.LiveNodes {
+		var node = &fnodeState{Links: make(map[string]struct{})}
+		for _, segment := range n.Segments {
+			if segment.Log == "" {
+				segment.Log = state.Hints.Log
+			}
+			node.Segments = append(node.Segments, segment)
+		}
+		for _, link := range state.Links[n.Fnode] {
+			node.Links[link] = struct{}{}
+			fsm.Links[link] = n.Fnode
+		}
+		fsm.LiveNodes[n.Fnode] = node
+	}
+	return fsm
 }
 
 func (s *RecorderSuite) parseOp(c *gc.C, br *bufio.Reader) RecordedOp {

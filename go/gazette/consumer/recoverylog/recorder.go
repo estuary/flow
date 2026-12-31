@@ -2,10 +2,13 @@ package recoverylog
 
 import (
 	"bufio"
+	"fmt"
 	"io/ioutil"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
@@ -78,6 +81,32 @@ type Recorder struct {
 	writeHead int64
 	// Scratch buffer for framing RecordedOps.
 	buf []byte
+	// If non-nil, this Recorder's state was exported and it records no further
+	// operations. These are the latest FSMHints of the recording: those which
+	// were exported, or newer ones of the process which continues it. Like
+	// |fsm|, it's accessed only while holding the journal lock of lockAndBeginTxn.
+	exportedHints *FSMHints
+}
+
+// RecorderState is the state of a Recorder from which another process may
+// continue its recording, in the same directory (see Recorder.Dir) and under the
+// same Author. Its Hints are shared with the Recorder, and must not be modified.
+type RecorderState struct {
+	// Hints of the Recorder, which also hold the recovery log being recorded.
+	Hints FSMHints
+	// Links are the current paths of each live Fnode of Hints, in sorted order.
+	// As in a RecordedOp, "/file" is a file at the root of the Recorder's Dir.
+	Links map[Fnode][]string
+	// NextSeqNo and NextChecksum are those of the next operation to record.
+	NextSeqNo    int64
+	NextChecksum uint32
+	// Author of the Recorder, and of the operations which continue it.
+	Author Author
+	// Fence is the journal register which every further append must check,
+	// so that it fails if a future Player fences the log.
+	Fence pb.LabelSet
+	// WriteHead is a lower bound on the offset of the next operation.
+	WriteHead int64
 }
 
 // NewRecorder builds and returns a new *Recorder.
@@ -239,19 +268,92 @@ func (r *Recorder) RecordRename(src, target string) {
 
 // BuildHints returns FSMHints which may be played back to fully reconstruct the
 // local filesystem state observed by this Recorder. It may block while pending
-// operations sync to the log.
+// operations sync to the log. If this Recorder was exported, the hints are those
+// last given to UpdateExportedHints, or else those which were exported.
 func (r *Recorder) BuildHints() (FSMHints, error) {
 	// We must be careful to not return FSMHints which reference operations
 	// not yet committed to the log. Wrap BuildHints within a write-barrier
 	// transaction, both to protect FSM from concurrent modification, and to
 	// ensure we don't return constructed hints until all operations involved
 	// in their construction have already committed.
+	//
+	// Exported hints need the barrier too. An Export may still be awaiting the
+	// commit of operations which they reference. It also confirms that the log
+	// hasn't been fenced.
 	var txn = r.lockAndBeginTxn(nil)
-	var hints = r.fsm.BuildHints(r.log)
+	var hints FSMHints
+	if r.exportedHints != nil {
+		hints = *r.exportedHints
+	} else {
+		hints = r.fsm.BuildHints(r.log)
+	}
 	r.unlockAndReleaseTxn(txn)
 
 	<-txn.Done()
 	return hints, txn.Err()
+}
+
+// Export returns the RecorderState from which another process may continue this
+// recording, after all operations recorded so far have committed to the log.
+//
+// The Recorder records nothing more, even if Export returns an error: recording
+// a further operation, or a second Export, panics. BuildHints returns the
+// exported hints until UpdateExportedHints provides newer ones.
+func (r *Recorder) Export() (RecorderState, error) {
+	var txn = r.lockAndBeginTxn(nil)
+
+	if r.exportedHints != nil {
+		log.WithField("log", r.log).Panic("Recorder was already exported")
+	}
+
+	var state = RecorderState{
+		Hints:        r.fsm.BuildHints(r.log),
+		Links:        make(map[Fnode][]string, len(r.fsm.LiveNodes)),
+		NextSeqNo:    r.fsm.NextSeqNo,
+		NextChecksum: r.fsm.NextChecksum,
+		Author:       r.author,
+		Fence:        *r.author.Fence(),
+	}
+	for fnode, node := range r.fsm.LiveNodes {
+		state.Links[fnode] = slices.Sorted(maps.Keys(node.Links))
+	}
+	var hints = state.Hints
+	r.exportedHints = &hints
+	r.unlockAndReleaseTxn(txn)
+
+	<-txn.Done()
+	if err := txn.Err(); err != nil {
+		return RecorderState{}, err
+	}
+	state.WriteHead = txn.Response().Commit.End
+
+	return state, nil
+}
+
+// UpdateExportedHints sets the FSMHints which BuildHints returns, to those
+// built by the process which continues this exported Recorder. Every operation
+// they reference must have committed.
+//
+// Calls must be ordered as the hints were built. The pruner may delete log which
+// the latest hints don't reference. Playing older hints would then silently
+// recover an older state.
+//
+// A nil error doesn't mean that the log is still ours: BuildHints checks that.
+func (r *Recorder) UpdateExportedHints(hints FSMHints) error {
+	if hints.Log != r.log {
+		return fmt.Errorf("hints are of log %q, but the exported Recorder is of %q", hints.Log, r.log)
+	} else if _, _, err := hints.LiveLogSegments(); err != nil {
+		return fmt.Errorf("invalid hints: %w", err)
+	}
+
+	var txn = r.lockAndBeginTxn(nil)
+	if r.exportedHints == nil {
+		log.WithField("log", r.log).Panic("Recorder wasn't exported")
+	}
+	r.exportedHints = &hints
+	r.unlockAndReleaseTxn(txn)
+
+	return nil
 }
 
 // Barrier issues a zero-byte append which will not commence until |waitFor|
@@ -323,6 +425,9 @@ func (r *Recorder) unlockAndReleaseTxn(txn *client.AsyncAppend) {
 }
 
 func (r *Recorder) process(op RecordedOp, bw *bufio.Writer) {
+	if r.exportedHints != nil {
+		log.WithFields(log.Fields{"op": op, "log": r.log}).Panic("operation of an exported Recorder")
+	}
 	op.Author = r.author
 	op.SeqNo = r.fsm.NextSeqNo
 	op.Checksum = r.fsm.NextChecksum
