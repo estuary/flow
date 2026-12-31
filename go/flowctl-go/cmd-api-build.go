@@ -1,14 +1,11 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"net/url"
 	"path/filepath"
-	"time"
 
-	"github.com/estuary/flow/go/bindings"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	mbp "github.com/estuary/flow/go/gazette/mainboilerplate"
 	"github.com/estuary/flow/go/protocols/catalog"
@@ -28,7 +25,7 @@ type apiBuild struct {
 	Diagnostics mbp.DiagnosticsConfig `group:"Debug" namespace:"debug" env-namespace:"DEBUG"`
 }
 
-func (cmd apiBuild) execute(ctx context.Context) error {
+func (cmd apiBuild) execute() error {
 	var sourceType pf.ContentType
 	switch cmd.SourceType {
 	case "catalog":
@@ -37,8 +34,7 @@ func (cmd apiBuild) execute(ctx context.Context) error {
 		sourceType = pf.ContentType_JSON_SCHEMA
 	}
 
-	var args = bindings.BuildArgs{
-		Context: ctx,
+	var args = catalog.BuildArgs{
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:          cmd.BuildID,
 			BuildDb:          cmd.BuildDB,
@@ -48,7 +44,7 @@ func (cmd apiBuild) execute(ctx context.Context) error {
 		},
 		FileRoot: cmd.FileRoot,
 	}
-	if err := bindings.BuildCatalog(args); err != nil {
+	if err := catalog.Build(args); err != nil {
 		return err
 	}
 
@@ -81,8 +77,6 @@ func (cmd apiBuild) execute(ctx context.Context) error {
 func (cmd apiBuild) Execute(_ []string) error {
 	defer mbp.InitDiagnosticsAndRecover(cmd.Diagnostics)()
 	mbp.InitLog(cmd.Log)
-	var ctx, cancelFn = context.WithTimeout(context.Background(), executeTimeout)
-	defer cancelFn()
 
 	log.WithFields(log.Fields{
 		"config":    cmd,
@@ -91,7 +85,7 @@ func (cmd apiBuild) Execute(_ []string) error {
 	}).Debug("flowctl configuration")
 	pb.RegisterGRPCDispatcher("local")
 
-	return cmd.execute(ctx)
+	return cmd.execute()
 }
 
 func scopeToPathAndPtr(source, scope string) (path, ptr string) {
@@ -131,5 +125,3 @@ func scopeToPathAndPtr(source, scope string) (path, ptr string) {
 var green = color.New(color.FgGreen).SprintFunc()
 var yellow = color.New(color.FgYellow).SprintFunc()
 var red = color.New(color.FgRed).SprintFunc()
-
-const executeTimeout = time.Minute * 5

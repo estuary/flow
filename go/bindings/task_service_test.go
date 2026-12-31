@@ -24,16 +24,15 @@ import (
 func TestSimpleDerive(t *testing.T) {
 	pb.RegisterGRPCDispatcher("local") // Required (only) by sqlite.InProcessServer.
 
-	var args = BuildArgs{
-		Context:  context.Background(),
-		FileRoot: "./testdata",
+	var args = catalog.BuildArgs{
+		FileRoot: "../protocols/catalog/testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "9999999999999999",
 			BuildDb:    path.Join(t.TempDir(), "build.db"),
 			Source:     "file:///build.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var collection *pf.CollectionSpec
 

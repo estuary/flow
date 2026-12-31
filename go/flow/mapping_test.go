@@ -7,7 +7,6 @@ import (
 	"path"
 	"testing"
 
-	"github.com/estuary/flow/go/bindings"
 	"github.com/estuary/flow/go/gazette/broker/client"
 	pb "github.com/estuary/flow/go/gazette/broker/protocol"
 	"github.com/estuary/flow/go/gazette/brokertest"
@@ -186,8 +185,7 @@ func TestPublisherMappingIntegration(t *testing.T) {
 }
 
 func buildCombineFixtures(t *testing.T) []Mappable {
-	var args = bindings.BuildArgs{
-		Context:  context.Background(),
+	var args = catalog.BuildArgs{
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "4444444444444444",
@@ -195,7 +193,7 @@ func buildCombineFixtures(t *testing.T) []Mappable {
 			Source:     "file:///mapping_test.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, bindings.BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var spec *pf.CollectionSpec
 	require.NoError(t, catalog.Extract(args.BuildDb, func(db *sql.DB) (err error) {

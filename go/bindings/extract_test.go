@@ -1,7 +1,6 @@
 package bindings
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"math"
@@ -60,8 +59,7 @@ func TestExtractorBasic(t *testing.T) {
 }
 
 func TestExtractorValidation(t *testing.T) {
-	var args = BuildArgs{
-		Context:  context.Background(),
+	var args = catalog.BuildArgs{
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "8888888888888888",
@@ -69,7 +67,7 @@ func TestExtractorValidation(t *testing.T) {
 			Source:     "file:///int-string.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var collection *pf.CollectionSpec
 

@@ -1,14 +1,12 @@
 package flow
 
 import (
-	"context"
 	"database/sql"
 	"net/url"
 	"path"
 	"runtime"
 	"testing"
 
-	"github.com/estuary/flow/go/bindings"
 	"github.com/estuary/flow/go/protocols/catalog"
 	pf "github.com/estuary/flow/go/protocols/flow"
 	"github.com/stretchr/testify/require"
@@ -56,8 +54,7 @@ func TestBuildReferenceCounting(t *testing.T) {
 
 func TestBuildLazyInitAndReuse(t *testing.T) {
 	var dir = t.TempDir()
-	var args = bindings.BuildArgs{
-		Context:  context.Background(),
+	var args = catalog.BuildArgs{
 		FileRoot: "./testdata",
 		BuildAPI_Config: pf.BuildAPI_Config{
 			BuildId:    "6666666666666666",
@@ -65,7 +62,7 @@ func TestBuildLazyInitAndReuse(t *testing.T) {
 			Source:     "file:///specs_test.flow.yaml",
 			SourceType: pf.ContentType_CATALOG,
 		}}
-	require.NoError(t, bindings.BuildCatalog(args))
+	require.NoError(t, catalog.Build(args))
 
 	var builds, err = NewBuildService("file://" + dir + "/")
 	require.NoError(t, err)
