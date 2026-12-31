@@ -41,15 +41,15 @@ expression: email.body
         <div class="divider"></div>
         <div class="email-content">
             <p class="body-text">
-                Your Estuary capture <span class="identifier">acmeCo/test/capture</span> has encountered errors during the auto-discover process. This means Estuary was unable to automatically detect and update changes to your source schema or tables. To troubleshoot please:
-            </p>
-            <ul>
-                <li><a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">Visit the task status and logs</a> for more information about the error</li>
-                <li>If you need help, please reach out to our team via <a href="https://go.estuary.dev/slack">Slack</a> (#support and #ask-ai) or reply to this email</li>
-            </ul>
-            <p class="body-text">
-                We're here to help your data pipelines run smoothly.
-            </p>            <div class="signature">
+    Your Estuary capture <span class="identifier">acmeCo/test/capture</span> has encountered errors during the auto-discover process. This means Estuary was unable to automatically detect and update changes to your source schema or tables. To troubleshoot please:
+</p>
+<ul>
+    <li><a href="http://dashboard.estuary.test/captures/details/overview?catalogName=acmeCo/test/capture" target="_blank" rel="noopener">Visit the task status and logs</a> for more information about the error</li>
+    <li>If you need help, please reach out to our team via <a href="https://go.estuary.dev/slack">Slack</a> (#support and #ask-ai) or reply to this email</li>
+</ul>
+<p class="body-text">
+    We're here to help your data pipelines run smoothly.
+</p>            <div class="signature">
                 Thanks,<br>
                 Estuary Team
             </div>

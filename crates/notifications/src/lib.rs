@@ -130,6 +130,9 @@ impl Renderer {
         );
         let mut hb = handlebars::Handlebars::new();
         hb.set_strict_mode(true);
+        // Otherwise the indentation of a partial's tag is added to every line of
+        // the values it renders, which shows within a <pre>.
+        hb.set_prevent_indent(true);
 
         if cfg!(test) {
             hb.set_dev_mode(true);
@@ -911,7 +914,7 @@ mod tests {
                             binding(
                                 &["public", "orders"],
                                 "acmeCo/test/orders",
-                                "group-by key changed from [\"id\"] to [\"order_id\"]",
+                                "group-by key changed from [\"id\"] to [\"order_id\"]\n\nThis binding was disabled because its source collection uses Estuary trial storage as its primary store.",
                             ),
                             binding(
                                 &["customers"],
