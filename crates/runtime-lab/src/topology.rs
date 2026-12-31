@@ -39,6 +39,10 @@ pub struct Host {
     pub sidecar: Process,
     #[serde(default)]
     pub connectors: Node,
+    /// Serve the host's shards from its sidecar, on the sidecar's one tokio
+    /// runtime, rather than from a reactor which gives each its own.
+    #[serde(default)]
+    pub shared_runtime: bool,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -53,6 +57,13 @@ pub struct Process {
     /// Extra arguments of the process's subcommand.
     #[serde(default)]
     pub args: Vec<String>,
+}
+
+impl Process {
+    fn is_empty(&self) -> bool {
+        let Self { cgroup, env, args } = self;
+        cgroup.is_empty() && env.is_empty() && args.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
@@ -98,7 +109,7 @@ impl Topology {
         anyhow::ensure!(!self.hosts.is_empty(), "topology has no hosts");
         anyhow::ensure!(!self.tasks.is_empty(), "topology has no tasks");
 
-        for name in self.hosts.keys() {
+        for (name, host) in &self.hosts {
             anyhow::ensure!(
                 !name.is_empty()
                     && name
@@ -119,6 +130,10 @@ impl Topology {
                 format!("{name}-sidecar").len() <= THREAD_NAME_MAX,
                 "host name {name:?} is too long: at most {} bytes, so that its thread names fit",
                 THREAD_NAME_MAX - "-sidecar".len(),
+            );
+            anyhow::ensure!(
+                !host.shared_runtime || host.reactor.is_empty(),
+                "host {name} has a sharedRuntime, so it runs no reactor to configure"
             );
         }
         if let Some(rate) = self.max_append_rate {
@@ -247,6 +262,10 @@ maxAppendRate: 0
             (
                 "catalog: c\nhosts: {broker: {}}\ntasks: {a/b: {shards: [broker]}}",
                 "is reserved",
+            ),
+            (
+                "catalog: c\nhosts: {h1: {sharedRuntime: true, reactor: {args: [a]}}}\ntasks: {a/b: {shards: [h1]}}",
+                "runs no reactor",
             ),
         ] {
             let topology: Topology = serde_yaml::from_str(fixture).unwrap();

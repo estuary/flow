@@ -5,7 +5,8 @@ use anyhow::Context;
 use std::io::{Read, Write};
 
 /// Environment variable naming the cgroup of the host's connectors. The
-/// controller sets it on each reactor, whose `local:` connectors inherit it.
+/// controller sets it on the process serving the host's shards, whose `local:`
+/// connectors inherit it.
 pub const CGROUP_ENV: &str = "RUNTIME_LAB_CONNECTORS_CGROUP";
 
 /// Serve the connector protocol over stdin and stdout with the protobuf codec
@@ -13,9 +14,9 @@ pub const CGROUP_ENV: &str = "RUNTIME_LAB_CONNECTORS_CGROUP";
 /// to at most one response. Responses to a whole read are written at once.
 ///
 /// It first moves the process into its host's connectors cgroup, before any
-/// work, so its usage is accounted and limited apart from the reactor's:
-/// connectors are children of the reactor, and would otherwise run (and be
-/// throttled) within it.
+/// work, so its usage is accounted and limited apart from the runtime's:
+/// connectors are children of the process serving their shard, and would
+/// otherwise run (and be throttled) within its cgroup.
 ///
 /// An error ends the connector, logged as `{name} failed`.
 pub fn serve<Request, Response>(

@@ -20,6 +20,7 @@ hosts:
     connectors:
       cgroup: { cpuset.cpus: "0-1" }
   h2: {}                                        # an unconstrained host
+  h3: { sharedRuntime: true }                   # its sidecar serves its shards, on one tokio runtime
 
 tasks:
   acmeCo/lab/sink:                  # a capture, materialization, or derivation of the catalog
@@ -38,7 +39,8 @@ maxAppendRate: 0                    # bytes/s of every journal tasks write; 0 is
 
 - **`hosts.<name>`** — a host, named `[a-z0-9-]+` of at most 7 bytes, so that
   its thread names (`h1-sidecar`, `h1-t0-s000`) fit Linux's 15-byte limit.
-  Each host runs one sidecar, and one reactor if any shard is placed on it.
+  Each host runs one sidecar, and one reactor if any shard is placed on it
+  (unless it has a `sharedRuntime`).
 - **`cgroup`** — raw cgroup v2 interface files, written as the node is created,
   before its process starts. They're the same files an operator or script
   writes during a run, so there's one vocabulary for starting limits and live
@@ -48,6 +50,14 @@ maxAppendRate: 0                    # bytes/s of every journal tasks write; 0 is
 - **`reactor.env` / `sidecar.env`**, **`reactor.args` / `sidecar.args`** —
   plain environment and arguments. No special fields: run `runtime-lab
   sidecar --help` for sidecar arguments.
+- **`sharedRuntime`** — serve the host's shards from its sidecar, on the
+  sidecar's one tokio runtime (default false). The host then runs no reactor,
+  and may not configure one. Its shards' CPU counts as the sidecar's, under
+  threads named `<host>-sidecar`. Size the runtime with the sidecar's
+  `--worker-threads`. To compare with a host which runs a reactor, set limits
+  on the host node, and compare the CPU of whole hosts. The sidecar's
+  `cpu.weight` defaults to 200, the sum of a reactor's and sidecar's, so
+  connectors have the same share of a contended host either way.
 - **`tasks.<name>.shards`** — its length is the task's shard count, which is
   `rclockSplits` × the number of key splits. Shards are split evenly, and
   ordered key-major: key split *k*, r-clock split *r* is shard
@@ -80,6 +90,7 @@ Common knobs of a reproduction, by where they live:
 | CPU bandwidth or cores of a host, or of one process | `cgroup: {cpu.max, cpuset.cpus, cpu.weight}` at a host or child node |
 | Memory pressure | `memory.high` (reclaims and throttles above it), `memory.max` (OOM-kills: a failure) |
 | Disk bandwidth or IOPS | `io.max` (`"<major>:<minor> rbps=… wbps=… riops=… wiops=…"`) |
+| One tokio runtime for a host's shards, or one for each | `sharedRuntime` |
 | Tokio worker threads per shard | reactor `env: {FLOW_RUNTIME_WORKER_THREADS}` |
 | Journal flow control, and so partition splits | `maxAppendRate` |
 | Broker CPU or IO, kept apart from hosts | `broker: {cgroup: ...}` |

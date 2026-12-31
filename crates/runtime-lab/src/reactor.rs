@@ -22,13 +22,90 @@ pub struct Args {
     host: String,
     /// Shard to serve, as `LABEL,TASK,SOCKET`. Repeated for each shard.
     #[clap(long = "shard", required = true)]
-    shards: Vec<String>,
+    shards: Vec<Shard>,
     /// Path to which readiness (pid and admin port) is written once serving.
     #[clap(long)]
     ready_file: std::path::PathBuf,
     /// Endpoint of the run's broker, to which shards publish.
     #[clap(long)]
     broker: String,
+}
+
+/// A shard to serve, on its own Unix socket.
+#[derive(Debug, Clone)]
+pub struct Shard {
+    pub label: String,
+    pub task: String,
+    pub socket: std::path::PathBuf,
+}
+
+impl std::fmt::Display for Shard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{},{},{}", self.label, self.task, self.socket.display())
+    }
+}
+
+impl std::str::FromStr for Shard {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> anyhow::Result<Self> {
+        let [label, task, socket] = s.splitn(3, ',').collect::<Vec<_>>()[..] else {
+            anyhow::bail!("{s:?} is not LABEL,TASK,SOCKET");
+        };
+        Ok(Self {
+            label: label.to_string(),
+            task: task.to_string(),
+            socket: socket.into(),
+        })
+    }
+}
+
+/// Serves shards of a host, each on the tokio runtime which calls `serve`.
+pub struct ShardServer {
+    connector_router: std::sync::Arc<dyn proto_grpc::connector::Router>,
+    publisher: runtime_next::JournalPublisherFactory,
+    registry: service_kit::Registry,
+}
+
+impl ShardServer {
+    pub fn new(broker: String, registry: service_kit::Registry) -> Self {
+        Self {
+            // Reference connectors take no secrets.
+            connector_router: runtime_local::local_router(
+                String::new(),
+                registry.clone(),
+                std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
+            ),
+            publisher: runtime_next::JournalPublisherFactory::new(crate::journal_client_factory(
+                broker,
+            )),
+            registry,
+        }
+    }
+
+    /// Bind the socket of `shard`, and spawn its service onto the current runtime.
+    pub async fn serve(&self, shard: &Shard) -> anyhow::Result<()> {
+        let service = runtime_next::shard::Service::new(
+            self.connector_router.clone(),
+            None,
+            shard.task.clone(),
+            self.publisher.clone(),
+            runtime_next::TracingLoggerFactory,
+            self.registry.clone(),
+            None, // No AuthN+AuthZ signer (local loopback).
+            runtime_next::shard::Disks::Persistent { uds_path: None },
+        );
+        let listener = tokio::net::UnixListener::bind(&shard.socket)
+            .with_context(|| format!("binding {}", shard.socket.display()))?;
+
+        tokio::spawn(
+            tonic::transport::Server::builder()
+                .add_service(service.into_tonic_service())
+                .serve_with_incoming(tokio_stream::wrappers::UnixListenerStream::new(listener)),
+        );
+        tracing::info!(label = shard.label, task = shard.task, "serving shard");
+        Ok(())
+    }
 }
 
 pub fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<()> {
@@ -59,47 +136,16 @@ pub fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<()> {
     let admin_port = admin_listener.local_addr()?.port();
     control.spawn(async move { axum::serve(admin_listener, admin).await });
 
-    // Reference connectors take no secrets.
-    let connector_router = runtime_local::local_router(
-        String::new(),
-        registry.clone(),
-        std::sync::Arc::new(flow_client_next::secret_resolver::NoOp),
-    );
-    let publisher =
-        runtime_next::JournalPublisherFactory::new(crate::journal_client_factory(broker));
-
+    let server = ShardServer::new(broker, registry);
     let mut runtimes = Vec::new();
     for shard in &shards {
-        let [label, task, socket] = shard.splitn(3, ',').collect::<Vec<_>>()[..] else {
-            anyhow::bail!("--shard {shard:?} is not LABEL,TASK,SOCKET");
-        };
-
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(worker_threads)
-            .thread_name(label)
+            .thread_name(&shard.label)
             .enable_all()
             .build()?;
 
-        let service = runtime_next::shard::Service::new(
-            connector_router.clone(),
-            None,
-            task.to_string(),
-            publisher.clone(),
-            runtime_next::TracingLoggerFactory,
-            registry.clone(),
-            None, // No AuthN+AuthZ signer (local loopback).
-            runtime_next::shard::Disks::Persistent { uds_path: None },
-        );
-        let listener = runtime
-            .block_on(async { tokio::net::UnixListener::bind(socket) })
-            .with_context(|| format!("binding {socket}"))?;
-
-        runtime.spawn(
-            tonic::transport::Server::builder()
-                .add_service(service.into_tonic_service())
-                .serve_with_incoming(tokio_stream::wrappers::UnixListenerStream::new(listener)),
-        );
-        tracing::info!(label, task, socket, worker_threads, "serving shard");
+        runtime.block_on(server.serve(shard))?;
         runtimes.push(runtime);
     }
 
@@ -122,4 +168,21 @@ pub fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<()> {
     }
     control.shutdown_background();
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn shard_argument_round_trips() {
+        let arg = "h1-t0-s000,acmeCo/lab/sink,/run/a,b.sock";
+        let shard: super::Shard = arg.parse().unwrap();
+        insta::assert_debug_snapshot!(shard, @r#"
+        Shard {
+            label: "h1-t0-s000",
+            task: "acmeCo/lab/sink",
+            socket: "/run/a,b.sock",
+        }
+        "#);
+        assert_eq!(shard.to_string(), arg);
+    }
 }

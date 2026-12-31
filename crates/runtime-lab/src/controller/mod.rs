@@ -553,11 +553,35 @@ async fn start_hosts(
     // shards dial their sidecar, and the shard-zero sidecar's Leader.
     let mut started = Vec::new();
     for (name, host) in &topology.hosts {
+        let shard_args: Vec<String> = shard_plans
+            .iter()
+            .filter(|plan| &plan.host == name)
+            .map(|plan| {
+                let shard = crate::reactor::Shard {
+                    label: plan.label.clone(),
+                    task: plan.task.clone(),
+                    socket: manifest.tasks[&plan.task].shards[plan.shard_index]
+                        .socket
+                        .clone(),
+                };
+                format!("--shard={shard}")
+            })
+            .collect();
         let cgroup = cgroup_root.join(name);
         crate::cgroup::create(&cgroup, &host.cgroup)?;
         crate::cgroup::enable_controllers(&cgroup)?;
-        crate::cgroup::create(&cgroup.join("reactor"), &host.reactor.cgroup)?;
-        crate::cgroup::create(&cgroup.join("sidecar"), &host.sidecar.cgroup)?;
+        let mut sidecar_cgroup = host.sidecar.cgroup.clone();
+        if host.shared_runtime {
+            // A contended host splits its CPU by weight, and each node's default
+            // is 100. Give the sidecar what a reactor and sidecar have together,
+            // so that connectors compete with the same share in either case.
+            sidecar_cgroup
+                .entry("cpu.weight".to_string())
+                .or_insert_with(|| "200".to_string());
+        } else {
+            crate::cgroup::create(&cgroup.join("reactor"), &host.reactor.cgroup)?;
+        }
+        crate::cgroup::create(&cgroup.join("sidecar"), &sidecar_cgroup)?;
         crate::cgroup::create(&cgroup.join("connectors"), &host.connectors.cgroup)?;
 
         let dir = run_dir.join("hosts").join(name);
@@ -576,13 +600,17 @@ async fn start_hosts(
             .arg(format!("--broker={broker}"))
             .args(&host.sidecar.args)
             .envs(&host.sidecar.env);
+        if host.shared_runtime {
+            cmd.args(&shard_args)
+                .env(crate::connector::CGROUP_ENV, cgroup.join("connectors"));
+        }
         let child = crate::cgroup::spawn_into(&mut cmd, &cgroup.join("sidecar"))?;
         children.push(format!("{name}/sidecar"), child);
 
-        started.push((name, host, cgroup, dir, host_data));
+        started.push((name, host, shard_args, cgroup, dir, host_data));
     }
 
-    for (name, host, cgroup, dir, host_data) in started {
+    for (name, host, shard_args, cgroup, dir, host_data) in started {
         let sidecar = children
             .await_ready(&format!("{name}/sidecar"), &dir.join("sidecar.ready.json"))
             .await?;
@@ -591,8 +619,7 @@ async fn start_hosts(
             .clone()
             .context("sidecar reported no endpoint")?;
 
-        let shards: Vec<_> = shard_plans.iter().filter(|p| &p.host == name).collect();
-        let reactor = if shards.is_empty() {
+        let reactor = if shard_args.is_empty() || host.shared_runtime {
             None
         } else {
             let mut cmd = host_command(&exe, &dir.join("reactor.log"), &host_data.join("tmp"))?;
@@ -602,17 +629,9 @@ async fn start_hosts(
                     "--ready-file={}",
                     dir.join("reactor.ready.json").display()
                 ))
-                .arg(format!("--broker={broker}"));
-            for plan in &shards {
-                let socket = &manifest.tasks[&plan.task].shards[plan.shard_index].socket;
-                cmd.arg(format!(
-                    "--shard={},{},{}",
-                    plan.label,
-                    plan.task,
-                    socket.display()
-                ));
-            }
-            cmd.args(&host.reactor.args)
+                .arg(format!("--broker={broker}"))
+                .args(&shard_args)
+                .args(&host.reactor.args)
                 .envs(&host.reactor.env)
                 .env(crate::connector::CGROUP_ENV, cgroup.join("connectors"));
 
@@ -688,17 +707,19 @@ async fn drive_run(
             name: name.clone(),
             path: host.cgroup.clone(),
         });
-        for role in ["reactor", "sidecar", "connectors"] {
-            nodes.push(sampler::Node {
-                name: format!("{name}/{role}"),
-                path: host.cgroup.join(role),
-            });
-        }
+        nodes.push(sampler::Node {
+            name: format!("{name}/connectors"),
+            path: host.connectors_cgroup.clone(),
+        });
         for (role, process) in [
             ("reactor", host.reactor.as_ref()),
             ("sidecar", Some(&host.sidecar)),
         ] {
             let Some(process) = process else { continue };
+            nodes.push(sampler::Node {
+                name: format!("{name}/{role}"),
+                path: process.cgroup.clone(),
+            });
             let admin_port = process
                 .admin_port
                 .expect("host processes serve an admin surface");

@@ -5,6 +5,9 @@
 //! Unlike production, journal reads authorize with the user's token rather
 //! than data-plane keys, peer AuthN is disarmed (everything is loopback), and
 //! Leaders publish stats and ACK intents to the run's own broker.
+//!
+//! On a host with a `sharedRuntime`, it also serves the host's shards, on the
+//! one tokio runtime of the process.
 
 use anyhow::Context;
 
@@ -33,6 +36,9 @@ pub struct Args {
     /// Endpoint of the run's broker, to which Leaders publish.
     #[clap(long)]
     broker: String,
+    /// Shard to also serve, as `LABEL,TASK,SOCKET`. Repeated for each shard.
+    #[clap(long = "shard")]
+    shards: Vec<crate::reactor::Shard>,
 }
 
 pub fn run(args: Args, registry: service_kit::Registry) -> anyhow::Result<()> {
@@ -56,12 +62,20 @@ async fn serve(args: Args, registry: service_kit::Registry) -> anyhow::Result<()
         shuffle_disk_limit,
         ready_file,
         broker,
+        shards,
     } = args;
 
     let admin = service_kit::admin::build_router("runtime-lab-sidecar", registry.clone());
     let admin_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let admin_port = admin_listener.local_addr()?.port();
     tokio::spawn(async move { axum::serve(admin_listener, admin).await });
+
+    if !shards.is_empty() {
+        let shard_server = crate::reactor::ShardServer::new(broker.clone(), registry.clone());
+        for shard in &shards {
+            shard_server.serve(shard).await?;
+        }
+    }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
