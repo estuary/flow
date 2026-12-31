@@ -329,12 +329,13 @@ impl HeadIdle {
             uuid::Clock::delta(now, self.extents.open)
         };
         let combiner_bytes = self.combiner_usage_bytes.iter().copied().max().unwrap_or(0);
-        let (read_docs, read_bytes) = self
+        let read_bytes = self.extents.frontier.bytes_read().max(0) as u64;
+        let read_docs = self
             .extents
             .bindings
             .values()
-            .map(|e| (e.sourced.docs_total, e.sourced.bytes_total))
-            .fold((0, 0), |(a1, a2), (b1, b2)| (a1 + b1, a2 + b2));
+            .map(|e| e.sourced.docs_total)
+            .sum();
 
         let close_policy::Decision {
             may_extend,
@@ -1603,21 +1604,8 @@ mod tests {
         task.sync_seed = 0; // No jitter.
 
         let t0 = uuid::Clock::from_unix(1_700_000_000, 0);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_010, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.now = uuid::Clock::from_unix(1_700_000_010, 0);
 
         let mut tail = Tail::Done(TailDone::default());
         let mut head = Head::Idle(HeadIdle {
@@ -1694,6 +1682,44 @@ mod tests {
             ctx.ready_frontier.is_some(),
             "the ready frontier is left for the next transaction",
         );
+    }
+
+    // A transaction takes ready frontiers until the bytes they read reach the
+    // ceiling. It then closes, and leaves the next frontier as ready.
+    #[test]
+    fn read_bytes_ceiling_closes_despite_a_ready_frontier() {
+        // Each frontier reads 310 bytes, of which `mk_loaded` sources 300.
+        let frontier = || shuffle::Frontier {
+            journals: vec![shuffle::JournalFrontier {
+                bytes_read_delta: 310,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        for (ceiling, expect_loads) in [(1, 1), (310, 1), (311, 2), (620, 2), (621, 3)] {
+            let mut ctx = mk_ctx(mk_task(1));
+            let mut head = Head::Idle(HeadIdle::default());
+            let mut tail = Tail::Done(TailDone::default());
+            ctx.task.close_policy.read_bytes.end = ceiling;
+            let mut loads = 0;
+
+            loop {
+                ctx.ready_frontier = Some(frontier());
+                let (action, next) = ctx.step_head(head, &mut tail);
+                head = next;
+
+                if matches!(action, Action::Flush { .. }) {
+                    break;
+                }
+                assert!(matches!(action, Action::Load { .. }), "{action:?}");
+                loads += 1;
+                ctx.shard_rx = Some(mk_loaded(0));
+                (_, head) = ctx.step_head(head, &mut tail);
+            }
+            assert_eq!(loads, expect_loads, "ceiling {ceiling}");
+            assert!(ctx.ready_frontier.is_some(), "ceiling {ceiling}");
+        }
     }
 
     // A graceful stop (Stop from a shard, e.g. on a spec update) arrives while
@@ -1786,6 +1812,24 @@ mod tests {
             matches!(action, Action::Flush { .. }),
             "expected Flush at the commit instant, got {action:?}",
         );
+    }
+
+    fn mk_ctx(task: Task) -> Ctx {
+        Ctx {
+            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
+            close_requested: false,
+            debounce: TriggerDebounce::default(),
+            intents_idle: true,
+            legacy_checkpoint: None,
+            now: uuid::Clock::from_unix(1_700_000_000, 0),
+            pending_ack_intents: BTreeMap::new(),
+            ready_frontier: None,
+            shard_rx: None,
+            stats_idle: false,
+            stopping: false,
+            task,
+            trigger_running: false,
+        }
     }
 
     fn mk_loaded(shard: usize) -> (usize, proto::Materialize) {
@@ -1924,21 +1968,7 @@ mod tests {
     #[test]
     fn happy_path_two_transactions_then_stop() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -2281,21 +2311,9 @@ mod tests {
     /// route must. Pins `Tail::resolves_on_done` against the shortcut.
     #[test]
     fn stopping_shortcut_does_not_resolve_acknowledgement() {
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: true,
-            stopping: true,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
+        ctx.stats_idle = true;
+        ctx.stopping = true;
 
         // The shortcut: under `stopping`, Begin steps directly to Done.
         let tail = Tail::Begin(TailBegin {
@@ -2328,21 +2346,7 @@ mod tests {
     /// the hinted frontier, to the next session.
     #[test]
     fn idempotent_replay_commits_then_stops() {
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
         // As `handler::serve` builds a recovery session: Tail resumes the
         // committed-but-unacknowledged transaction, Head replays the prepared
         // one with empty extents.
@@ -2447,21 +2451,7 @@ mod tests {
         let recovered = models::TriggerVariables::placeholder();
         let serialized = serde_json::to_vec(&recovered).unwrap();
 
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task: mk_task(1),
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(mk_task(1));
 
         // Recovery injects the persisted accumulator as the Tail's to_fire set.
         let mut tail = Tail::Begin(TailBegin {
@@ -2520,21 +2510,8 @@ mod tests {
         ));
 
         let t0 = uuid::Clock::from_unix(1_700_000_000, 0);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; 1],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: t0,
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.now = t0;
 
         // Seed: triggers last fired at t0, and a window accumulated since.
         ctx.debounce.last_fire = Some(t0);
@@ -2596,21 +2573,7 @@ mod tests {
     #[test]
     fn loaded_max_key_delta_reduction() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            debounce: TriggerDebounce::default(),
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-            trigger_running: false,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -2782,18 +2745,28 @@ mod tests {
                 ctx.trigger_running = !ctx.trigger_running;
             }
 
-            // Inject a Frontier with a randomized `unresolved_hints` so we
-            // cover the unresolved-hints branch of the close policy. Journals
-            // are kept empty to avoid Frontier validation invariants.
+            // Inject a Frontier with a randomized number of hinted producers, so
+            // we cover the unresolved-hints branch of the close policy. Its bytes
+            // count towards the policy's ceiling.
             if rng.random_bool(0.30) {
-                ctx.ready_frontier = Some(shuffle::Frontier {
-                    unresolved_hints: if rng.random_bool(0.7) {
-                        0
-                    } else {
-                        rng.random_range(1..3)
-                    },
+                let hints = if rng.random_bool(0.7) {
+                    0
+                } else {
+                    rng.random_range(1..3)
+                };
+                let producers = (0..hints)
+                    .map(|tag| {
+                        let hinted_commit = crate::leader::fixtures::clk(1);
+                        crate::leader::fixtures::pf(tag, uuid::Clock::zero(), hinted_commit, 0)
+                    })
+                    .collect();
+
+                let journal = shuffle::JournalFrontier {
+                    bytes_read_delta: rng.random_range(0..1_000),
+                    producers,
                     ..Default::default()
-                });
+                };
+                ctx.ready_frontier = Some(shuffle::Frontier::new(vec![journal], vec![]).unwrap());
             }
 
             // Inject a shard response. Allow shard index up to n_shards
@@ -2839,21 +2812,9 @@ mod tests {
             task.close_policy.read_bytes = 0..500;
             task.close_policy.read_docs = 0..20;
 
-            let mut ctx = Ctx {
-                binding_bytes_behind: vec![0; 3],
-                close_requested: false,
-                debounce: TriggerDebounce::default(),
-                intents_idle: false,
-                legacy_checkpoint: None,
-                now: uuid::Clock::from_unix(1_700_000_000, 0),
-                pending_ack_intents: BTreeMap::new(),
-                ready_frontier: None,
-                shard_rx: None,
-                stats_idle: false,
-                stopping: false,
-                task,
-                trigger_running: false,
-            };
+            let mut ctx = mk_ctx(task);
+            ctx.binding_bytes_behind = vec![0; 3];
+            ctx.intents_idle = false;
             let mut head = Head::Idle(HeadIdle::default());
             let mut tail = Tail::Done(TailDone::default());
 

@@ -239,19 +239,46 @@ impl Topology {
 /// answered:
 ///
 /// 1. While any priority is anchored, the answer is a peek which reduces the
-///    anchored `unresolved` with `ready` of unanchored priorities. It's sent
-///    only if an anchored `unresolved` advanced, or an unanchored `ready` grew,
-///    since the last answer. A `ready` has no hints and can't extend the open
-///    transaction, but an unanchored priority's `unresolved` could and is
+///    anchored `unresolved` with `ready`, the resolved progress of every
+///    priority. It's sent only if an anchored `unresolved` advanced, or `ready`
+///    grew, since the last answer. `ready` has no hints and can't extend the
+///    open transaction, but an unanchored priority's `unresolved` could and is
 ///    never surfaced.
-/// 2. With no priority anchored, every priority's `ready` is taken into a
+/// 2. With no priority anchored, the front entry of `ready` is taken as a
 ///    resolved checkpoint.
-/// 3. With no priority anchored and none `ready`, the highest priority
+/// 3. With no priority anchored and `ready` empty, the highest priority
 ///    holding `unresolved` is anchored and peeked.
 ///
 /// An anchor leaves the set as it promotes to `ready`, and is then peeked
-/// through its `ready`. Once the last anchor promotes, rule 2 applies, and the
+/// through it. Once the last anchor promotes, rule 2 applies, and the
 /// taken checkpoint lets the coordinator's transaction close.
+///
+/// # Checkpoint size
+///
+/// `ready` is a queue. Its back entry accepts promotions until it has read
+/// `target_bytes`, and the next promotion then starts a new entry. Entries are
+/// taken in the order they were promoted, and thus roughly in the order their
+/// documents landed in log segments. The queue never holds back reads.
+///
+/// While no priority is anchored, an entry passes the target by at most the last
+/// promotion it accepted. A promotion is never divided, and may itself be larger
+/// than the target. Progress which was held behind the hints of one `unresolved`
+/// promotes together, and there's more of it when source transactions span many
+/// journals.
+///
+/// The taken checkpoint which follows a peek must cover all that was peeked, as
+/// the coordinator's transaction closes with it. That's so because `ready`
+/// holds one entry while any priority is anchored:
+///
+/// - A priority anchors only under rule 3, when `ready` is empty, or as a
+///   recovery session begins.
+/// - Promotions then join a single entry, whatever its size, up to and
+///   including the promotion of the last anchor.
+///
+/// A recovery session is anchored until its one checkpoint is complete, so that
+/// checkpoint is never divided.
+///
+/// # Peeks
 ///
 /// A peek clones rather than takes, with zeroed byte deltas. Bytes are thus
 /// delivered exactly once, by the resolved checkpoint which follows, and
@@ -298,13 +325,23 @@ pub struct CheckpointState {
     ///   `prune_floor`s are seeded (`Frontier::seed_prune_floors`). Then each
     ///   journal of a taken checkpoint is pruned of stale producers, raising
     ///   its `prune_floor`.
-    /// - `flushed_lsn` is the floor of every per-shard `flushed_lsn` promoted
-    ///   or emitted to the client. Slices observe Log `flushed_lsn` at different
-    ///   times, so without it a ready or peek'd checkpoint could carry a lower
-    ///   LSN than a checkpoint already emitted.
     ///
-    /// Byte deltas sum through reduction, and mean nothing here.
+    /// Its `flushed_lsn` and byte deltas mean nothing here.
     cumulative: crate::Frontier,
+    /// Floor of every per-shard `flushed_lsn` emitted to the client. Slices
+    /// observe Log `flushed_lsn` at different times, so without it a checkpoint
+    /// could carry a lower LSN than one already emitted.
+    ///
+    /// Entries of `ready` raise it only as they're peeked or taken. Were they to
+    /// raise it sooner, the client would read its log beyond the checkpoint it's given.
+    emitted_flushed_lsn: Vec<crate::log::Lsn>,
+    /// Fully-resolved progress of every priority, ready to send to the client,
+    /// as entries which each accumulate towards `target_bytes`.
+    ready: std::collections::VecDeque<crate::Frontier>,
+    /// Set true as `ready` grows, and cleared as it's peeked or taken.
+    ready_peek_progress: bool,
+    /// Bytes read at which an entry of `ready` accepts no more promotions.
+    target_bytes: i64,
 }
 
 impl CheckpointState {
@@ -315,6 +352,7 @@ impl CheckpointState {
         bindings: &[crate::Binding],
         priorities: Vec<i32>,
         shard_count: usize,
+        target_bytes: u64,
     ) -> Self {
         // When recovering, no pipeline promotes progress beyond the hints of
         // `resume_checkpoint`, even if a pipeline has no hints itself.
@@ -337,7 +375,6 @@ impl CheckpointState {
             .collect();
 
         let mut cumulative = resume_checkpoint;
-        cumulative.flushed_lsn = vec![crate::log::Lsn::ZERO; shard_count];
         cumulative.seed_prune_floors();
 
         service_kit::event!(
@@ -356,6 +393,10 @@ impl CheckpointState {
             requested: false,
             recovery_session,
             cumulative,
+            emitted_flushed_lsn: vec![crate::log::Lsn::ZERO; shard_count],
+            ready: Default::default(),
+            ready_peek_progress: false,
+            target_bytes: i64::try_from(target_bytes).unwrap_or(i64::MAX),
         }
     }
 
@@ -388,11 +429,22 @@ impl CheckpointState {
         let progressed =
             crate::Frontier::decode(proto).context("validating Progressed frontier delta")?;
 
-        self.pipelines[slice / self.shard_count].on_progressed(
-            slice,
-            progressed,
-            &mut self.cumulative,
-        );
+        // Decide before promoting. The last anchor's promotion clears `anchored`,
+        // and must still join what was peeked alongside it.
+        let anchored = self.pipelines.iter().any(|pipeline| pipeline.anchored);
+
+        let pipeline = &mut self.pipelines[slice / self.shard_count];
+        pipeline.on_progressed(slice, progressed, &mut self.cumulative);
+
+        for resolved in pipeline.promoted.drain(..) {
+            match self.ready.back_mut() {
+                Some(back) if anchored || back.bytes_read() < self.target_bytes => {
+                    *back = std::mem::take(back).reduce(resolved);
+                }
+                _ => self.ready.push_back(resolved),
+            }
+            self.ready_peek_progress = true;
+        }
         Ok(())
     }
 
@@ -415,14 +467,10 @@ impl CheckpointState {
         }
 
         if !self.pipelines.iter().any(|pipeline| pipeline.anchored) {
-            // Rule 2: take every priority's `ready`. Should none have journals,
-            // all are empty and taking them changed nothing.
-            let mut ready = crate::Frontier::default();
-            for pipeline in &mut self.pipelines {
-                ready = ready.reduce(std::mem::take(&mut pipeline.ready));
-                pipeline.ready_peek_progress = false;
-            }
-            if !ready.journals.is_empty() {
+            // Rule 2: take the front entry of `ready`.
+            if let Some(mut ready) = self.ready.pop_front() {
+                self.ready_peek_progress = false;
+
                 // Only the journals of a taken checkpoint can have a newer
                 // commit, which is what makes an older producer stale.
                 let pruned = self.cumulative.prune_stale_producers(Some(&ready));
@@ -453,26 +501,26 @@ impl CheckpointState {
             pipeline.anchored = true;
         }
 
-        // Rule 1: peek of anchored `unresolved` and unanchored `ready`.
-        if !self.pipelines.iter().any(|pipeline| {
-            if pipeline.anchored {
-                pipeline.unresolved_peek_progress
-            } else {
-                pipeline.ready_peek_progress
-            }
-        }) {
+        // Rule 1: peek of anchored `unresolved` and `ready`.
+        if !self.ready_peek_progress
+            && !self
+                .pipelines
+                .iter()
+                .any(|pipeline| pipeline.anchored && pipeline.unresolved_peek_progress)
+        {
             return None; // Nothing new to report.
         }
-        let mut peek = crate::Frontier::default();
+        assert!(
+            self.ready.len() <= 1,
+            "`ready` isn't divided while anchored"
+        );
+        let mut peek = self.ready.front().map(peek_of).unwrap_or_default();
+        self.ready_peek_progress = false;
 
         for pipeline in &mut self.pipelines {
             if pipeline.anchored {
-                assert!(pipeline.ready.journals.is_empty());
                 peek = peek.reduce(peek_of(&pipeline.unresolved));
                 pipeline.unresolved_peek_progress = false;
-            } else {
-                peek = peek.reduce(peek_of(&pipeline.ready));
-                pipeline.ready_peek_progress = false;
             }
         }
         self.on_emit(&mut peek);
@@ -496,16 +544,15 @@ impl CheckpointState {
     }
 
     /// Raise a checkpoint's per-shard `flushed_lsn` to the monotonic floor of
-    /// all prior promotions and emissions (element-wise max), then advance the
-    /// floor.
+    /// all prior emissions (element-wise max), then advance the floor.
     /// The client must never see a regressing `flushed_lsn`, even when a peek is
     /// sourced from an `unresolved` whose Slice observed an older Log watermark.
     fn on_emit(&mut self, frontier: &mut crate::Frontier) {
         frontier.flushed_lsn = crate::Frontier::merge_flushed_lsn(
             std::mem::take(&mut frontier.flushed_lsn),
-            std::mem::take(&mut self.cumulative.flushed_lsn),
+            std::mem::take(&mut self.emitted_flushed_lsn),
         );
-        self.cumulative.flushed_lsn = frontier.flushed_lsn.clone();
+        self.emitted_flushed_lsn = frontier.flushed_lsn.clone();
     }
 }
 
@@ -544,15 +591,17 @@ impl std::fmt::Debug for CheckpointState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CheckpointState")
             .field("pipelines", &self.pipelines)
+            .field("ready", &self.ready.len())
+            .field("ready_peek_progress", &self.ready_peek_progress)
             .field("requested", &self.requested)
             .finish()
     }
 }
 
-/// Four-stage checkpoint pipeline state machine of a priority.
+/// Checkpoint pipeline state machine of a priority.
 ///
-/// Progress flows: `on_progressed()` → `progressed` → `unresolved` → `ready`,
-/// from which [`CheckpointState`] takes or peeks.
+/// Progress flows: `on_progressed()` → `progressed` → `unresolved` → `ready`.
+/// `ready` is [`CheckpointState::ready`], which every priority shares.
 ///
 /// Causal hints gate the `unresolved` → `ready` promotion: progress stays in
 /// `unresolved` until all hinted journals confirm the producer committed.
@@ -625,15 +674,11 @@ pub struct CheckpointPipeline {
     unresolved_peek_progress: bool,
     /// Set when `unresolved` has been surfaced to the client by a peek (see
     /// [`CheckpointState`]), and cleared as it promotes to `ready`.
-    ///
-    /// Invariant: when this is `true`, `ready` is empty. A pipeline anchors
-    /// only while its `ready` is empty, and only promoting `unresolved` to
-    /// `ready` also clears this.
     anchored: bool,
-    /// Checkpoint having fully-resolved progress, ready to send to the client.
-    ready: crate::Frontier,
-    /// Set true on promotion to `ready`, and cleared as it's peeked or taken.
-    ready_peek_progress: bool,
+    /// Promotions to `ready`, in order, which [`CheckpointState::on_progressed`]
+    /// drains as it returns. One delta may promote both `unresolved` and the
+    /// `progressed` which it held back.
+    promoted: Vec<crate::Frontier>,
     /// True for the whole life of an idempotent-recovery session, which is
     /// one-shot and parks at recovery completion until torn down by the leader.
     recovery_session: bool,
@@ -655,8 +700,7 @@ impl CheckpointPipeline {
             unresolved_stalled_ticks: 0,
             unresolved_peek_progress: false,
             anchored,
-            ready: Default::default(),
-            ready_peek_progress: false,
+            promoted: Vec::new(),
             recovery_session,
             ratchet_frozen: false,
         }
@@ -880,11 +924,10 @@ impl CheckpointPipeline {
     fn promote_unresolved(&mut self, cumulative: &mut crate::Frontier) {
         let resolved = std::mem::take(&mut self.unresolved);
         self.unresolved_peek_progress = false;
-        self.ready_peek_progress = true;
         self.anchored = false;
 
         *cumulative = std::mem::take(cumulative).reduce(resolved.clone());
-        self.ready = std::mem::take(&mut self.ready).reduce(resolved);
+        self.promoted.push(resolved);
     }
 
     /// Called on each actor tick to detect stalled causal hint resolution,
@@ -999,8 +1042,6 @@ impl std::fmt::Debug for CheckpointPipeline {
             .field("unresolved_stalled_ticks", &self.unresolved_stalled_ticks)
             .field("unresolved_peek_progress", &self.unresolved_peek_progress)
             .field("anchored", &self.anchored)
-            .field("ready", &self.ready.journals.len())
-            .field("ready_peek_progress", &self.ready_peek_progress)
             .field("recovery_session", &self.recovery_session)
             .field("ratchet_frozen", &self.ratchet_frozen)
             .finish()
@@ -1164,7 +1205,13 @@ mod test {
                 ..test_binding(index as u16, true, None, "")
             })
             .collect();
-        CheckpointState::new(resume_checkpoint, &bindings, vec![0], 1)
+        CheckpointState::new(resume_checkpoint, &bindings, vec![0], 1, u64::MAX)
+    }
+
+    /// All resolved progress which is ready to send.
+    fn ready_of(state: &CheckpointState) -> crate::Frontier {
+        let entries = state.ready.iter().cloned();
+        entries.fold(Default::default(), crate::Frontier::reduce)
     }
 
     /// Build a single-priority CheckpointState with no recovery state.
@@ -1362,7 +1409,7 @@ mod test {
             ingest_progressed(&mut pipeline, case.progressed.clone(), vec![]);
 
             assert_eq!(
-                pipeline.pipelines[0].ready.journals.len(),
+                ready_of(&pipeline).journals.len(),
                 case.expect_ready_len,
                 "case: {}: ready",
                 case.name,
@@ -1403,7 +1450,7 @@ mod test {
             vec![],
         );
         assert_eq!(
-            pipeline.pipelines[0].ready.journals.len(),
+            ready_of(&pipeline).journals.len(),
             2,
             "case: second_batch_while_unresolved_blocked: ready"
         );
@@ -1432,7 +1479,7 @@ mod test {
         // Hint resolved → both ratcheted journals promote to ready. The
         // unaccounted resolving delta then promotes through separately.
         assert_eq!(
-            pipeline.pipelines[0].ready.journals.len(),
+            ready_of(&pipeline).journals.len(),
             2,
             "case: unresolved_unblocks: ready"
         );
@@ -1459,7 +1506,7 @@ mod test {
             vec![],
         );
         assert_eq!(
-            pipeline.pipelines[0].ready.journals.len(),
+            ready_of(&pipeline).journals.len(),
             2,
             "case: new_hint_setup: ready"
         );
@@ -1490,7 +1537,7 @@ mod test {
         // Incoming progressed then promotes into the now-empty unresolved,
         // but parks there because hinted_commit @70s > last_commit @50s.
         assert_eq!(
-            pipeline.pipelines[0].ready.journals.len(),
+            ready_of(&pipeline).journals.len(),
             2,
             "case: resolve_and_new_hint: ready"
         );
@@ -1509,7 +1556,7 @@ mod test {
             "case: resolve_and_new_hint: unresolved_count"
         );
 
-        insta::assert_debug_snapshot!(&pipeline.pipelines[0].ready);
+        insta::assert_debug_snapshot!(ready_of(&pipeline));
     }
 
     #[test]
@@ -1573,17 +1620,11 @@ mod test {
 
             if expect_taken {
                 assert!(!pipeline.requested, "case: {name}");
-                assert!(
-                    pipeline.pipelines[0].ready.journals.is_empty(),
-                    "case: {name}"
-                );
+                assert!(ready_of(&pipeline).journals.is_empty(), "case: {name}");
             } else {
                 assert_eq!(pipeline.requested, requested, "case: {name}");
                 if ready {
-                    assert!(
-                        !pipeline.pipelines[0].ready.journals.is_empty(),
-                        "case: {name}"
-                    );
+                    assert!(!ready_of(&pipeline).journals.is_empty(), "case: {name}");
                 }
             }
         }
@@ -1829,7 +1870,7 @@ mod test {
     #[allow(dead_code)]
     struct PipelineSnapshot<'a> {
         recovery_session: bool,
-        ready: &'a crate::Frontier,
+        ready: crate::Frontier,
         unresolved: &'a crate::Frontier,
         unresolved_count: usize,
         progressed: &'a crate::Frontier,
@@ -1838,7 +1879,7 @@ mod test {
     fn pipeline_snapshot(pipeline: &CheckpointState) -> PipelineSnapshot<'_> {
         PipelineSnapshot {
             recovery_session: pipeline.pipelines[0].recovery_session,
-            ready: &pipeline.pipelines[0].ready,
+            ready: ready_of(pipeline),
             unresolved: &pipeline.pipelines[0].unresolved,
             unresolved_count: pipeline.pipelines[0].unresolved.unresolved_hints,
             progressed: &pipeline.pipelines[0].progressed,
@@ -2928,7 +2969,7 @@ mod test {
             "hint resolved"
         );
         assert!(
-            !pipeline.pipelines[0].ready.journals.is_empty(),
+            !ready_of(&pipeline).journals.is_empty(),
             "promoted to ready"
         );
     }
@@ -3253,7 +3294,7 @@ mod test {
             vec![],
         );
         assert_eq!(pipeline.pipelines[0].unresolved.unresolved_hints, 1);
-        assert!(pipeline.pipelines[0].ready.journals.is_empty());
+        assert!(ready_of(&pipeline).journals.is_empty());
 
         // A floor arrives before any of its read's documents, and discharges
         // the hint.
@@ -3331,7 +3372,7 @@ mod test {
             vec![],
         );
         assert_eq!(pipeline.pipelines[0].unresolved.unresolved_hints, 1);
-        assert!(pipeline.pipelines[0].ready.journals.is_empty());
+        assert!(ready_of(&pipeline).journals.is_empty());
 
         // a2's read reaches T100's ACK, with its cyclic hint of a1@100.
         // T100 promotes across a1 and a2 together.
@@ -3512,7 +3553,10 @@ mod test {
     /// A CheckpointState of two priorities and one shard: binding 0 of
     /// priority 5 and cohort 0 is read by slice 0, and binding 1 of priority 1
     /// and cohort 1 by slice 1.
-    fn test_two_priorities(resume_checkpoint: crate::Frontier) -> CheckpointState {
+    fn test_two_priorities(
+        resume_checkpoint: crate::Frontier,
+        target_bytes: u64,
+    ) -> CheckpointState {
         let bindings = vec![
             crate::Binding {
                 priority: 5,
@@ -3527,7 +3571,61 @@ mod test {
         ];
         let priorities = crate::binding::distinct_priorities(&bindings);
         assert_eq!(priorities, vec![5, 1]);
-        CheckpointState::new(resume_checkpoint, &bindings, priorities, 1)
+        CheckpointState::new(resume_checkpoint, &bindings, priorities, 1, target_bytes)
+    }
+
+    #[test]
+    fn test_ready_divides_at_target() {
+        // Ingest promotions having `bytes` and `flushed_lsn`, then take entries.
+        let take_all = |target_bytes: u64, promotions: &[(i64, u64)]| -> Vec<(i64, u64)> {
+            let mut state = test_two_priorities(Default::default(), target_bytes);
+
+            for (index, (bytes, flushed_lsn)) in promotions.iter().enumerate() {
+                // Promotions alternate between priorities, which share `ready`.
+                let slice = index % 2;
+                let clock = 10 + index as u64;
+                let producers = vec![pf(0x01, clock, 0, -(clock as i64))];
+                let journal = jf_with_bytes("a/journal", slice as u16, producers, *bytes, 0);
+
+                let mut proto = crate::JournalFrontier::encode(&[journal]);
+                proto.flushed_lsn = vec![*flushed_lsn];
+                state.on_progressed(slice, proto).unwrap();
+            }
+
+            std::iter::from_fn(|| {
+                if !state.requested {
+                    state.request().unwrap();
+                }
+                let taken = state.take_ready()?;
+                Some((taken.bytes_read(), taken.flushed_lsn[0].as_u64()))
+            })
+            .collect()
+        };
+
+        let cases = [
+            (
+                "reaches the target",
+                100,
+                vec![(40, 1), (40, 2), (40, 3), (40, 4)],
+            ),
+            ("exactly the target", 100, vec![(50, 1), (50, 2), (50, 3)]),
+            (
+                "large promotion joins",
+                100,
+                vec![(99, 1), (500, 2), (1, 3)],
+            ),
+            (
+                "large promotion alone",
+                100,
+                vec![(500, 1), (1, 2), (99, 3)],
+            ),
+            ("smallest target", 1, vec![(5, 1), (5, 2), (5, 3)]),
+            ("no bytes read", 1, vec![(0, 1), (0, 2), (5, 3), (0, 4)]),
+            ("regressed LSN is raised", 1, vec![(5, 7), (5, 3), (5, 9)]),
+        ]
+        .map(|(name, target, promotions)| (name, take_all(target, &promotions)));
+
+        insta::assert_debug_snapshot!(cases);
     }
 
     /// Feed a Progressed frontier carrying backfill-begin `begin` —
@@ -3567,7 +3665,15 @@ mod test {
 
     #[test]
     fn test_priorities_anchor_and_peek() {
-        let mut state = test_two_priorities(Default::default());
+        let log = priorities_anchor_and_peek(u64::MAX);
+
+        // `ready` isn't divided while a priority is anchored, whatever the target.
+        assert_eq!(log, priorities_anchor_and_peek(1));
+        insta::assert_debug_snapshot!("priorities_anchor_and_peek", log);
+    }
+
+    fn priorities_anchor_and_peek(target_bytes: u64) -> Vec<(&'static str, String)> {
+        let mut state = test_two_priorities(Default::default(), target_bytes);
         let mut log = Vec::new();
 
         // The low priority holds a hinted transaction, and the high priority is ready.
@@ -3603,7 +3709,7 @@ mod test {
         log.push(("anchored, nothing new", request_and_take(&mut state)));
 
         // High-priority progress rides peeks while low is anchored, accumulating
-        // in its `ready` with its backfill marker.
+        // in `ready` with its backfill marker.
         ingest_slice(
             &mut state,
             0,
@@ -3643,7 +3749,7 @@ mod test {
         );
         log.push(("unanchored unresolved", request_and_take(&mut state)));
 
-        // The anchor resolves: every priority's `ready` is taken.
+        // The anchor resolves: `ready` is taken, with progress of both priorities.
         ingest_slice(
             &mut state,
             1,
@@ -3653,7 +3759,7 @@ mod test {
         log.push(("rule 2: last anchor resolved", request_and_take(&mut state)));
         log.push(("rule 3: anchor high", request_and_take(&mut state)));
 
-        insta::assert_debug_snapshot!("priorities_anchor_and_peek", log);
+        log
     }
 
     #[test]
@@ -3666,7 +3772,7 @@ mod test {
             vec![],
         )
         .unwrap();
-        let mut state = test_two_priorities(resume);
+        let mut state = test_two_priorities(resume, 1);
         assert!(state.pipelines.iter().all(|pipeline| pipeline.anchored));
         let mut log = Vec::new();
 
@@ -3718,7 +3824,7 @@ mod test {
     fn test_stall_timer_not_disarmed_by_other_priorities() {
         let ticks_to_timeout = (crate::CAUSAL_HINT_RESOLUTION_TIMEOUT.as_secs()
             / crate::ACTOR_TICKER_INTERVAL.as_secs()) as u32;
-        let mut state = test_two_priorities(Default::default());
+        let mut state = test_two_priorities(Default::default(), u64::MAX);
 
         // The low priority holds a hint which never resolves.
         ingest_slice(

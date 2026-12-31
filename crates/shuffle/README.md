@@ -460,8 +460,8 @@ promotes progress through `progressed` → `unresolved` → `ready`.
 Causal hints resolve only within a cohort, and a cohort is of one priority, so
 hints resolve independently within each pipeline.
 
-`CheckpointState` answers the coordinator's requests by reducing across the
-per-priority pipelines (see "Anchoring", below).
+All pipelines promote into one `ready` of `CheckpointState`, which answers the
+coordinator's requests (see "Checkpoint size" and "Anchoring", below).
 
 **Causal hints** gate promotion. When a producer writes to journals
 spanning multiple bindings within a single transaction, the ACK document
@@ -478,7 +478,7 @@ progress — which may itself add fresh hints — can't indefinitely starve
 
 Once all hints resolve, the frontier promotes to `ready`. When the
 coordinator sends `NextCheckpoint` and `ready` is non-empty, the Session
-sends it as a single `Frontier` message.
+sends its front entry.
 
 Hints can be cyclic: `unresolved` may resolve hints carried by `progressed`.
 Similarly, a re-enabled binding can re-visit hints which have long since
@@ -490,6 +490,20 @@ entry accounts for a hint onto it by a promoted commit, its prune floor, or
 its gap floor (`JournalFrontier::accounts_for`). Only the hinted entry's own
 evidence counts: a producer's later transaction can promote on other journals
 before this hint's ACK is read.
+
+#### Checkpoint size
+
+While the coordinator is busy committing, a Session reading a backlog
+continues to accumulate `ready` progress. `ready` is a queue of entries, so
+that the coordinator isn't then handed all of it as one checkpoint. An entry
+accepts promotions until it has read the session's target bytes, and the next
+promotion starts another.
+
+The target is best-effort, and never holds back reads. `CheckpointState`
+documents how far an entry can pass it. A target smaller than what a Slice
+reports at once has no further effect. A Slice has one flush in flight, and the
+next covers all that it read meanwhile. Flushes which complete before the
+Session asks for progress are then reported as one `Progressed`.
 
 #### Accounted-progress ratchet
 
@@ -554,9 +568,9 @@ and durably on a resolved `ready` — but plays no part in classification.
 A priority is *anchored* once a peek surfaces its `unresolved` to the
 coordinator, whose open transaction then can't close until those hints
 resolve. While any priority is anchored, requests are answered by peeks, which
-carry other priorities' `ready` (it holds no hints) but never their
-`unresolved`. Once none is anchored, every priority's `ready` is taken together
-as a resolved checkpoint. A recovery session starts with its resumed hints
+also carry `ready` (it holds no hints) but never other priorities'
+`unresolved`. Once none is anchored, the front entry of `ready` is taken as a
+resolved checkpoint. A recovery session starts with its resumed hints
 already anchored. `CheckpointState` documents the exact rules.
 
 ### 12. Coordinator Receives Checkpoint

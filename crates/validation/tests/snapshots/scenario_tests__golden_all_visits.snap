@@ -6521,6 +6521,7 @@ Outcome {
               ],
               "shards": {
                 "maxTxnDuration": "2m 3s",
+                "targetTxnBytes": 67108864,
                 "logLevel": "warn"
               }
             },
@@ -6952,6 +6953,11 @@ Outcome {
                                     Label {
                                         name: "estuary.dev/log-level",
                                         value: "warn",
+                                        prefix: false,
+                                    },
+                                    Label {
+                                        name: "estuary.dev/target-txn-bytes",
+                                        value: "67108864",
                                         prefix: false,
                                     },
                                     Label {
@@ -8912,6 +8918,7 @@ Outcome {
               ],
               "shards": {
                 "maxTxnDuration": "2m 3s",
+                "targetTxnBytes": 67108864,
                 "logLevel": "warn"
               }
             },
@@ -9003,7 +9010,7 @@ Outcome {
             resource: test://example/db-views,
             content_type: "CATALOG",
             content: ".. binary ..",
-            content_dom: {"import":["test://example/int-string"],"materializations":{"testing/db-views":{"bindings":[{"resource":{"table":"the_table"},"source":"testing/int-string"}],"endpoint":{"connector":{"config":{"foo":"bar"},"image":"database/image"}},"shards":{"logLevel":"warn","maxTxnDuration":"123s"}}}},
+            content_dom: {"import":["test://example/int-string"],"materializations":{"testing/db-views":{"bindings":[{"resource":{"table":"the_table"},"source":"testing/int-string"}],"endpoint":{"connector":{"config":{"foo":"bar"},"image":"database/image"}},"shards":{"logLevel":"warn","maxTxnDuration":"123s","targetTxnBytes":67108864}}}},
         },
         Resource {
             resource: test://example/from-array-key,

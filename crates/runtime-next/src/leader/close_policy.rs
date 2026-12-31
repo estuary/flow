@@ -27,6 +27,10 @@ pub struct Inputs {
     /// Effective min/max open-transaction duration for THIS evaluation:
     /// normally the policy's configured `open_duration` (see `evaluate`).
     pub open_duration: std::ops::Range<Duration>,
+    /// Bytes read by the transaction's Frontier (`shuffle::Frontier::bytes_read`).
+    /// The shuffle sizes its checkpoints by the same measure, so one checkpoint at
+    /// the target also reaches a `read_bytes` ceiling of that target. The bytes of
+    /// sourced documents are fewer, and could fall short.
     pub read_bytes: u64,
     pub read_docs: u64,
     pub stopping: bool,
@@ -45,7 +49,8 @@ pub struct Decision {
 
 impl Policy {
     pub fn new(min_txn_duration: Duration, max_txn_duration: Duration) -> Self {
-        // TODO: thread these through from the spec once they're supported there.
+        // Callers set the `read_bytes` ceiling of a task having a target.
+        // TODO: thread the others through from the spec once they're supported there.
         let combiner_usage_bytes = 0..(30 * 1024 * 1024 * 1024);
         let last_close_age = Duration::ZERO..Duration::MAX;
         let open_duration = min_txn_duration..max_txn_duration;

@@ -78,6 +78,9 @@ const (
 	// sealed on-disk shuffle segment files before the shuffle reader engages
 	// back-pressure. If unset, the data-plane default is used.
 	ShuffleDiskLimit = "estuary.dev/shuffle-disk-limit"
+	// TargetTxnBytes is the best-effort target size of the task's transactions,
+	// in bytes read.
+	TargetTxnBytes = "estuary.dev/target-txn-bytes"
 	// Hostname of the shard's task under the connector networking feature.
 	// It's assigned by the control plane when the task is first built,
 	// whether or not the task exposes any ports.

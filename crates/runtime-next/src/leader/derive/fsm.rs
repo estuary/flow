@@ -258,12 +258,13 @@ impl HeadIdle {
             uuid::Clock::delta(now, self.extents.open)
         };
         let combiner_bytes = self.combiner_usage_bytes.iter().copied().max().unwrap_or(0);
-        let (read_docs, read_bytes) = self
+        let read_bytes = self.extents.frontier.bytes_read().max(0) as u64;
+        let read_docs = self
             .extents
             .bindings
             .values()
-            .map(|e| (e.sourced.docs_total, e.sourced.bytes_total))
-            .fold((0, 0), |(a1, a2), (b1, b2)| (a1 + b1, a2 + b2));
+            .map(|e| e.sourced.docs_total)
+            .sum();
 
         let close_policy::Decision {
             may_extend,
@@ -1000,6 +1001,22 @@ mod tests {
         }
     }
 
+    fn mk_ctx(task: Task) -> Ctx {
+        Ctx {
+            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
+            close_requested: false,
+            intents_idle: true,
+            legacy_checkpoint: None,
+            now: uuid::Clock::from_unix(1_700_000_000, 0),
+            pending_ack_intents: BTreeMap::new(),
+            ready_frontier: None,
+            shard_rx: None,
+            stats_idle: false,
+            stopping: false,
+            task,
+        }
+    }
+
     fn mk_loaded(shard: usize) -> (usize, proto::Derive) {
         (
             shard,
@@ -1082,19 +1099,7 @@ mod tests {
     #[test]
     fn recovery_replay() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
 
         let recovered: BTreeMap<String, Bytes> = BTreeMap::from([(
             "ops/recovered".to_string(),
@@ -1130,23 +1135,49 @@ mod tests {
         assert!(matches!(tail, Tail::Done(_)));
     }
 
+    // A transaction takes ready frontiers until the bytes they read reach the
+    // ceiling. It then closes, and leaves the next frontier as ready.
+    #[test]
+    fn read_bytes_ceiling_closes_despite_a_ready_frontier() {
+        // Each frontier reads 310 bytes, of which `mk_loaded` sources 300.
+        let frontier = || shuffle::Frontier {
+            journals: vec![shuffle::JournalFrontier {
+                bytes_read_delta: 310,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        for (ceiling, expect_loads) in [(1, 1), (310, 1), (311, 2), (620, 2), (621, 3)] {
+            let mut ctx = mk_ctx(mk_task(1));
+            let mut head = Head::Idle(HeadIdle::default());
+            let mut tail = Tail::Done(TailDone::default());
+            ctx.task.close_policy.read_bytes.end = ceiling;
+            let mut loads = 0;
+
+            loop {
+                ctx.ready_frontier = Some(frontier());
+                let (action, next) = ctx.step_head(head, &mut tail);
+                head = next;
+
+                if matches!(action, Action::Flush { .. }) {
+                    break;
+                }
+                assert!(matches!(action, Action::Load { .. }), "{action:?}");
+                loads += 1;
+                ctx.shard_rx = Some(mk_loaded(0));
+                (_, head) = ctx.step_head(head, &mut tail);
+            }
+            assert_eq!(loads, expect_loads, "ceiling {ceiling}");
+            assert!(ctx.ready_frontier.is_some(), "ceiling {ceiling}");
+        }
+    }
+
     /// Walks Head and Tail through two pipelined transactions and a graceful stop.
     #[test]
     fn happy_path_two_transactions_then_stop() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         let mut head = Head::Idle(HeadIdle::default());
         let mut tail = Tail::Done(TailDone::default());
 
@@ -1410,19 +1441,7 @@ mod tests {
     #[test]
     fn flush_loop_aggregates_patches() {
         let task = mk_task(2);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         let mut tail = Tail::Done(TailDone::default());
 
         let mut head = Head::Flush(HeadFlush {
@@ -1483,19 +1502,7 @@ mod tests {
     #[test]
     fn remote_authoritative_commit_and_holdback() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: None,
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
         ctx.task.remote_authoritative = true;
         // Remote-authoritative tasks retain V1 rollback, so a legacy checkpoint
         // is always present (and supplies the StartCommit connector_checkpoint).
@@ -1564,19 +1571,8 @@ mod tests {
     #[test]
     fn disk_holdback() {
         let task = mk_task(1);
-        let mut ctx = Ctx {
-            binding_bytes_behind: vec![0; task.binding_collection_names.len()],
-            close_requested: false,
-            intents_idle: true,
-            legacy_checkpoint: None,
-            now: uuid::Clock::from_unix(1_700_000_000, 0),
-            pending_ack_intents: BTreeMap::new(),
-            ready_frontier: Some(shuffle::Frontier::default()),
-            shard_rx: None,
-            stats_idle: false,
-            stopping: false,
-            task,
-        };
+        let mut ctx = mk_ctx(task);
+        ctx.ready_frontier = Some(shuffle::Frontier::default());
         ctx.task.has_disk = true;
 
         let mut tail = Tail::WriteStats(TailWriteStats {

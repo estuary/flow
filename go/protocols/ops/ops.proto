@@ -52,6 +52,11 @@ message ShardLabeling {
   // files before the shuffle reader engages back-pressure. Zero means unset, in
   // which case the data-plane default is used.
   uint64 shuffle_disk_limit_bytes = 13;
+  // Target size in bytes read of the task's transactions. It's a best-effort
+  // target and not a limit. Zero means unset, in which case the shuffle's
+  // built-in target sizes its checkpoints, and bytes read don't close a
+  // transaction.
+  uint64 target_txn_bytes = 14;
 }
 
 // Common `shard` sub-document logged by Stats and Log.

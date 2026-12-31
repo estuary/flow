@@ -148,6 +148,7 @@ test://example/db-views:
           resource: { table: the_table }
       shards:
         maxTxnDuration: 123s
+        targetTxnBytes: 67108864
         logLevel: warn
 
 test://example/int-string-tests:

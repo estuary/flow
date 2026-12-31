@@ -132,11 +132,17 @@ where
 
     let slice_count = slice_request_tx.len();
 
+    // The task's shard template sets one target for all of its shards.
+    let target_txn_bytes = match shards[0].target_txn_bytes {
+        0 => crate::service::DEFAULT_TARGET_TXN_BYTES,
+        target => target,
+    };
     let checkpoint = super::state::CheckpointState::new(
         resume_checkpoint,
         &bindings,
         priorities.clone(),
         shards.len(),
+        target_txn_bytes,
     );
     let topology = super::state::Topology {
         session_id,

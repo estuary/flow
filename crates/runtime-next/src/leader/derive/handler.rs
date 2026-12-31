@@ -176,6 +176,7 @@ where
             directory,
             endpoint,
             shuffle_disk_limit_bytes: labeling.shuffle_disk_limit_bytes,
+            target_txn_bytes: labeling.target_txn_bytes,
         });
 
         // Labels are identical across shards (enforced by Join equality check).

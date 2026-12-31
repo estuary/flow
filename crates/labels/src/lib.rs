@@ -37,6 +37,7 @@ pub const LOG_LEVEL: &str = "estuary.dev/log-level";
 pub const LOGS_JOURNAL: &str = "estuary.dev/logs-journal";
 pub const STATS_JOURNAL: &str = "estuary.dev/stats-journal";
 pub const SHUFFLE_DISK_LIMIT: &str = "estuary.dev/shuffle-disk-limit";
+pub const TARGET_TXN_BYTES: &str = "estuary.dev/target-txn-bytes";
 // Shard labels related to network connectivity to shards.
 pub const HOSTNAME: &str = "estuary.dev/hostname";
 pub const EXPOSE_PORT: &str = "estuary.dev/expose-port";

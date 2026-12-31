@@ -12,6 +12,10 @@ use tokio::sync::mpsc;
 /// this default per-shard via the `estuary.dev/shuffle-disk-limit` label.
 pub const DEFAULT_SHUFFLE_DISK_LIMIT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
+/// Default target of the bytes read by each checkpoint of a session (512 MiB).
+/// Tasks override this default via the `estuary.dev/target-txn-bytes` label.
+pub(crate) const DEFAULT_TARGET_TXN_BYTES: u64 = 512 * 1024 * 1024;
+
 /// Service is the implementation of the Shuffle gRPC service trait.
 #[derive(Clone)]
 pub struct Service(Arc<ServiceImpl>);

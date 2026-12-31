@@ -449,6 +449,7 @@ pub fn shard_template(
         read_channel_size,
         ring_buffer_size,
         shuffle_disk_limit,
+        target_txn_bytes,
         log_level,
         flags,
     } = shard;
@@ -536,6 +537,9 @@ pub fn shard_template(
     // the shuffle Service falls back to its data-plane-wide default.
     if let Some(limit) = shuffle_disk_limit {
         labels = labels::add_value(labels, labels::SHUFFLE_DISK_LIMIT, &limit.to_string());
+    }
+    if let Some(target) = target_txn_bytes {
+        labels = labels::add_value(labels, labels::TARGET_TXN_BYTES, &target.to_string());
     }
 
     consumer::ShardSpec {

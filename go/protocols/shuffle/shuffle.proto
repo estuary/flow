@@ -33,6 +33,10 @@ message Shard {
   // files for this shard before the Log actor engages back-pressure. Zero means
   // unset, in which case the shuffle Service's default limit is used.
   uint64 shuffle_disk_limit_bytes = 5;
+  // Target size in bytes read of the session's checkpoints. Zero means unset,
+  // in which case a built-in target is used. It's a setting of the task, and is
+  // the same for all shards of a session.
+  uint64 target_txn_bytes = 6;
 }
 
 message CollectionPartitions {

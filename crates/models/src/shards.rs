@@ -81,6 +81,23 @@ pub struct ShardTemplate {
     #[schemars(with = "u64")]
     #[validate(range(min = 67108864))]
     pub shuffle_disk_limit: Option<u64>,
+    /// # Target size of transactions, in bytes read.
+    /// Counts bytes which the task reads from its source collections, and not
+    /// bytes which it writes to its destination.
+    /// A smaller target commits more often, which can help an endpoint that is
+    /// slow to apply large transactions. It also reduces throughput.
+    /// The target is best-effort. A transaction closes once it reaches the
+    /// target, so it usually ends somewhat over. Transactions of the source
+    /// collections are never divided, and ones which span many journals are
+    /// often committed together, so these can exceed the target by far more.
+    /// A task also commits together what it reads at once. That's often a few
+    /// megabytes, and a target below it has no further effect.
+    /// If not set, bytes read do not cause a transaction to commit.
+    /// Applies to derivations and materializations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "u64")]
+    #[validate(range(min = 1))]
+    pub target_txn_bytes: Option<u64>,
     /// # Log level of this tasks's shards.
     /// Log levels may currently be "error", "warn", "info", "debug", or "trace".
     /// If not set, the effective log level is "info".
@@ -152,7 +169,8 @@ impl ShardTemplate {
             ring_buffer_size: o4,
             read_channel_size: o5,
             shuffle_disk_limit: o6,
-            log_level: o7,
+            target_txn_bytes: o7,
+            log_level: o8,
             flags,
         } = self;
 
@@ -164,6 +182,7 @@ impl ShardTemplate {
             && o5.is_none()
             && o6.is_none()
             && o7.is_none()
+            && o8.is_none()
             && flags.is_empty()
     }
 }
