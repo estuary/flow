@@ -779,18 +779,15 @@ impl Invoice {
             );
         }
 
-        // Re-fetch invoice and customer for fresh data (balance may have changed)
+        // Compare totals before tax, because Taxwire can add tax to the draft before this check runs.
         let check_invoice = stripe::Invoice::retrieve(client, &invoice.id, &[]).await?;
-        let fresh_customer = stripe::Customer::retrieve(client, &customer.id, &[]).await?;
-        let credit_balance = fresh_customer.balance.unwrap_or(0);
+        let expected = self.subtotal + (diff.ceil() as i64);
 
-        let expected = (self.subtotal + (diff.ceil() as i64) + credit_balance).max(0);
-
-        if !check_invoice.amount_due.eq(&Some(expected)) {
+        if check_invoice.total_excluding_tax != Some(expected) {
             bail!(
-                "The correct bill is ${our_bill:.2}, but the invoice's total is ${their_bill:.2}",
+                "The correct bill is ${our_bill:.2}, but the invoice's total before tax is ${their_bill:.2}",
                 our_bill = self.subtotal as f64 / 100.0,
-                their_bill = check_invoice.amount_due.unwrap_or(0) as f64 / 100.0
+                their_bill = check_invoice.total_excluding_tax.unwrap_or(0) as f64 / 100.0
             )
         }
 
@@ -2076,13 +2073,14 @@ mod tests {
         let manual = bill(InvoiceType::Manual, Some("in_draft"));
         let mut draft = stripe_invoice("in_draft", stripe::InvoiceStatus::Draft);
         draft.collection_method = Some(stripe::CollectionMethod::SendInvoice);
-        draft.amount_due = Some(manual.subtotal);
+        draft.total_excluding_tax = Some(manual.subtotal);
+        // Tax and account credit don't affect the total check.
+        draft.amount_due = Some(manual.subtotal + 825 - 500);
         let (client, requests) = stripe_stub(vec![
             ok(&draft),
             ok(&draft),
             ok(stripe::List::<stripe::InvoiceItem>::default()),
             ok(&draft),
-            ok(customer()),
         ])
         .await;
 
@@ -2107,7 +2105,6 @@ mod tests {
                 "POST /v1/invoices/in_draft",
                 "GET /v1/invoiceitems?invoice=in_draft",
                 "GET /v1/invoices/in_draft",
-                "GET /v1/customers/cus_acme",
             ]
         );
     }
