@@ -19,6 +19,8 @@ pub const CUSTOMER_NAME_METADATA_KEY: &str = "estuary.dev/customer_name";
 const INVOICE_TYPE_KEY: &str = "estuary.dev/invoice_type";
 const BILLING_PERIOD_START_KEY: &str = "estuary.dev/period_start";
 const BILLING_PERIOD_END_KEY: &str = "estuary.dev/period_end";
+/// Read by Taxwire to decide whether an invoice is taxed: the date its usage or contract term began.
+const TAXWIRE_SERVICE_START_KEY: &str = "taxwire_service_start";
 
 #[derive(
     Debug,
@@ -88,7 +90,26 @@ impl InvoiceMetadata {
                 self.period_start.clone(),
             ),
             (BILLING_PERIOD_END_KEY.to_string(), self.period_end.clone()),
+            (
+                TAXWIRE_SERVICE_START_KEY.to_string(),
+                self.period_start.clone(),
+            ),
         ])
+    }
+
+    /// Metadata for updating a draft which has `existing` metadata.
+    ///
+    /// The period start is the wrong service start for a later installment of a contract, or for a contract signed after it began. Those are corrected by hand in Stripe, so a service start that differs from the draft's period start is left out of the update, and Stripe keeps it.
+    pub fn to_update_metadata_map(
+        &self,
+        existing: &HashMap<String, String>,
+    ) -> HashMap<String, String> {
+        let mut map = self.to_metadata_map();
+        let service_start = existing.get(TAXWIRE_SERVICE_START_KEY);
+        if service_start.is_some() && service_start != existing.get(BILLING_PERIOD_START_KEY) {
+            map.remove(TAXWIRE_SERVICE_START_KEY);
+        }
+        map
     }
 }
 
@@ -161,6 +182,37 @@ mod tests {
                 "acme/widgets".to_string()
             )])
         );
+    }
+
+    #[test]
+    fn draft_updates_keep_a_corrected_service_start() {
+        let bill = |period_start: &str| InvoiceMetadata {
+            tenant: "acmeCo/".to_string(),
+            invoice_type: InvoiceType::Manual,
+            period_start: period_start.to_string(),
+            period_end: "2027-06-14".to_string(),
+        };
+        let drafted = bill("2027-03-15").to_metadata_map();
+        assert_eq!(drafted["taxwire_service_start"], "2027-03-15");
+
+        let mut corrected = drafted.clone();
+        corrected.insert("taxwire_service_start".into(), "2026-12-15".into());
+        let mut without = drafted.clone();
+        without.remove("taxwire_service_start");
+
+        // The bill's start date is edited from 2027-03-15 to 2027-03-20 after its invoice is drafted.
+        for (existing, sent) in [
+            (drafted, Some("2027-03-20")),
+            (without, Some("2027-03-20")),
+            (corrected, None),
+        ] {
+            let update = bill("2027-03-20").to_update_metadata_map(&existing);
+            assert_eq!(
+                update.get("taxwire_service_start").map(String::as_str),
+                sent
+            );
+            assert_eq!(update["estuary.dev/period_start"], "2027-03-20");
+        }
     }
 
     #[test]

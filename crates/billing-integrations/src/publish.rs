@@ -588,7 +588,6 @@ impl Invoice {
                 value: date_end_human,
             },
         ];
-        let metadata = self.metadata().to_metadata_map();
 
         // Remove the existing invoice if --recreate-existing was used
         if let Some(ref replace_id) = replace {
@@ -673,6 +672,9 @@ impl Invoice {
                 custom_fields: &'a [stripe::CreateInvoiceCustomFields],
                 metadata: &'a HashMap<String, String>,
             }
+            let metadata = self
+                .metadata()
+                .to_update_metadata_map(&existing.metadata.clone().unwrap_or_default());
             let mut update = UpdateDraft {
                 collection_method: None,
                 due_date: None,
@@ -713,7 +715,7 @@ impl Invoice {
                     collection_method: Some(collection_method),
                     auto_advance: Some(false),
                     custom_fields: Some(custom_fields),
-                    metadata: Some(metadata),
+                    metadata: Some(self.metadata().to_metadata_map()),
                     ..Default::default()
                 },
             )
