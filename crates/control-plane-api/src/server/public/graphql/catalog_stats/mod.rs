@@ -1,5 +1,7 @@
-//! The `catalogStats` query. Reads rolled-up catalog stats out of BigTable.
+//! The `catalogStats` and `liveSpecsByStat` queries. Both read rolled-up catalog
+//! stats out of BigTable.
 
+mod by_stat;
 mod types;
 
 use anyhow::Context;
@@ -107,6 +109,66 @@ impl CatalogStatsQuery {
             .collect();
 
         Ok(conn)
+    }
+
+    /// Returns the names of live specs that the caller can read, ordered by
+    /// `stat` summed over the half-open window `[start, end)`.
+    ///
+    /// A live spec without stats in the window sorts as zero, and equal totals
+    /// sort by name. Every match is returned, so that a client can page through
+    /// one consistent order. The query fails if more than 5,000 live specs match.
+    async fn live_specs_by_stat(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+        catalog_type: models::CatalogType,
+        #[graphql(
+            desc = "Case-insensitive text to find in the catalog name, or in the connector \
+                    title of a capture or materialization. `%` and `_` are wildcards."
+        )]
+        search: Option<String>,
+        stat: types::CatalogStat,
+        #[graphql(default = true)] descending: bool,
+        #[graphql(desc = "Time grain of the stats to sum.")] grain: CatalogStatsGrain,
+        #[graphql(desc = "Inclusive lower bound, which must fall on a `grain` boundary.")]
+        start: chrono::DateTime<chrono::Utc>,
+        #[graphql(desc = "Exclusive upper bound, which must fall on a `grain` boundary.")]
+        end: chrono::DateTime<chrono::Utc>,
+    ) -> async_graphql::Result<Vec<models::Name>> {
+        let env = ctx.data::<crate::Envelope>()?;
+        () = types::validate_range(grain, start, end)?;
+        let client = client(ctx)?;
+
+        let prefixes = super::authorized_prefixes::authorized_prefixes(
+            env.snapshot(),
+            env.subject()?,
+            models::authz::CapabilityBit::CatalogRead,
+            None,
+        );
+        let names = by_stat::fetch_names(
+            &env.pg_pool,
+            &prefixes,
+            catalog_type,
+            search.as_deref(),
+            by_stat::MAX_LIVE_SPECS + 1,
+        )
+        .await?;
+
+        if names.len() > by_stat::MAX_LIVE_SPECS {
+            return Err(async_graphql::Error::new(format!(
+                "more than {} match; narrow the search",
+                by_stat::MAX_LIVE_SPECS
+            )));
+        }
+
+        let totals = by_stat::read_totals(&client, &names, grain.into(), start..end, stat);
+        let totals = tokio::time::timeout(REQUEST_TIMEOUT, totals)
+            .await
+            .context("timed out fetching catalog stats")??;
+
+        Ok(by_stat::order_names(names, &totals, descending)
+            .into_iter()
+            .map(models::Name::new)
+            .collect())
     }
 }
 
@@ -336,5 +398,149 @@ mod tests {
             )
             .await;
         insta::assert_json_snapshot!("unconfigured", response);
+    }
+
+    /// Inserts live specs given as `(name, type, connector image)`.
+    async fn insert_live_specs(pool: &sqlx::PgPool, specs: &[(&str, &str, &str)]) {
+        sqlx::query(
+            r#"
+            insert into live_specs
+                (id, controller_task_id, catalog_name, spec_type, connector_image_name,
+                 spec, last_pub_id, last_build_id)
+            select id, id, name, type::catalog_spec_type, image,
+                '{}', '00:00:00:00:00:00:00:00', '00:00:00:00:00:00:00:00'
+            from (
+                select *, internal.create_task(id, 1::smallint, '00:00:00:00:00:00:00:00'::flowid)
+                from (
+                    select internal.id_generator() as id, name, type, image
+                    from unnest($1::text[], $2::text[], $3::text[]) as t(name, type, image)
+                ) as specs
+            ) as tasks
+            "#,
+        )
+        .bind(specs.iter().map(|s| s.0).collect::<Vec<_>>())
+        .bind(specs.iter().map(|s| s.1).collect::<Vec<_>>())
+        .bind(specs.iter().map(|s| s.2).collect::<Vec<_>>())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(
+        migrations = "../../supabase/migrations",
+        fixtures(
+            path = "../../../../fixtures",
+            scripts("data_planes", "alice", "connectors")
+        )
+    )]
+    async fn test_graphql_live_specs_by_stat(pool: sqlx::PgPool) {
+        let _guard = test_server::init();
+        let client =
+            std::sync::Arc::new(catalog_stats::test_util::connect_emulator("estuary-local").await);
+        let prefix = "aliceCo/by-stat/";
+        catalog_stats::test_util::delete_rows_with_prefix(&client, prefix)
+            .await
+            .unwrap();
+
+        insert_live_specs(
+            &pool,
+            &[
+                ("aliceCo/by-stat/burst", "capture", "source/test"),
+                ("aliceCo/by-stat/steady", "capture", ""),
+                ("aliceCo/by-stat/idle-b", "capture", ""),
+                ("aliceCo/by-stat/idle-a", "capture", ""),
+                ("aliceCo/by-stat/events", "collection", "source/test"),
+                ("aliceCo/by-stat/deleted", "capture", ""),
+                ("bobCo/by-stat/private", "capture", ""),
+            ],
+        )
+        .await;
+        sqlx::query(
+            "update live_specs set spec = null where catalog_name = 'aliceCo/by-stat/deleted'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // `steady` writes the most bytes over the window. `burst` writes the most
+        // in one hour of it, and more again after it ends.
+        let written = |name: &str, hour: u32, docs: u64, bytes: u64| {
+            let mut row = stats(format!("{prefix}{name}"), ts(hour), Default::default());
+            row.stats_summary.written_by_me = docs_and_bytes(docs, bytes);
+            (catalog_stats::Grain::Hourly, row)
+        };
+        catalog_stats::test_util::seed_rows(
+            &client,
+            &[
+                written("burst", 18, 9, 500),
+                written("burst", 20, 9, 5_000),
+                written("steady", 18, 1, 300),
+                written("steady", 19, 1, 300),
+            ],
+        )
+        .await
+        .unwrap();
+
+        let server = test_server::TestServer::start_with(
+            pool.clone(),
+            test_server::snapshot(pool.clone(), false).await,
+            test_server::Options {
+                catalog_stats: Some(client),
+                ..Default::default()
+            },
+        )
+        .await;
+        let token = server.make_access_token(uuid::Uuid::from_bytes([0x11; 16]), None);
+
+        let query = async |catalog_type: &str, search: &str, stat: &str, descending: bool| {
+            let response: serde_json::Value = server
+                .graphql(
+                    &serde_json::json!({
+                        "query": r#"
+                            query ($type: CatalogType!, $search: String, $stat: CatalogStat!, $descending: Boolean!) {
+                                liveSpecsByStat(
+                                    catalogType: $type, search: $search, stat: $stat, descending: $descending,
+                                    grain: HOURLY, start: "2026-05-05T18:00:00Z", end: "2026-05-05T20:00:00Z"
+                                )
+                            }
+                        "#,
+                        "variables": {
+                            "type": catalog_type,
+                            "search": search,
+                            "stat": stat,
+                            "descending": descending,
+                        },
+                    }),
+                    Some(&token),
+                )
+                .await;
+            response
+        };
+
+        insta::assert_json_snapshot!(
+            "by_stat",
+            serde_json::json!({
+                "bytes, largest first": query("capture", "by-stat", "BYTES_WRITTEN_BY_ME", true).await,
+                "bytes, smallest first": query("capture", "by-stat", "BYTES_WRITTEN_BY_ME", false).await,
+                "docs, largest first": query("capture", "by-stat", "DOCS_WRITTEN_BY_ME", true).await,
+                "another tenant's": query("capture", "private", "BYTES_WRITTEN_BY_ME", true).await,
+                "connector title, of a capture": query("capture", "TEST", "BYTES_WRITTEN_BY_ME", true).await,
+                "connector title, of a collection": query("collection", "TEST", "BYTES_WRITTEN_TO_ME", true).await,
+            })
+        );
+
+        let many: Vec<_> = (0..=super::by_stat::MAX_LIVE_SPECS)
+            .map(|i| format!("aliceCo/many/{i}"))
+            .collect();
+        let many: Vec<_> = many
+            .iter()
+            .map(|name| (name.as_str(), "materialization", ""))
+            .collect();
+        insert_live_specs(&pool, &many).await;
+
+        insta::assert_json_snapshot!(
+            "by_stat_too_many",
+            query("materialization", "many", "BYTES_READ_BY_ME", true).await
+        );
     }
 }

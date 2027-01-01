@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        select ls.catalog_name as \"name!: String\"\n        from unnest($1::text[]) as p(prefix)\n        cross join lateral (\n            select catalog_name, spec_type, connector_image_name\n            from live_specs\n            where catalog_name::text ^@ p.prefix and spec is not null\n            offset 0\n        ) ls\n        left join connectors c on c.image_name = ls.connector_image_name\n        where ls.spec_type = $2::catalog_spec_type\n        and (\n            $3::text is null\n            or ls.catalog_name::text ilike '%' || $3 || '%'\n            or (ls.spec_type != 'collection' and c.title->>'en-US' ilike '%' || $3 || '%')\n        )\n        limit $4\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!: String",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_specs",
+            "name": "catalog_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        {
+          "Custom": {
+            "name": "catalog_spec_type",
+            "kind": {
+              "Enum": [
+                "capture",
+                "collection",
+                "materialization",
+                "test"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20d51dd2dd57dc69ba4c7d62f6c5f98e94f01eec32d6d12d19ebb572a40e5069"
+}

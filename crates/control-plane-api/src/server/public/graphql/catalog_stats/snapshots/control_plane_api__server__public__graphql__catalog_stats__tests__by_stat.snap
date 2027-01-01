@@ -1,0 +1,53 @@
+---
+source: crates/control-plane-api/src/server/public/graphql/catalog_stats/mod.rs
+expression: "serde_json::json!({\n    \"bytes, largest first\":\n    query(\"capture\", \"by-stat\", \"BYTES_WRITTEN_BY_ME\", true).await,\n    \"bytes, smallest first\":\n    query(\"capture\", \"by-stat\", \"BYTES_WRITTEN_BY_ME\", false).await,\n    \"docs, largest first\":\n    query(\"capture\", \"by-stat\", \"DOCS_WRITTEN_BY_ME\", true).await,\n    \"another tenant's\":\n    query(\"capture\", \"private\", \"BYTES_WRITTEN_BY_ME\", true).await,\n    \"connector title, of a capture\":\n    query(\"capture\", \"TEST\", \"BYTES_WRITTEN_BY_ME\", true).await,\n    \"connector title, of a collection\":\n    query(\"collection\", \"TEST\", \"BYTES_WRITTEN_TO_ME\", true).await,\n})"
+---
+{
+  "another tenant's": {
+    "data": {
+      "liveSpecsByStat": []
+    }
+  },
+  "bytes, largest first": {
+    "data": {
+      "liveSpecsByStat": [
+        "aliceCo/by-stat/steady",
+        "aliceCo/by-stat/burst",
+        "aliceCo/by-stat/idle-a",
+        "aliceCo/by-stat/idle-b"
+      ]
+    }
+  },
+  "bytes, smallest first": {
+    "data": {
+      "liveSpecsByStat": [
+        "aliceCo/by-stat/idle-a",
+        "aliceCo/by-stat/idle-b",
+        "aliceCo/by-stat/burst",
+        "aliceCo/by-stat/steady"
+      ]
+    }
+  },
+  "connector title, of a capture": {
+    "data": {
+      "liveSpecsByStat": [
+        "aliceCo/by-stat/burst"
+      ]
+    }
+  },
+  "connector title, of a collection": {
+    "data": {
+      "liveSpecsByStat": []
+    }
+  },
+  "docs, largest first": {
+    "data": {
+      "liveSpecsByStat": [
+        "aliceCo/by-stat/burst",
+        "aliceCo/by-stat/steady",
+        "aliceCo/by-stat/idle-a",
+        "aliceCo/by-stat/idle-b"
+      ]
+    }
+  }
+}

@@ -26,6 +26,34 @@ pub enum CatalogStatsGrain {
     Monthly,
 }
 
+/// A total of `CatalogStatsSummary` that live specs can be ordered by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
+pub enum CatalogStat {
+    BytesReadByMe,
+    BytesReadFromMe,
+    BytesWrittenByMe,
+    BytesWrittenToMe,
+    DocsReadByMe,
+    DocsReadFromMe,
+    DocsWrittenByMe,
+    DocsWrittenToMe,
+}
+
+impl CatalogStat {
+    pub fn of(self, summary: &ops::catalog_stats::StatsSummary) -> u64 {
+        match self {
+            Self::BytesReadByMe => summary.read_by_me.bytes_total,
+            Self::BytesReadFromMe => summary.read_from_me.bytes_total,
+            Self::BytesWrittenByMe => summary.written_by_me.bytes_total,
+            Self::BytesWrittenToMe => summary.written_to_me.bytes_total,
+            Self::DocsReadByMe => summary.read_by_me.docs_total,
+            Self::DocsReadFromMe => summary.read_from_me.docs_total,
+            Self::DocsWrittenByMe => summary.written_by_me.docs_total,
+            Self::DocsWrittenToMe => summary.written_to_me.docs_total,
+        }
+    }
+}
+
 /// A single stored reporting bucket. The stats for a single catalog name over a
 /// single window of the requested time grain.
 #[derive(Debug, Clone, async_graphql::SimpleObject)]
